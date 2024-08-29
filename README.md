@@ -49,7 +49,7 @@ install `llmmd`, provide the required LLM api keys in your env, then;
 $ llmmd <your-file>.md
 ```
 
-This will parse the file, evaluate the conversation, appending the LLM response to the file.
+This will parse the file, evaluate the conversation, and append the LLM response to the file.
 
 
 ## Text editor integration
@@ -82,6 +82,5 @@ emacs;
 vim;
 
 ```bash
-
 echo 'map <F7> !llmmd %:p' >> ~/.vimrc
 ```
