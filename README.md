@@ -3,7 +3,7 @@
 
 llmmd is a tool to parse and evaluate markdown-style files representing conversations with a large-language model.
 
-The motivation is to create an artefact for prompts and conversations with AI that can shared and built upon using any text editor. 
+The motivation is to take some of the magic out and create an artefact for prompts and conversations with AI that can shared and built upon using any text editor. 
 
 This tool strives to be simple, extensible, and accessible.
 
