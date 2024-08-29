@@ -1,5 +1,7 @@
 # #lang llmmd
 
+![llmmd logo](./llmmd-logo.png)
+
 ## LLM conversations as markdown files
 
 llmmd is a tool to parse and evaluate markdown-style files representing conversations with a large-language model.
