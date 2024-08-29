@@ -20,7 +20,7 @@ log: <log-file>
 foo: ./some-file.txt
 my-func: <some-function>
 process-link: <custom-link-processor>
-process-link: <custom-link-processor>
+process-image: <custom-image-processor>
 ```
 
 ### `user>>>`
