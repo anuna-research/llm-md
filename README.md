@@ -54,7 +54,7 @@ This will parse the file, evaluate the conversation, and append the LLM response
 
 ## Text editor integration
 
-emacs;
+### emacs;
 
 ```elisp
 (defun run-llmmd-on-buffer-file ()
@@ -79,7 +79,7 @@ emacs;
 (global-set-key [f7] 'run-llmmd-on-buffer-file)
 ```
 
-vim;
+### vim;
 
 ```bash
 echo 'map <F7> !llmmd %:p' >> ~/.vimrc
