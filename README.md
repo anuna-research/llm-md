@@ -1,4 +1,4 @@
-# #lang llmm-md
+# #lang llm-md
 
 ![llm-md logo](./llmmd-logo.png)
 
