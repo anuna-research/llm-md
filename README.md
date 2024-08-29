@@ -2,7 +2,7 @@
 
 ![llmm-md logo](./llmmmd-logo.png)
 
-## LLM conversations as markdown files
+## llm <-> markdown
 
 llmm-md is a tool to parse and evaluate markdown-style files representing conversations with a large-language model.
 
