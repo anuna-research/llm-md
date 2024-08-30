@@ -4,11 +4,13 @@
 
 ## llm <-> markdown
 
-llm-md is a tool to parse and evaluate markdown-style files representing conversations with large-language models.
+llm-md is a tool to parse and evaluate markdown-style files representing conversations with large-language models. Model responses are appended to the conversation file.
 
-llm-md removes some magic and creates an artefact for prompts and conversations with LLMs that can shared and built upon using any text editor. 
+llm-md removes some magic and creates an artefact for prompts and conversations with LLMs that is compatible with any text editor.
 
-This tool strives to be simple, extensible, and accessible.
+llm-md can bring relevant system or network resources into the conversation.
+
+This tool strives to be simple, extensible, and accessible. And fun!
 
 ## Syntax:
 
