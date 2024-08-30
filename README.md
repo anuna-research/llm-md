@@ -1,6 +1,6 @@
 # #lang llm-md
 
-![llm-md logo](./llmmd-logo.png)
+![llm-md logo](./llm-md-logo.png)
 
 ## llm <-> markdown
 
