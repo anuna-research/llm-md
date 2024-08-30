@@ -12,19 +12,19 @@ This tool strives to be simple, extensible, and accessible.
 
 ## Syntax:
 
-### `context>>>`
+### `context >>>`
 
 Define conversation context;
 
 ```markdown
-model: <llm-model>
-system: <system prompt>(optional)
-log: <log-file>(optional)
-foo: ./some-file.txt
-my-func: <some-function>
+model = <llm-model>
+system = <system prompt>(optional)
+log = <log-file>(optional)
+foo = ./some-file.txt
+my-func = <some-function>
 ```
 
-### `user>>>`
+### `user >>>`
 
 User defined messages. 
 
@@ -34,11 +34,13 @@ User defined messages.
 
 `{{foo}}` -> reads file-path from sytem, inserts the file contents
 
-`{{!foo}}` -> reads file-path from sytem, recursively evaluates llm-md files, inserts the result
+`{{! foo}}` -> reads file-path from sytem, recursively evaluates llm-md files, inserts the result
 
-`{{<<< my-func args}}` -> evaluates `my-func args` on system path, inserts the output string to the conversation.
+`{{$ my-func args}}` -> evaluates `my-func args` on system path, inserts the output string to the conversation.
 
-### `ai>>>`
+`{{|> bar}}` -> pipes the model response to bar
+
+### `ai >>>`
 
 LLM response messages
 
@@ -48,7 +50,7 @@ LLM response messages
 install `llm-md`, provide the required LLM api keys in your env, then;
 
 ```bash
-$ llm-md <your-file>.md
+$ llm-md -i <your-file>.md
 ```
 
 This will parse the file, evaluate the conversation, and append the LLM response to the file.
