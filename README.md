@@ -47,17 +47,17 @@ User defined messages.
 
 `{{my-file}}` -> reads file-path from sytem, inserts the file contents.
 
-`{{! my-file}}` -> reads file-path from sytem, recursively evaluates llm-md files, inserts the result
+`{{!! my-file}}` -> reads file-path from sytem, recursively evaluates llm-md files, inserts the result
 
 `{{<shell>(optional, default=bash) $ my-func args}}` -> evaluates `my-func args` on system path, inserts the output string to the conversation.
 
-`;;` -> comment line, omitted from evaluation.
+`;;` -> comment line, ignored during evaluation.
 
-` ``` <escaped-text> ``` ` -> escape llm-md sytnax
+` ``` <escaped-text> ``` ` -> escape llm-md syntax.
 
-`{{ _ }}` -> get last response, insert into the conversation.
+`??` -> the future model response.
 
-`{{ _ |> bar}}` -> pipes the last model response to bar, inserts the result to the conversation.
+`{{?? | bar}}` -> pipes the future model response to bar, inserts the result to the conversation.
 
 ### `ai >>>`
 
