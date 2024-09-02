@@ -27,7 +27,7 @@ agent-x >>> agent-y
 Define conversation context;
 
 ```markdown
-lang = <llm-md>(default)
+lang = <llm-md>(default=llm-md)
 model = <llm-model>
 system = <system prompt>(optional)
 log = <log-file>(optional)
