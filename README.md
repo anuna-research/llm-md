@@ -51,6 +51,8 @@ User defined messages.
 
 `;;` -> comment line, omitted from evaluation.
 
+` ``` <escaped-text> ``` ` -> escape llm-md sytnax
+
 `{{ _ }}` -> get last response, insert into the conversation.
 
 `{{ _ |> bar}}` -> pipes the last model response to bar, inserts the result to the conversation.
