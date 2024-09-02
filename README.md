@@ -14,7 +14,7 @@ This tool strives to be simple, extensible, and accessible. And fun!
 
 ## Syntax:
 
-llm-md represents a conversation as an ordered list of messages in a markdown file, with some extra constructs;
+llm-md represents a conversation as an ordered list of messages in a markdown file;
 
 ```markdown
 agent-x >>> agent-y
@@ -27,25 +27,27 @@ agent-x >>> agent-y
 Define conversation context;
 
 ```markdown
-lang = <llm-md>(default=llm-md)
-model = <llm-model>
-system = <system prompt>(optional)
-log = <log-file>(optional)
-foo = ./some-file.txt
-my-func = <some-function>
+lang: <llm-md>(default=llm-md)
+model: <llm-model>
+system: <system prompt>(optional)
+log: <log-file>(optional)
+my-file: ./some-file.txt
+my-func: <some-function>
+tools:
+  <tool-name>: <tool-endpoint>
 ```
 
 ### `user >>>`
 
 User defined messages. 
 
-`[link](/uri "title")` -> calls process-link on `/uri`, inserts the result to the conversation.
+`[some-link](/uri "title")` -> calls process-link on `/uri`, inserts the result to the conversation.
 
-`![foo](/url "title")` -> calls process-image on `/url`, inserts the result to the conversation.
+`![some-image](/url "title")` -> calls process-image on `/url`, inserts the result to the conversation.
 
-`{{foo}}` -> reads file-path from sytem, inserts the file contents
+`{{my-file}}` -> reads file-path from sytem, inserts the file contents.
 
-`{{! foo}}` -> reads file-path from sytem, recursively evaluates llm-md files, inserts the result
+`{{! my-file}}` -> reads file-path from sytem, recursively evaluates llm-md files, inserts the result
 
 `{{<shell>(optional, default=bash) $ my-func args}}` -> evaluates `my-func args` on system path, inserts the output string to the conversation.
 
