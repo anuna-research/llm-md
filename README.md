@@ -14,11 +14,20 @@ This tool strives to be simple, extensible, and accessible. And fun!
 
 ## Syntax:
 
+llm-md represents a conversation as an ordered list of messages in a markdown file, with some extra constructs;
+
+```markdown
+agent-x >>> agent-y
+
+<message>
+```
+
 ### `context >>>`
 
 Define conversation context;
 
 ```markdown
+lang = <llm-md>(default)
 model = <llm-model>
 system = <system prompt>(optional)
 log = <log-file>(optional)
@@ -38,9 +47,13 @@ User defined messages.
 
 `{{! foo}}` -> reads file-path from sytem, recursively evaluates llm-md files, inserts the result
 
-`{{$ my-func args}}` -> evaluates `my-func args` on system path, inserts the output string to the conversation.
+`{{<shell>(optional, default=bash) $ my-func args}}` -> evaluates `my-func args` on system path, inserts the output string to the conversation.
 
-`{{|> bar}}` -> pipes the model response to bar
+`;;` -> comment line, omitted from evaluation.
+
+`{{ _ }}` -> get last response, insert into the conversation.
+
+`{{ _ |> bar}}` -> pipes the last model response to bar, inserts the result to the conversation.
 
 ### `ai >>>`
 
