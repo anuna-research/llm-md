@@ -1,6 +1,6 @@
 # #lang llm-md
 
-![llm-md logo](./llm-md-logo.png)
+![llm-md logo](./llm-md-x-sm.jpg)
 
 ## llm <-> markdown
 
@@ -47,7 +47,7 @@ User defined messages.
 
 `{{my-file}}` -> reads file from sytem, inserts the file contents.
 
-`{{!! my-file}}` -> reads file from sytem, recursively evaluates llm-md files, inserts the result
+`{{!! my-file}}` -> reads file from sytem, recursively expands llm-md syntax, inserts the result
 
 `{{<shell>(optional, default=bash) $ my-func args}}` -> evaluates `my-func args` on system path, inserts the output string to the conversation.
 
