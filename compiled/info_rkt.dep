@@ -1,0 +1,1 @@
+("8.11.1" tarm64osx ("2d462d65bd0f30b285103fbc10c2e5b7d5074e8b" . "16218caf7a89efc6f966baeca2c173ff85f32312") (collects #"info" #"main.rkt") (collects #"setup" #"infotab.rkt"))
