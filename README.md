@@ -122,7 +122,9 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <message-content> ::= <user-content> | <ai-content>
 
-<user-content> ::= (<text> | <link> | <image> | <file-insertion> | <shell-command> | <comment> | <escaped-text> | <future-response-command>)*
+<user-content> ::= (<text> | <link> | <image> | <file-insertion> | \
+                    <shell-command> | <comment> | <escaped-text> | \
+                    <future-response-command>)*
 
 <ai-content> ::= <text>
 
