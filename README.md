@@ -107,7 +107,7 @@ LLM response messages
 echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 ```
 
-## BNF Grammer
+## BNF Grammar
 
 ```bnf
 <llm-md-file> ::= <message>*
@@ -139,7 +139,11 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <image> ::= "![" <text> "](" <uri> <optional-title> ")"
 
-<file-insertion> ::= "{{" <file-name> "}}" | "{{!!" <file-name> "}}"
+<file-insertion> ::= <simple-file-insertion> | <recursive-file-insertion>
+
+<simple-file-insertion> ::= "{{" <file-name> "}}"
+
+<recursive-file-insertion> ::= "{{!!" <file-name> "}}"
 
 <shell-command> ::= "{{" <optional-shell> "$" <command> "}}"
 
