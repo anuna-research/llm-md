@@ -112,7 +112,19 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 ```bnf
 <llm-md-file> ::= <message>*
 
-<message> ::= <context-message> | <user-message> | <ai-message>
+<message> ::= <agent-message> | <context-message>
+
+<agent-message> ::= <agent-chain> <newline> <message-content>
+
+<agent-chain> ::= <agent-identifier> (">>>" <agent-identifier>)+
+
+<agent-identifier> ::= <text>
+
+<message-content> ::= <user-content> | <ai-content>
+
+<user-content> ::= (<text> | <link> | <image> | <file-insertion> | <shell-command> | <comment> | <escaped-text> | <future-response-command>)*
+
+<ai-content> ::= <text>
 
 <context-message> ::= "context >>>" <newline> <yaml-content>
 
@@ -125,15 +137,9 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <yaml-key> ::= <text>
 
-<yaml-value> ::= <text> | <yaml-list>
+<yaml-value> ::= <user-content> | <yaml-list>
 
-<yaml-list> ::= <newline> (<indent> "- " <text> <newline>)+
-
-<user-message> ::= "user >>>" <newline> <user-content>
-
-<user-content> ::= (<text> | <link> | <image> | <file-insertion> | <shell-command> | <comment> | <escaped-text> | <future-response-command>)*
-
-<ai-message> ::= "ai >>>" <newline> <text>
+<yaml-list> ::= <newline> (<indent> "- " <user-content> <newline>)+
 
 <link> ::= "[" <text> "](" <uri> <optional-title> ")"
 
@@ -159,7 +165,7 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <file-name> ::= <text>
 
-<uri> ::= <text>
+<uri> ::= <text>  /* Should conform to RFC 3986 */
 
 <command> ::= <text>
 
