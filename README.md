@@ -12,6 +12,17 @@ llm-md can bring relevant system or network resources into the conversation.
 
 This tool strives to be simple, extensible, and accessible. And fun!
 
+## Running 
+
+Install `llm-md`, provide the required LLM api keys in your env, then;
+
+```bash
+$ llm-md -i <your-file>.md
+```
+
+This will parse the file, expand the llm-md syntax, evaluate the conversation, and append the LLM response to the file.
+
+
 ## Syntax:
 
 llm-md represents a conversation as an ordered list of messages in a markdown file;
@@ -63,18 +74,6 @@ User defined messages.
 
 LLM response messages
 
-
-## Running 
-
-install `llm-md`, provide the required LLM api keys in your env, then;
-
-```bash
-$ llm-md -i <your-file>.md
-```
-
-This will parse the file, evaluate the conversation, and append the LLM response to the file.
-
-
 ## Text editor integration
 
 ### emacs;
@@ -106,4 +105,67 @@ This will parse the file, evaluate the conversation, and append the LLM response
 
 ```bash
 echo 'map <F7> !llm-md %:p' >> ~/.vimrc
+```
+
+## BNF Grammer
+
+```bnf
+<llm-md-file> ::= <message>*
+
+<message> ::= <context-message> | <user-message> | <ai-message>
+
+<context-message> ::= "context >>>" <newline> <yaml-content>
+
+<yaml-content> ::= <yaml-item>*
+
+<yaml-item> ::= <yaml-key> ":" <yaml-value> <newline>
+               | <yaml-key> ":" <newline> <yaml-block>
+
+<yaml-block> ::= <indent> <yaml-item>+
+
+<yaml-key> ::= <text>
+
+<yaml-value> ::= <text> | <yaml-list>
+
+<yaml-list> ::= <newline> (<indent> "- " <text> <newline>)+
+
+<user-message> ::= "user >>>" <newline> <user-content>
+
+<user-content> ::= (<text> | <link> | <image> | <file-insertion> | <shell-command> | <comment> | <escaped-text> | <future-response-command>)*
+
+<ai-message> ::= "ai >>>" <newline> <text>
+
+<link> ::= "[" <text> "](" <uri> <optional-title> ")"
+
+<image> ::= "![" <text> "](" <uri> <optional-title> ")"
+
+<file-insertion> ::= "{{" <file-name> "}}" | "{{!!" <file-name> "}}"
+
+<shell-command> ::= "{{" <optional-shell> "$" <command> "}}"
+
+<comment> ::= ";;" <text> <newline>
+
+<escaped-text> ::= "```" <text> "```"
+
+<future-response-command> ::= "{{?? |" <command> "}}"
+
+<optional-shell> ::= <shell-name> | ε
+
+<optional-title> ::= " \"" <text> "\"" | ε
+
+<file-name> ::= <text>
+
+<uri> ::= <text>
+
+<command> ::= <text>
+
+<shell-name> ::= <text>
+
+<text> ::= <char>+
+
+<char> ::= <any-printable-character>
+
+<indent> ::= "  " | "\t"
+
+<newline> ::= "\n" | "\r\n"
 ```
