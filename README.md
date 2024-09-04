@@ -56,9 +56,9 @@ User defined messages.
 
 `![some-image](/url "title")` -> calls process-image on `/url`, inserts the result to the conversation.
 
-`{{@my-file}}` -> reads file from sytem, inserts the file contents.
+`{{@my-file}}` -> reads file from system, inserts the file contents.
 
-`{{!! my-file}}` -> reads file from sytem, recursively expands llm-md syntax, inserts the result
+`{{!! my-file}}` -> reads file from system, recursively expands llm-md syntax, inserts the result
 
 `{{@shell(optional, default=bash) $ my-func args}}` -> evaluates `my-func args` with specified tool, inserts the output string to the conversation.
 
