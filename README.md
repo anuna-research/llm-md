@@ -60,11 +60,14 @@ User defined messages.
 
 `{{!! my-file}}` -> reads file from sytem, recursively expands llm-md syntax, inserts the result
 
-`{{<shell>(optional, default=bash) $ my-func args}}` -> evaluates `my-func args` on system path, inserts the output string to the conversation.
+`{{<shell>(optional, default=bash) $ my-func args}}` -> evaluates `my-func args` with specified tool, inserts the output string to the conversation.
 
 `;;` -> comment line, ignored during evaluation.
 
-` ``` <escaped-text> ``` ` -> escape llm-md syntax.
+`
+```<escaped-text>```
+` 
+-> escape llm-md syntax.
 
 `??` -> the future model response.
 
