@@ -56,7 +56,7 @@ User defined messages.
 
 `![some-image](/url "title")` -> calls process-image on `/url`, inserts the result to the conversation.
 
-`{{my-file}}` -> reads file from sytem, inserts the file contents.
+`{{@my-file}}` -> reads file from sytem, inserts the file contents.
 
 `{{!! my-file}}` -> reads file from sytem, recursively expands llm-md syntax, inserts the result
 
@@ -67,6 +67,10 @@ User defined messages.
 ` ``` <escaped-text> ``` ` -> escape llm-md syntax.
 
 `??` -> the future model response.
+
+`{{@greeting "hello world"}}` -> define variable.
+
+`{{@greeting}}` -> insert variable into document.
 
 `{{?? | bar}}` -> pipes the future model response to bar, inserts the result to the conversation.
 
