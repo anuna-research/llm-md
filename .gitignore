@@ -1,0 +1,15 @@
+# DrRacket autosave files
+*.rkt~
+*.rkt.bak
+\#*.rkt#
+\#*.rkt#*#
+
+# Compiled racket bytecode
+compiled/
+*.zogg
+
+# Dependency tracking files
+*.dep
+.DS_Store
+
+.#*
