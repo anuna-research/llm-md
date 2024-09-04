@@ -60,7 +60,7 @@ User defined messages.
 
 `{{!! my-file}}` -> reads file from sytem, recursively expands llm-md syntax, inserts the result
 
-`{{<shell>(optional, default=bash) $ my-func args}}` -> evaluates `my-func args` with specified tool, inserts the output string to the conversation.
+`{{@shell(optional, default=bash) $ my-func args}}` -> evaluates `my-func args` with specified tool, inserts the output string to the conversation.
 
 `;;` -> comment line, ignored during evaluation.
 
@@ -69,13 +69,11 @@ User defined messages.
 ` 
 -> escape llm-md syntax.
 
-`??` -> the future model response.
+`??` -> the pending message response.
 
 `{{@greeting "hello world"}}` -> define variable.
 
 `{{@greeting}}` -> insert variable into document.
-
-`{{?? | bar}}` -> pipes the future model response to bar, inserts the result to the conversation.
 
 ### `ai >>>`
 
@@ -116,6 +114,7 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 ## BNF Grammar
 
+
 ```bnf
 <llm-md-file> ::= <message>*
 
@@ -125,13 +124,13 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <agent-chain> ::= <agent-identifier> (">>>" <agent-identifier>)+
 
-<agent-identifier> ::= <text>
+<agent-identifier> ::= "user" | "ai" | <text> | ε
 
 <message-content> ::= <user-content> | <ai-content>
 
 <user-content> ::= (<text> | <link> | <image> | <file-insertion> | \
                     <shell-command> | <comment> | <escaped-text> | \
-                    <future-response-command>)*
+                    <variable-operation> | <pending-response>)*
 
 <ai-content> ::= <text>
 
@@ -144,7 +143,7 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <yaml-block> ::= <indent> <yaml-item>+
 
-<yaml-key> ::= <text>
+<yaml-key> ::= "lang" | "model" | "system" | "log" | <text>
 
 <yaml-value> ::= <user-content> | <yaml-list>
 
@@ -156,19 +155,41 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <file-insertion> ::= <simple-file-insertion> | <recursive-file-insertion>
 
-<simple-file-insertion> ::= "{{" <file-name> "}}"
+<simple-file-insertion> ::= "{{@" <file-name> "}}"
 
 <recursive-file-insertion> ::= "{{!!" <file-name> "}}"
 
-<shell-command> ::= "{{" <optional-shell> "$" <command> "}}"
+<shell-command> ::= "{{" <shell-definition> "$" <command-content> "}}"
+
+<shell-definition> ::= "@" <shell-name> | ε
+
+<command-content> ::= (<text> | <pending-response>)+
 
 <comment> ::= ";;" <text> <newline>
 
 <escaped-text> ::= "```" <text> "```"
 
-<future-response-command> ::= "{{?? |" <command> "}}"
+<pending-response> ::= "??"
 
-<optional-shell> ::= <shell-name> | ε
+<variable-operation> ::= <variable-set> | <variable-get>
+
+<variable-set> ::= "{{@" <variable-name> " " <variable-value> "}}"
+
+<variable-get> ::= "{{@" <variable-name> "}}"
+
+<variable-name> ::= <text>
+
+<variable-value> ::= <string-value> | <number-value> | <boolean-value> | <pending-response>
+
+<string-value> ::= "\"" <text> "\""
+
+<number-value> ::= <integer> | <float>
+
+<integer> ::= "-"? <digit>+
+
+<float> ::= "-"? <digit>+ "." <digit>+
+
+<boolean-value> ::= "true" | "false"
 
 <optional-title> ::= " \"" <text> "\"" | ε
 
@@ -176,13 +197,13 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <uri> ::= <text>  /* Should conform to RFC 3986 */
 
-<command> ::= <text>
-
 <shell-name> ::= <text>
 
 <text> ::= <char>+
 
 <char> ::= <any-printable-character>
+
+<digit> ::= "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
 
 <indent> ::= "  " | "\t"
 
