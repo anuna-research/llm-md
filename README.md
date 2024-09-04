@@ -114,7 +114,6 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 ## BNF Grammar
 
-
 ```bnf
 <llm-md-file> ::= <message>*
 
@@ -122,17 +121,11 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <agent-message> ::= <agent-chain> <newline> <message-content>
 
-<agent-chain> ::= <agent-identifier> (">>>" <agent-identifier>)+
+<agent-chain> ::= <agent-identifier> (">>>" <agent-identifier>)*
 
 <agent-identifier> ::= "user" | "ai" | <text> | ε
 
-<message-content> ::= <user-content> | <ai-content>
-
-<user-content> ::= (<text> | <link> | <image> | <file-insertion> | \
-                    <shell-command> | <comment> | <escaped-text> | \
-                    <variable-operation> | <pending-response>)*
-
-<ai-content> ::= <text>
+<message-content> ::= (<text> | <link> | <image> | <llm-md-command> | <comment> | <escaped-text>)*
 
 <context-message> ::= "context >>>" <newline> <yaml-content>
 
@@ -145,41 +138,31 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <yaml-key> ::= "lang" | "model" | "system" | "log" | <text>
 
-<yaml-value> ::= <user-content> | <yaml-list>
+<yaml-value> ::= <message-content> | <yaml-list>
 
-<yaml-list> ::= <newline> (<indent> "- " <user-content> <newline>)+
+<yaml-list> ::= <newline> (<indent> "- " <message-content> <newline>)+
 
 <link> ::= "[" <text> "](" <uri> <optional-title> ")"
 
 <image> ::= "![" <text> "](" <uri> <optional-title> ")"
 
-<file-insertion> ::= <simple-file-insertion> | <recursive-file-insertion>
+<llm-md-command> ::= "{{" <force-modifier>? <command-content> "}}"
 
-<simple-file-insertion> ::= "{{@" <file-name> "}}"
+<force-modifier> ::= "!!"
 
-<recursive-file-insertion> ::= "{{!!" <file-name> "}}"
+<command-content> ::= <shell-command> | <variable-operation> | <pending-response>
 
-<shell-command> ::= "{{" <shell-definition> "$" <command-content> "}}"
+<shell-command> ::= <shell-definition> "$" <shell-command-content>
 
 <shell-definition> ::= "@" <shell-name> | ε
 
-<command-content> ::= (<text> | <pending-response>)+
+<shell-command-content> ::= (<text> | <pending-response> | <llm-md-command>)+
 
-<comment> ::= ";;" <text> <newline>
-
-<escaped-text> ::= "```" <text> "```"
+<variable-operation> ::= "@" <variable-name> (" " <variable-value>)?
 
 <pending-response> ::= "??"
 
-<variable-operation> ::= <variable-set> | <variable-get>
-
-<variable-set> ::= "{{@" <variable-name> " " <variable-value> "}}"
-
-<variable-get> ::= "{{@" <variable-name> "}}"
-
-<variable-name> ::= <text>
-
-<variable-value> ::= <string-value> | <number-value> | <boolean-value> | <pending-response>
+<variable-value> ::= <string-value> | <number-value> | <boolean-value> | <pending-response> | <llm-md-command>
 
 <string-value> ::= "\"" <text> "\""
 
@@ -191,13 +174,17 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <boolean-value> ::= "true" | "false"
 
-<optional-title> ::= " \"" <text> "\"" | ε
+<comment> ::= ";;" <text> <newline>
 
-<file-name> ::= <text>
+<escaped-text> ::= "```" <text> "```"
+
+<optional-title> ::= " \"" <text> "\"" | ε
 
 <uri> ::= <text>  /* Should conform to RFC 3986 */
 
 <shell-name> ::= <text>
+
+<variable-name> ::= <text>
 
 <text> ::= <char>+
 
