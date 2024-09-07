@@ -121,9 +121,23 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <agent-message> ::= <agent-chain> <newline> <message-content>
 
-<agent-chain> ::= <agent-identifier> (">>>" <agent-identifier>)*
+<agent-chain> ::= <fan-out-chain> | <sequential-chain>
 
-<agent-identifier> ::= "user" | "ai" | <text> | ε
+<fan-out-chain> ::= <agent-identifier> ">>=" <agent-list> (">>>" <agent-identifier> | "=>>" <balanced-target-list>)
+
+<sequential-chain> ::= <agent-identifier> (">>>" <agent-identifier>)+
+
+<agent-list> ::= <agent-identifier> <whitespace> <agent-identifier>
+
+<balanced-target-list> ::= <target> <whitespace> <target>
+
+<target> ::= <agent-identifier> | <parallel-chain> | <message-terminator>
+
+<parallel-chain> ::= <agent-identifier> ("(" <sequential-chain> ")")*
+
+<agent-identifier> ::= "user" | "ai" | "@" <text> | <text> | ε
+
+<message-terminator> ::= "_"
 
 <message-content> ::= (<text> | <link> | <image> | <llm-md-command> | <comment> | <escaped-text>)*
 
@@ -195,4 +209,6 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 <indent> ::= "  " | "\t"
 
 <newline> ::= "\n" | "\r\n"
+
+<whitespace> ::= " " | "\t"
 ```
