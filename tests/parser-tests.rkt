@@ -1,11 +1,35 @@
-#lang racket/base
+#lang racket
 
 (require rackunit
+         rackunit/text-ui
          "../src/parser.rkt"
          "../src/ast.rkt")
 
-(define test-input
-  #<<llm-md-delimiter
+(provide run-parser-tests)
+
+;; @brief Runs all parser tests
+;; @return Void
+(define/contract (run-parser-tests)
+  (-> void?)
+  (define test-results (run-tests parser-tests))
+  (when (> test-results 0)
+    (printf "~a test(s) failed.\n" test-results))
+  (void)) ; Explicitly return void
+
+(define parser-tests
+  (test-suite
+   "Parser Tests"
+
+   #:before
+   (lambda () (display "Running parser tests...\n"))
+
+   #:after
+   (lambda () (display "Parser tests completed.\n"))
+
+   (test-case
+    "Basic parsing test"
+    (define test-input
+      #<<llm-md-delimiter
 context >>>
 date: 2023-05-10
 time: 14:30
@@ -26,36 +50,67 @@ Assistant >>> User
 I'm doing well, thank you for asking. How can I assist you today?
 
 llm-md-delimiter
-  )
+      )
 
-(define (capture-output thunk)
-  (let ([out (open-output-string)])
-    (parameterize ([current-output-port out])
-      (thunk))
-    (get-output-string out)))
+     (printf "Test input:\n~a\n" test-input)
 
-(define (run-tests)
-  (test-case
-   "Basic parsing test"
-   (let* ([debug-output (capture-output (lambda () (parse-llm-md (open-input-string test-input))))]
-          [result (parse-llm-md (open-input-string test-input))])
-     (printf "Debug output:~n~a~n" debug-output)
-     (check-equal? (length (llm-md-file-messages result)) 3)
-     (check-true (context-message? (car (llm-md-file-messages result))))
-     (check-true (agent-message? (cadr (llm-md-file-messages result))))
-     (check-true (agent-message? (caddr (llm-md-file-messages result))))
-     (check-equal? (length (context-message-yaml-content (car (llm-md-file-messages result)))) 6)
-     (check-equal? (yaml-item-key (car (context-message-yaml-content (car (llm-md-file-messages result))))) "date")
-     (check-equal? (yaml-item-value (car (context-message-yaml-content (car (llm-md-file-messages result))))) "2023-05-10")
-     (check-equal? (yaml-item-key (cadr (context-message-yaml-content (car (llm-md-file-messages result))))) "time")
-     (check-equal? (yaml-item-value (cadr (context-message-yaml-content (car (llm-md-file-messages result))))) "14:30")
-     (check-equal? (yaml-item-key (caddr (context-message-yaml-content (car (llm-md-file-messages result))))) "location")
-     (check-equal? (yaml-item-value (caddr (context-message-yaml-content (car (llm-md-file-messages result))))) "New York")
-     (check-equal? (yaml-item-key (cadddr (context-message-yaml-content (car (llm-md-file-messages result))))) "description")
-     (check-equal? (yaml-item-value (cadddr (context-message-yaml-content (car (llm-md-file-messages result))))) "This is a\nmulti-line\ndescription")
-     (check-equal? (yaml-item-key (car (cddddr (context-message-yaml-content (car (llm-md-file-messages result)))))) "tags")
-     (check-false (yaml-item-key (cadr (cddddr (context-message-yaml-content (car (llm-md-file-messages result)))))))
-     (check-equal? (yaml-item-value (cadr (cddddr (context-message-yaml-content (car (llm-md-file-messages result)))))) "important"))))
+
+    (define-values (parse-result start-pos end-pos)
+      (parse-llm-md (open-input-string test-input)))
+
+    (check-true (llm-md-file? parse-result) "Result should be an llm-md-file struct")
+    (when (llm-md-file? parse-result)
+      (let ([messages (llm-md-file-messages parse-result)])
+        (check-equal? (length messages) 3)
+        (check-true (context-message? (car messages)))
+        (check-true (agent-message? (cadr messages)))
+        (check-true (agent-message? (caddr messages)))
+
+        ; Check context message
+        (let ([context (car messages)])
+          (check-true (context-message? context))
+          (let ([yaml-content (context-message-yaml-content context)])
+            (check-equal? (length yaml-content) 5)
+            (check-equal? (yaml-item-key (list-ref yaml-content 0)) "date")
+            (check-equal? (yaml-item-value (list-ref yaml-content 0)) "2023-05-10")
+            (check-equal? (yaml-item-key (list-ref yaml-content 1)) "time")
+            (check-equal? (yaml-item-value (list-ref yaml-content 1)) "14:30")
+            (check-equal? (yaml-item-key (list-ref yaml-content 2)) "location")
+            (check-equal? (yaml-item-value (list-ref yaml-content 2)) "New York")
+            (check-equal? (yaml-item-key (list-ref yaml-content 3)) "description")
+            (check-equal? (yaml-item-value (list-ref yaml-content 3)) "This is a\n  multi-line\n  description")
+            (check-equal? (yaml-item-key (list-ref yaml-content 4)) "tags")
+            (check-true (yaml-list? (yaml-item-value (list-ref yaml-content 4))))
+            (check-equal? (yaml-list-items (yaml-item-value (list-ref yaml-content 4))) 
+                          (list "important" "urgent"))))
+
+        ; Check first agent message
+        (let ([agent-msg1 (cadr messages)])
+          (check-true (agent-message? agent-msg1))
+          (let ([chain (agent-message-chain agent-msg1)])
+            (check-true (sequential-chain? chain))
+            (check-equal? (map agent-identifier-name (get-chain-agents chain))
+                          (list "User" "Assistant")))
+          (check-equal? (agent-message-content agent-msg1) 
+                        (list "Hello, how are you?")))
+
+        ; Check second agent message
+        (let ([agent-msg2 (caddr messages)])
+          (check-true (agent-message? agent-msg2))
+          (let ([chain (agent-message-chain agent-msg2)])
+            (check-true (sequential-chain? chain))
+            (check-equal? (map agent-identifier-name (get-chain-agents chain))
+                          (list "Assistant" "User")))
+          (check-equal? (agent-message-content agent-msg2) 
+                        (list "I'm doing well, thank you for asking. How can I assist you today?")))))
+
+    ; Check start and end positions
+    (check-true (number? start-pos) "Start position should be a number")
+    (check-true (number? end-pos) "End position should be a number")
+    (check-true (< start-pos end-pos) "End position should be greater than start position"))
+
+
+   ))
 
 (module+ test
-  (run-tests))
+  (run-parser-tests))
