@@ -143,18 +143,49 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <context-message> ::= "context >>>" <newline> <yaml-content>
 
-<yaml-content> ::= <yaml-item>*
+<yaml-content> ::= <yaml-document>
 
-<yaml-item> ::= <yaml-key> ":" <yaml-value> <newline>
-               | <yaml-key> ":" <newline> <yaml-block>
+<yaml-document> ::= <yaml-node>
 
-<yaml-block> ::= <indent> <yaml-item>+
+<yaml-node> ::= <yaml-scalar> | <yaml-mapping> | <yaml-sequence>
 
-<yaml-key> ::= "lang" | "model" | "system" | "log" | <text>
+<yaml-scalar> ::= <yaml-string> | <yaml-number> | <yaml-boolean> | <yaml-null>
 
-<yaml-value> ::= <message-content> | <yaml-list>
+<yaml-string> ::= <quoted-string> | <unquoted-string> | <multi-line-string>
 
-<yaml-list> ::= <newline> (<indent> "- " <message-content> <newline>)+
+<quoted-string> ::= '"' <text> '"' | "'" <text> "'"
+
+<unquoted-string> ::= <text>
+
+<multi-line-string> ::= "|" <newline> <indented-text> | ">" <newline> <indented-text>
+
+<yaml-number> ::= <integer> | <float>
+
+<yaml-boolean> ::= "true" | "false"
+
+<yaml-null> ::= "null" | "~"
+
+<yaml-mapping> ::= <yaml-block-mapping> | <yaml-flow-mapping>
+
+<yaml-block-mapping> ::= (<yaml-block-map-entry> <newline>)+
+
+<yaml-block-map-entry> ::= <yaml-key> ":" <ws> <yaml-node>
+
+<yaml-flow-mapping> ::= "{" <yaml-flow-map-entry> ("," <yaml-flow-map-entry>)* "}"
+
+<yaml-flow-map-entry> ::= <yaml-key> ":" <ws> <yaml-node>
+
+<yaml-sequence> ::= <yaml-block-sequence> | <yaml-flow-sequence>
+
+<yaml-block-sequence> ::= (<yaml-block-seq-entry> <newline>)+
+
+<yaml-block-seq-entry> ::= "-" <ws> <yaml-node>
+
+<yaml-flow-sequence> ::= "[" <yaml-node> ("," <yaml-node>)* "]"
+
+<yaml-key> ::= <yaml-string>
+
+<indented-text> ::= (<indent> <text> <newline>)+
 
 <link> ::= "[" <text> "](" <uri> <optional-title> ")"
 
@@ -178,13 +209,9 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <variable-value> ::= <string-value> | <number-value> | <boolean-value> | <pending-response> | <llm-md-command>
 
-<string-value> ::= "\"" <text> "\""
+<string-value> ::= '"' <text> '"'
 
 <number-value> ::= <integer> | <float>
-
-<integer> ::= "-"? <digit>+
-
-<float> ::= "-"? <digit>+ "." <digit>+
 
 <boolean-value> ::= "true" | "false"
 
@@ -202,13 +229,21 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <text> ::= <char>+
 
-<char> ::= <any-printable-character>
+<integer> ::= "-"? <digit>+
 
-<digit> ::= "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+<float> ::= "-"? <digit>+ "." <digit>+
+
+<ws> ::= <space>*
 
 <indent> ::= "  " | "\t"
 
 <newline> ::= "\n" | "\r\n"
 
 <whitespace> ::= " " | "\t"
+
+<space> ::= " " | "\t"
+
+<char> ::= <any-printable-character-except-newline>
+
+<digit> ::= "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
 ```
