@@ -28,18 +28,34 @@
    (start llm-md-file)
    (end EOF)
    (tokens value-tokens syntax-tokens)
-   (error (lambda args
-            (define tok-ok? (and (>= (length args) 1) (first args)))
-            (define tok-name (and (>= (length args) 2) (second args)))
-            (define tok-value (and (>= (length args) 3) (third args)))
-            (define start-pos (and (>= (length args) 4) (fourth args)))
-            (define end-pos (and (>= (length args) 5) (fifth args)))
-            (error 'llm-md-parser
-                   "Parse error near ~a (token type: ~a) at position ~a:~a"
-                   tok-value
-                   tok-name
-                   (if (position? start-pos) (position-line start-pos) 'unknown)
-                   (if (position? start-pos) (position-col start-pos) 'unknown))))
+   (error
+    (lambda (#:stack [stack #f] . args)
+      (define (get-arg index default)
+        (if (> (length args) index)
+            (list-ref args index)
+            default))
+
+      (define tok-ok? (get-arg 0 #f))
+      (define tok-name (get-arg 1 'unknown))
+      (define tok-value (get-arg 2 #f))
+      (define start-pos (get-arg 3 #f))
+      (define end-pos (get-arg 4 #f))
+
+      (define position-str
+        (if (and start-pos (position? start-pos))
+            (format " at line ~a, column ~a"
+                    (position-line start-pos)
+                    (position-col start-pos))
+            ""))
+
+      (error 'llm-md-parser
+             "Parse error near ~a (token type: ~a)~a~a"
+             tok-value
+             tok-name
+             position-str
+             (if stack
+                 (format "\nParser stack: ~a" stack)
+                 ""))))
    (grammar
     (llm-md-file
      [(messages) (llm-md-file $1)])
@@ -114,7 +130,7 @@
       (context-message $3)])
 
     (yaml-content
-     [(yaml-mapping) (yaml-content $1)])
+     [(yaml-document) (yaml-content $1)])
 
     (yaml-document
      [(yaml-node) $1])
@@ -126,8 +142,6 @@
 
     (yaml-scalar
      [(TEXT) (yaml-string $1)]
-     [(TEXT WHITESPACE yaml-scalar) (yaml-string (string-append $1 " " (yaml-string-value $3)))]
-     [(TEXT NEWLINE WHITESPACE yaml-scalar) (yaml-string (string-append $1 "\n" (yaml-string-value $4)))]
      [(NUMBER) (yaml-number $1)]
      [(BOOLEAN) (yaml-boolean $1)]
      [(NULL) (yaml-null)])
@@ -142,52 +156,30 @@
 
     (multi-line-string
      [(YAML-LITERAL-BLOCK NEWLINE indented-text)
-      (yaml-multi-line-string 'literal $3)]
+      (yaml-multi-line-string 'literal (apply string-append (map (lambda (line) (string-append line "\n")) $3)))]
      [(YAML-FOLDED-BLOCK NEWLINE indented-text)
-      (yaml-multi-line-string 'folded $3)])
-
-    (yaml-value
-     [(yaml-scalar) $1]
-     [(YAML-LITERAL-BLOCK NEWLINE indented-text)
-      (yaml-multi-line-string 'literal $3)]
-     [(YAML-FOLDED-BLOCK NEWLINE indented-text)
-      (yaml-multi-line-string 'folded $3)]
-     [(yaml-flow-sequence) $1]
-     [(yaml-flow-mapping) $1])
-    
-    (yaml-number
-     [(NUMBER) (yaml-number $1)])
-
-    (yaml-boolean
-     [(BOOLEAN) (yaml-boolean $1)])
-
-    (yaml-null
-     [(NULL) (yaml-null)])
+      (yaml-multi-line-string 'folded (string-join $3 " "))])
 
     (yaml-mapping
-     [(yaml-block-map-entry) (yaml-mapping (list $1))]
-     [(yaml-block-map-entry yaml-mapping) (yaml-mapping (cons $1 (yaml-mapping-entries $2)))])
+     [(yaml-block-mapping) $1]
+     [(yaml-flow-mapping) $1])
 
     (yaml-block-mapping
      [(yaml-block-map-entry) (yaml-mapping (list $1))]
-     [(yaml-block-map-entry yaml-block-mapping) (yaml-mapping (cons $1 (yaml-mapping-entries $2)))])
+     [(yaml-block-map-entry NEWLINE yaml-block-mapping) (yaml-mapping (cons $1 (yaml-mapping-entries $3)))])
 
     (yaml-block-map-entry
-     [(yaml-key YAML-SEPARATOR optional-whitespace yaml-value NEWLINE)
+     [(yaml-key YAML-SEPARATOR optional-whitespace yaml-value)
       (yaml-map-entry $1 $4)])
 
     (yaml-flow-mapping
      [(YAML-FLOW-MAP-START YAML-FLOW-MAP-END) (yaml-mapping '())]
-     [(YAML-FLOW-MAP-START yaml-flow-map-entries YAML-FLOW-MAP-END) (yaml-mapping $2)]
-     [(YAML-FLOW-MAP-START yaml-flow-map-entries) (yaml-mapping $2)]) ; Handle EOF
+     [(YAML-FLOW-MAP-START yaml-flow-map-entries optional-comma YAML-FLOW-MAP-END) (yaml-mapping $2)])
 
     (yaml-flow-map-entries
      [(yaml-key YAML-SEPARATOR yaml-value) (list (yaml-map-entry $1 $3))]
      [(yaml-key YAML-SEPARATOR yaml-value YAML-COMMA yaml-flow-map-entries)
       (cons (yaml-map-entry $1 $3) $5)])
-
-    (yaml-flow-map-entry
-     [(yaml-scalar YAML-SEPARATOR yaml-node) (yaml-map-entry (yaml-key (yaml-string-value $1)) $3)])
 
     (yaml-sequence
      [(yaml-block-sequence) $1]
@@ -198,35 +190,36 @@
      [(yaml-block-seq-entry yaml-block-sequence) (yaml-sequence (cons $1 (yaml-sequence-items $2)))])
 
     (yaml-block-seq-entry
-     [(YAML-BLOCK-SEQ-START optional-whitespace yaml-node NEWLINE)
+     [(YAML-BLOCK-SEQ-START optional-whitespace yaml-value NEWLINE)
       $3])
 
     (yaml-flow-sequence
      [(YAML-FLOW-SEQ-START YAML-FLOW-SEQ-END) (yaml-sequence '())]
-     [(YAML-FLOW-SEQ-START yaml-flow-seq-items YAML-FLOW-SEQ-END) (yaml-sequence $2)]
-     [(YAML-FLOW-SEQ-START yaml-flow-seq-items) (yaml-sequence $2)]) ; Handle EOF
-
-    (yaml-flow-seq-items
-     [(yaml-value) (list $1)]
-     [(yaml-value YAML-COMMA yaml-flow-seq-items) (cons $1 $3)])
-
+     [(YAML-FLOW-SEQ-START yaml-flow-seq-entries optional-comma YAML-FLOW-SEQ-END) (yaml-sequence $2)])
 
     (yaml-flow-seq-entries
-     [() '()]
-     [(yaml-node) (list $1)]
-     [(yaml-node YAML-COMMA yaml-flow-seq-entries) (cons $1 $3)])
+     [(yaml-value) (list $1)]
+     [(yaml-value YAML-COMMA yaml-flow-seq-entries) (cons $1 $3)]
+     [(yaml-value WHITESPACE yaml-flow-seq-entries) (cons $1 $3)])
 
     (yaml-key
      [(TEXT) (yaml-key $1)])
 
-    (optional-whitespace
-     [() (void)]
-     [(WHITESPACE) (void)])
+    (yaml-value
+     [(yaml-scalar) $1]
+     [(yaml-mapping) $1]
+     [(yaml-sequence) $1]
+     [(multi-line-string) $1]
+     [(TEXT whitespace-or-newline yaml-value) (yaml-string (string-append $1 " " (yaml-string-value $3)))])
+
+    (whitespace-or-newline
+     [(WHITESPACE) " "]
+     [(NEWLINE) "\n"])
 
     (indented-text
      [(WHITESPACE TEXT NEWLINE) (list $2)]
      [(WHITESPACE TEXT NEWLINE indented-text) (cons $2 $4)]
-     [(WHITESPACE TEXT WHITESPACE indented-text) (cons (string-append $2 " " (car $4)) (cdr $4))])
+     [(WHITESPACE TEXT) (list $2)])
 
     (link
      [(LINK-START TEXT LINK-END TEXT)
@@ -267,6 +260,14 @@
     (escaped-text
      [(ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)
       (escaped-text $2)])
+
+    (optional-whitespace
+     [() (void)]
+     [(WHITESPACE) (void)])
+
+    (optional-comma
+     [() (void)]
+     [(YAML-COMMA) (void)])
     )))
 
 ;; @brief Extracts the actual token from a token-info structure
