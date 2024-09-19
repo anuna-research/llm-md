@@ -12,13 +12,11 @@
  (contract-out
   [parse-llm-md (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]))
 
-;; Struct definitions for position and token information
+;; Struct definitions for position and token information (unchanged)
 (struct position (offset line col) #:transparent)
 (struct token-info (token start-pos end-pos) #:transparent)
 
-;; @brief Debug logging function
-;; @param message The message format string
-;; @param args The arguments to be formatted into the message
+;; @brief Debug logging function (unchanged)
 (define (debug-log message . args)
   (printf "DEBUG: ~a~n" (apply format message args)))
 
@@ -126,100 +124,58 @@
      [(escaped-text) $1])
 
     (context-message
-     [(CONTEXT-SEPARATOR NEWLINE yaml-content)
+     [(CONTEXT-SEPARATOR NEWLINE toml-content)
       (context-message $3)])
 
-    (yaml-content
-     [(yaml-document) (yaml-content $1)])
+    (toml-content
+     [(toml-document) (toml-content $1)])
 
-    (yaml-document
-     [(yaml-node) $1])
+    (toml-document
+     [(toml-expression) $1]
+     [(toml-expression NEWLINE toml-document) (toml-table-set $1 (toml-table-entries $3))])
 
-    (yaml-node
-     [(yaml-scalar) $1]
-     [(yaml-mapping) $1]
-     [(yaml-sequence) $1])
+    (toml-expression
+     [(toml-key-value) (toml-table (list $1))]
+     [(toml-table-header) $1]
+     [(COMMENT) (toml-table '())])  ; Handle COMMENT token
 
-    (yaml-scalar
-     [(TEXT) (yaml-string $1)]
-     [(NUMBER) (yaml-number $1)]
-     [(BOOLEAN) (yaml-boolean $1)]
-     [(NULL) (yaml-null)])
+    (toml-comment
+     [(COMMENT) (void)])  ; Update this rule
 
-    (yaml-string
-     [(TEXT) (yaml-string $1)]
-     [(quoted-string) $1]
-     [(multi-line-string) $1])
+    (toml-key-value
+     [(toml-key EQUALS toml-value)
+      (toml-key-value $1 $3)])
 
-    (quoted-string
-     [(TEXT TEXT) (yaml-string (string-append $1 " " $2))])
+    (toml-key
+     [(TEXT) $1]
+     [(QUOTED-TEXT) $1])
 
-    (multi-line-string
-     [(YAML-LITERAL-BLOCK NEWLINE indented-text)
-      (yaml-multi-line-string 'literal (apply string-append (map (lambda (line) (string-append line "\n")) $3)))]
-     [(YAML-FOLDED-BLOCK NEWLINE indented-text)
-      (yaml-multi-line-string 'folded (string-join $3 " "))])
+    (toml-value
+     [(TEXT) (toml-string $1)]
+     [(NUMBER) (if (integer? $1) (toml-integer $1) (toml-float $1))]
+     [(BOOLEAN) (toml-boolean $1)]
+     [(toml-array) $1]
+     [(toml-inline-table) $1])
 
-    (yaml-mapping
-     [(yaml-block-mapping) $1]
-     [(yaml-flow-mapping) $1])
+    (toml-array
+     [(LEFT-BRACKET RIGHT-BRACKET) (toml-array '())]
+     [(LEFT-BRACKET toml-array-items RIGHT-BRACKET) (toml-array $2)])
 
-    (yaml-block-mapping
-     [(yaml-block-map-entry) (yaml-mapping (list $1))]
-     [(yaml-block-map-entry NEWLINE yaml-block-mapping) (yaml-mapping (cons $1 (yaml-mapping-entries $3)))])
+    (toml-array-items
+     [(toml-value) (list $1)]
+     [(toml-value COMMA toml-array-items) (cons $1 $3)])
 
-    (yaml-block-map-entry
-     [(yaml-key YAML-SEPARATOR optional-whitespace yaml-value)
-      (yaml-map-entry $1 $4)])
+    (toml-inline-table
+     [(LEFT-BRACE RIGHT-BRACE) (toml-table '())]
+     [(LEFT-BRACE toml-inline-table-items RIGHT-BRACE) (toml-table $2)])
 
-    (yaml-flow-mapping
-     [(YAML-FLOW-MAP-START YAML-FLOW-MAP-END) (yaml-mapping '())]
-     [(YAML-FLOW-MAP-START yaml-flow-map-entries optional-comma YAML-FLOW-MAP-END) (yaml-mapping $2)])
+    (toml-inline-table-items
+     [(toml-key-value) (list $1)]
+     [(toml-key-value COMMA toml-inline-table-items) (cons $1 $3)])
 
-    (yaml-flow-map-entries
-     [(yaml-key YAML-SEPARATOR yaml-value) (list (yaml-map-entry $1 $3))]
-     [(yaml-key YAML-SEPARATOR yaml-value YAML-COMMA yaml-flow-map-entries)
-      (cons (yaml-map-entry $1 $3) $5)])
-
-    (yaml-sequence
-     [(yaml-block-sequence) $1]
-     [(yaml-flow-sequence) $1])
-
-    (yaml-block-sequence
-     [(yaml-block-seq-entry) (yaml-sequence (list $1))]
-     [(yaml-block-seq-entry yaml-block-sequence) (yaml-sequence (cons $1 (yaml-sequence-items $2)))])
-
-    (yaml-block-seq-entry
-     [(YAML-BLOCK-SEQ-START optional-whitespace yaml-value NEWLINE)
-      $3])
-
-    (yaml-flow-sequence
-     [(YAML-FLOW-SEQ-START YAML-FLOW-SEQ-END) (yaml-sequence '())]
-     [(YAML-FLOW-SEQ-START yaml-flow-seq-entries optional-comma YAML-FLOW-SEQ-END) (yaml-sequence $2)])
-
-    (yaml-flow-seq-entries
-     [(yaml-value) (list $1)]
-     [(yaml-value YAML-COMMA yaml-flow-seq-entries) (cons $1 $3)]
-     [(yaml-value WHITESPACE yaml-flow-seq-entries) (cons $1 $3)])
-
-    (yaml-key
-     [(TEXT) (yaml-key $1)])
-
-    (yaml-value
-     [(yaml-scalar) $1]
-     [(yaml-mapping) $1]
-     [(yaml-sequence) $1]
-     [(multi-line-string) $1]
-     [(TEXT whitespace-or-newline yaml-value) (yaml-string (string-append $1 " " (yaml-string-value $3)))])
-
-    (whitespace-or-newline
-     [(WHITESPACE) " "]
-     [(NEWLINE) "\n"])
-
-    (indented-text
-     [(WHITESPACE TEXT NEWLINE) (list $2)]
-     [(WHITESPACE TEXT NEWLINE indented-text) (cons $2 $4)]
-     [(WHITESPACE TEXT) (list $2)])
+    (toml-table-header
+     [(LEFT-BRACKET toml-key RIGHT-BRACKET) (toml-table (list (toml-key-value $2 (toml-table '()))))]
+     [(LEFT-BRACKET LEFT-BRACKET toml-key RIGHT-BRACKET RIGHT-BRACKET) (toml-array-table $3 '())])
 
     (link
      [(LINK-START TEXT LINK-END TEXT)
@@ -260,14 +216,6 @@
     (escaped-text
      [(ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)
       (escaped-text $2)])
-
-    (optional-whitespace
-     [() (void)]
-     [(WHITESPACE) (void)])
-
-    (optional-comma
-     [() (void)]
-     [(YAML-COMMA) (void)])
     )))
 
 ;; @brief Extracts the actual token from a token-info structure
@@ -298,7 +246,8 @@
 ;;         2. The starting position of the parsed content
 ;;         3. The ending position of the parsed content
 ;; @note This function may raise an error if parsing fails
-(define (parse-llm-md input-port)
+(define/contract (parse-llm-md input-port)
+  (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))
   (port-count-lines! input-port)
   (define start-pos (file-position input-port))
   (define wrapped-lexer (create-wrapped-lexer input-port))

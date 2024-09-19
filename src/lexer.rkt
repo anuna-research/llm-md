@@ -13,20 +13,18 @@
 ;; Define empty syntax tokens
 (define-empty-tokens syntax-tokens
   (NEWLINE AGENT-SEPARATOR FAN-OUT-SEPARATOR BALANCED-TARGET-SEPARATOR
-   CONTEXT-SEPARATOR YAML-SEPARATOR LINK-START LINK-END IMAGE-START IMAGE-END
+   CONTEXT-SEPARATOR LINK-START LINK-END IMAGE-START IMAGE-END
    COMMAND-START COMMAND-END FORCE-MODIFIER LEFT-PAREN RIGHT-PAREN
    COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
-   YAML-BLOCK-SEQ-START VARIABLE-OP PENDING-RESPONSE MESSAGE-TERMINATOR EOF
+   VARIABLE-OP PENDING-RESPONSE MESSAGE-TERMINATOR EOF
    WHITESPACE
-   ;; YAML-related tokens
-   YAML-FLOW-MAP-START YAML-FLOW-MAP-END
-   YAML-FLOW-SEQ-START YAML-FLOW-SEQ-END
-   YAML-LITERAL-BLOCK YAML-FOLDED-BLOCK
-   YAML-COMMA YAML-ANCHOR YAML-ALIAS))
+   ;; TOML-related tokens
+   EQUALS LEFT-BRACKET RIGHT-BRACKET LEFT-BRACE RIGHT-BRACE
+   COMMA DOT COMMENT))  ; Add COMMENT here
 
 ;; Define value tokens
 (define-tokens value-tokens
-  (TEXT NUMBER BOOLEAN NULL))
+  (TEXT QUOTED-TEXT NUMBER BOOLEAN))
 
 ;; @brief Lexer for LLM-MD files
 ;; @param input-port The input port to read from
@@ -39,7 +37,6 @@
    [">>>" (token-AGENT-SEPARATOR)]
    [">>=" (token-FAN-OUT-SEPARATOR)]
    ["=>>" (token-BALANCED-TARGET-SEPARATOR)]
-   [":" (token-YAML-SEPARATOR)]
    ["[" (token-LINK-START)]
    ["](" (token-LINK-END)]
    ["![" (token-IMAGE-START)]
@@ -51,28 +48,32 @@
    [";;" (token-COMMENT-START)]
    ["```" (token-ESCAPED-TEXT-START)]
    ["```" (token-ESCAPED-TEXT-END)]
-   ["- " (token-YAML-BLOCK-SEQ-START)]
    ["@" (token-VARIABLE-OP)]
    ["??" (token-PENDING-RESPONSE)]
    ["_" (token-MESSAGE-TERMINATOR)]
-   ;; YAML-related lexer rules
-   ["{" (token-YAML-FLOW-MAP-START)]
-   ["}" (token-YAML-FLOW-MAP-END)]
-   ["[" (token-YAML-FLOW-SEQ-START)]
-   ["]" (token-YAML-FLOW-SEQ-END)]
-   ["|" (token-YAML-LITERAL-BLOCK)]
-   [">" (token-YAML-FOLDED-BLOCK)]
-   ["," (token-YAML-COMMA)]
-   ["&" (token-YAML-ANCHOR)]
-   ["*" (token-YAML-ALIAS)]
-   [(:seq (:+ (:/ "0" "9")) ":" (:+ (:/ "0" "9")))
-    (token-TEXT lexeme)]
+   ;; TOML-related lexer rules
+   ["=" (token-EQUALS)]
+   ["[" (token-LEFT-BRACKET)]
+   ["]" (token-RIGHT-BRACKET)]
+   ["{" (token-LEFT-BRACE)]
+   ["}" (token-RIGHT-BRACE)]
+   ["," (token-COMMA)]
+   ["." (token-DOT)]
+   [(:seq "#" (:* (:~ #\newline))) (token-COMMENT)]  ; Add this rule for TOML comments
+   [(:or "true" "false")
+    (token-BOOLEAN (string=? lexeme "true"))]
    [(:or (:seq (:? "-") (:+ (:/ "0" "9")) "." (:+ (:/ "0" "9")))
          (:seq (:? "-") (:+ (:/ "0" "9"))))
     (token-NUMBER (string->number lexeme))]
-   [(:or "true" "false")
-    (token-BOOLEAN (string=? lexeme "true"))]
-   ["null" (token-NULL)]
-   [(:+ (:~ #\newline #\return #\space #\tab #\{ #\} #\[ #\] #\, #\: #\| #\>))
+   [(:seq "\"" (:* (:or (:~ "\"" "\\") (:seq "\\" any-char))) "\"")
+    (token-QUOTED-TEXT (substring lexeme 1 (sub1 (string-length lexeme))))]
+   [(:+ (:~ #\newline #\return #\space #\tab #\{ #\} #\[ #\] #\, #\= #\"))
     (token-TEXT lexeme)]
    [(eof) (token-EOF)]))
+
+;; @brief Converts a string to a number if possible, otherwise returns the original string
+;; @param str The input string
+;; @return A number if the string can be converted, otherwise the original string
+(define (string->number-or-string str)
+  (let ([num (string->number str)])
+    (if num num str)))

@@ -27,23 +27,24 @@
    (lambda () (display "Parser tests completed.\n"))
 
    (test-case
-    "Basic parsing test with YAML"
+    "Basic parsing test with TOML"
     (define test-input
       #<<llm-md-delimiter
 context >>>
-date: 2023-05-10
-time: 14:30
-location: New York
-description: This is a
-  multi-line
-  description
-tags:
-  - important
-  - urgent
-numbers: [1, 2, 3]
-nested:
-  key1: value1
-  key2: value2
+date = 2023-05-10
+time = "14:30"
+location = "New York"
+description = """
+This is a
+multi-line
+description
+"""
+tags = ["important", "urgent"]
+numbers = [1, 2, 3]
+
+[nested]
+key1 = "value1"
+key2 = "value2"
 
 User >>> Assistant
 
@@ -69,25 +70,25 @@ llm-md-delimiter
 
         ; Check context message
         (let* ([context (car messages)]
-               [yaml-content (context-message-yaml-content context)]
-               [yaml-doc (yaml-content-document yaml-content)])
-          (check-true (yaml-mapping? yaml-doc) "YAML content should be a mapping")
-          (let ([yaml-hash (yaml-mapping->hash yaml-doc)])
-            (check-equal? (hash-ref yaml-hash "date") (yaml-string "2023-05-10"))
-            (check-equal? (hash-ref yaml-hash "time") (yaml-string "14:30"))
-            (check-equal? (hash-ref yaml-hash "location") (yaml-string "New York"))
-            (check-equal? (hash-ref yaml-hash "description") 
-                          (yaml-multi-line-string 'folded '("This is a" "multi-line" "description")))
-            (check-true (yaml-sequence? (hash-ref yaml-hash "tags")))
-            (check-equal? (yaml-sequence-items (hash-ref yaml-hash "tags"))
-                          (list (yaml-string "important") (yaml-string "urgent")))
-            (check-true (yaml-sequence? (hash-ref yaml-hash "numbers")))
-            (check-equal? (yaml-sequence-items (hash-ref yaml-hash "numbers"))
-                          (list (yaml-number 1) (yaml-number 2) (yaml-number 3)))
-            (check-true (yaml-mapping? (hash-ref yaml-hash "nested")))
-            (let ([nested-hash (yaml-mapping->hash (hash-ref yaml-hash "nested"))])
-              (check-equal? (hash-ref nested-hash "key1") (yaml-string "value1"))
-              (check-equal? (hash-ref nested-hash "key2") (yaml-string "value2")))))
+               [toml-content (context-message-toml-content context)]
+               [toml-doc (toml-content-document toml-content)])
+          (check-true (toml-table? toml-doc) "TOML content should be a table")
+          (let ([toml-hash (toml-table->hash toml-doc)])
+            (check-equal? (hash-ref toml-hash "date") (toml-string "2023-05-10"))
+            (check-equal? (hash-ref toml-hash "time") (toml-string "14:30"))
+            (check-equal? (hash-ref toml-hash "location") (toml-string "New York"))
+            (check-equal? (hash-ref toml-hash "description") 
+                          (toml-string "This is a\nmulti-line\ndescription\n"))
+            (check-true (toml-array? (hash-ref toml-hash "tags")))
+            (check-equal? (toml-array-items (hash-ref toml-hash "tags"))
+                          (list (toml-string "important") (toml-string "urgent")))
+            (check-true (toml-array? (hash-ref toml-hash "numbers")))
+            (check-equal? (toml-array-items (hash-ref toml-hash "numbers"))
+                          (list (toml-integer 1) (toml-integer 2) (toml-integer 3)))
+            (check-true (toml-table? (hash-ref toml-hash "nested")))
+            (let ([nested-hash (toml-table->hash (hash-ref toml-hash "nested"))])
+              (check-equal? (hash-ref nested-hash "key1") (toml-string "value1"))
+              (check-equal? (hash-ref nested-hash "key2") (toml-string "value2")))))
 
         ; Check agent messages (same as before)
         (let ([agent-msg1 (cadr messages)])
@@ -114,12 +115,12 @@ llm-md-delimiter
     (check-true (< start-pos end-pos) "End position should be greater than start position"))
 
    (test-case
-    "YAML with flow style collections"
+    "TOML with inline tables and arrays"
     (define test-input
       #<<llm-md-delimiter
 context >>>
-flow_sequence: [1, "two", 3.14, true, null]
-flow_mapping: {key1: value1, key2: 42, key3: false}
+inline_table = { key1 = "value1", key2 = 42, key3 = true }
+mixed_array = [ 1, "two", 3.14, false, { nested_key = "nested_value" } ]
 
 User >>> Assistant
 
@@ -134,33 +135,41 @@ llm-md-delimiter
     (when (llm-md-file? parse-result)
       (let* ([messages (llm-md-file-messages parse-result)]
              [context (car messages)]
-             [yaml-content (context-message-yaml-content context)]
-             [yaml-doc (yaml-content-document yaml-content)])
-        (check-true (yaml-mapping? yaml-doc) "YAML content should be a mapping")
-        (let ([yaml-hash (yaml-mapping->hash yaml-doc)])
-          (check-true (yaml-sequence? (hash-ref yaml-hash "flow_sequence")))
-          (check-equal? (yaml-sequence-items (hash-ref yaml-hash "flow_sequence"))
-                        (list (yaml-number 1) (yaml-string "two") (yaml-number 3.14) 
-                              (yaml-boolean #t) (yaml-null)))
-          (check-true (yaml-mapping? (hash-ref yaml-hash "flow_mapping")))
-          (let ([flow-mapping (yaml-mapping->hash (hash-ref yaml-hash "flow_mapping"))])
-            (check-equal? (hash-ref flow-mapping "key1") (yaml-string "value1"))
-            (check-equal? (hash-ref flow-mapping "key2") (yaml-number 42))
-            (check-equal? (hash-ref flow-mapping "key3") (yaml-boolean #f)))))))
+             [toml-content (context-message-toml-content context)]
+             [toml-doc (toml-content-document toml-content)])
+        (check-true (toml-table? toml-doc) "TOML content should be a table")
+        (let ([toml-hash (toml-table->hash toml-doc)])
+          (check-true (toml-table? (hash-ref toml-hash "inline_table")))
+          (let ([inline-table (toml-table->hash (hash-ref toml-hash "inline_table"))])
+            (check-equal? (hash-ref inline-table "key1") (toml-string "value1"))
+            (check-equal? (hash-ref inline-table "key2") (toml-integer 42))
+            (check-equal? (hash-ref inline-table "key3") (toml-boolean #t)))
+          (check-true (toml-array? (hash-ref toml-hash "mixed_array")))
+          (let ([mixed-array (toml-array-items (hash-ref toml-hash "mixed_array"))])
+            (check-equal? (list-ref mixed-array 0) (toml-integer 1))
+            (check-equal? (list-ref mixed-array 1) (toml-string "two"))
+            (check-equal? (list-ref mixed-array 2) (toml-float 3.14))
+            (check-equal? (list-ref mixed-array 3) (toml-boolean #f))
+            (check-true (toml-table? (list-ref mixed-array 4)))
+            (let ([nested-table (toml-table->hash (list-ref mixed-array 4))])
+              (check-equal? (hash-ref nested-table "nested_key") (toml-string "nested_value"))))))))
 
    (test-case
-    "YAML with multi-line strings"
+    "TOML with dotted keys and array of tables"
     (define test-input
       #<<llm-md-delimiter
 context >>>
-literal_block: |
-  This is a literal block
-  It preserves line breaks
-  And leading spaces
-folded_block: >
-  This is a folded block
-  It folds line breaks
-  Into a single space
+"dotted.key" = "value"
+nested.key1 = "nested1"
+nested.key2 = "nested2"
+
+[[array_of_tables]]
+name = "Table 1"
+value = 1
+
+[[array_of_tables]]
+name = "Table 2"
+value = 2
 
 User >>> Assistant
 
@@ -175,18 +184,24 @@ llm-md-delimiter
     (when (llm-md-file? parse-result)
       (let* ([messages (llm-md-file-messages parse-result)]
              [context (car messages)]
-             [yaml-content (context-message-yaml-content context)]
-             [yaml-doc (yaml-content-document yaml-content)])
-        (check-true (yaml-mapping? yaml-doc) "YAML content should be a mapping")
-        (let ([yaml-hash (yaml-mapping->hash yaml-doc)])
-          (check-true (yaml-multi-line-string? (hash-ref yaml-hash "literal_block")))
-          (check-equal? (yaml-multi-line-string-style (hash-ref yaml-hash "literal_block")) 'literal)
-          (check-equal? (yaml-multi-line-string-lines (hash-ref yaml-hash "literal_block"))
-                        '("This is a literal block" "It preserves line breaks" "And leading spaces"))
-          (check-true (yaml-multi-line-string? (hash-ref yaml-hash "folded_block")))
-          (check-equal? (yaml-multi-line-string-style (hash-ref yaml-hash "folded_block")) 'folded)
-          (check-equal? (yaml-multi-line-string-lines (hash-ref yaml-hash "folded_block"))
-                        '("This is a folded block" "It folds line breaks" "Into a single space"))))))
+             [toml-content (context-message-toml-content context)]
+             [toml-doc (toml-content-document toml-content)])
+        (check-true (toml-table? toml-doc) "TOML content should be a table")
+        (let ([toml-hash (toml-table->hash toml-doc)])
+          (check-equal? (hash-ref toml-hash "dotted.key") (toml-string "value"))
+          (check-true (toml-table? (hash-ref toml-hash "nested")))
+          (let ([nested-table (toml-table->hash (hash-ref toml-hash "nested"))])
+            (check-equal? (hash-ref nested-table "key1") (toml-string "nested1"))
+            (check-equal? (hash-ref nested-table "key2") (toml-string "nested2")))
+          (check-true (toml-array? (hash-ref toml-hash "array_of_tables")))
+          (let ([array-of-tables (toml-array-items (hash-ref toml-hash "array_of_tables"))])
+            (check-equal? (length array-of-tables) 2)
+            (let ([table1 (toml-table->hash (first array-of-tables))]
+                  [table2 (toml-table->hash (second array-of-tables))])
+              (check-equal? (hash-ref table1 "name") (toml-string "Table 1"))
+              (check-equal? (hash-ref table1 "value") (toml-integer 1))
+              (check-equal? (hash-ref table2 "name") (toml-string "Table 2"))
+              (check-equal? (hash-ref table2 "value") (toml-integer 2))))))))
    ))
 
 (module+ test
