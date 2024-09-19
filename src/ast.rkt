@@ -38,7 +38,7 @@
 (struct escaped-text (text) #:transparent)
 
 ;; TOML-related structures
-(struct toml-content (document) #:transparent)
+(struct toml-content (expressions) #:transparent)
 (struct toml-table (entries) #:transparent)
 (struct toml-array (items) #:transparent)
 (struct toml-key-value (key value) #:transparent)

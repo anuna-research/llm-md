@@ -20,11 +20,11 @@
    WHITESPACE
    ;; TOML-related tokens
    EQUALS LEFT-BRACKET RIGHT-BRACKET LEFT-BRACE RIGHT-BRACE
-   COMMA DOT COMMENT))  ; Add COMMENT here
+   COMMA DOT DOUBLE_LEFT_BRACKET COMMENT)) 
 
 ;; Define value tokens
 (define-tokens value-tokens
-  (TEXT QUOTED-TEXT NUMBER BOOLEAN))
+  (TEXT QUOTED-TEXT MULTI_LINE_STRING NUMBER BOOLEAN))
 
 ;; @brief Lexer for LLM-MD files
 ;; @param input-port The input port to read from
@@ -37,7 +37,8 @@
    [">>>" (token-AGENT-SEPARATOR)]
    [">>=" (token-FAN-OUT-SEPARATOR)]
    ["=>>" (token-BALANCED-TARGET-SEPARATOR)]
-   ["[" (token-LINK-START)]
+   ["[" (token-LEFT-BRACKET)]
+   ["]" (token-RIGHT-BRACKET)]
    ["](" (token-LINK-END)]
    ["![" (token-IMAGE-START)]
    ["{{" (token-COMMAND-START)]
@@ -51,15 +52,15 @@
    ["@" (token-VARIABLE-OP)]
    ["??" (token-PENDING-RESPONSE)]
    ["_" (token-MESSAGE-TERMINATOR)]
-   ;; TOML-related lexer rules
    ["=" (token-EQUALS)]
-   ["[" (token-LEFT-BRACKET)]
-   ["]" (token-RIGHT-BRACKET)]
    ["{" (token-LEFT-BRACE)]
    ["}" (token-RIGHT-BRACE)]
    ["," (token-COMMA)]
    ["." (token-DOT)]
-   [(:seq "#" (:* (:~ #\newline))) (token-COMMENT)]  ; Add this rule for TOML comments
+   ["[[" (token-DOUBLE_LEFT_BRACKET)]
+   [(:seq "#" (:* (:~ #\newline))) (token-COMMENT)]
+   [(:seq "\"\"\"" (:* (:or (:~ "\"") (:seq "\"" (:~ "\"")) (:seq "\"\"" (:~ "\"")))) "\"\"\"")
+    (token-MULTI_LINE_STRING (substring lexeme 3 (- (string-length lexeme) 3)))]
    [(:or "true" "false")
     (token-BOOLEAN (string=? lexeme "true"))]
    [(:or (:seq (:? "-") (:+ (:/ "0" "9")) "." (:+ (:/ "0" "9")))

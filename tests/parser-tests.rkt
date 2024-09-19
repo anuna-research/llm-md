@@ -71,9 +71,12 @@ llm-md-delimiter
         ; Check context message
         (let* ([context (car messages)]
                [toml-content (context-message-toml-content context)]
-               [toml-doc (toml-content-document toml-content)])
-          (check-true (toml-table? toml-doc) "TOML content should be a table")
-          (let ([toml-hash (toml-table->hash toml-doc)])
+               [toml-expressions (toml-content-expressions toml-content)])
+          (check-true (list? toml-expressions) "TOML content should be a list of expressions")
+          (let ([toml-hash (make-hash)])
+            (for ([expr toml-expressions])
+              (when (toml-key-value? expr)
+                (hash-set! toml-hash (toml-key-value-key expr) (toml-key-value-value expr))))
             (check-equal? (hash-ref toml-hash "date") (toml-string "2023-05-10"))
             (check-equal? (hash-ref toml-hash "time") (toml-string "14:30"))
             (check-equal? (hash-ref toml-hash "location") (toml-string "New York"))
@@ -136,9 +139,12 @@ llm-md-delimiter
       (let* ([messages (llm-md-file-messages parse-result)]
              [context (car messages)]
              [toml-content (context-message-toml-content context)]
-             [toml-doc (toml-content-document toml-content)])
-        (check-true (toml-table? toml-doc) "TOML content should be a table")
-        (let ([toml-hash (toml-table->hash toml-doc)])
+             [toml-expressions (toml-content-expressions toml-content)])
+        (check-true (list? toml-expressions) "TOML content should be a list of expressions")
+        (let ([toml-hash (make-hash)])
+          (for ([expr toml-expressions])
+            (when (toml-key-value? expr)
+              (hash-set! toml-hash (toml-key-value-key expr) (toml-key-value-value expr))))
           (check-true (toml-table? (hash-ref toml-hash "inline_table")))
           (let ([inline-table (toml-table->hash (hash-ref toml-hash "inline_table"))])
             (check-equal? (hash-ref inline-table "key1") (toml-string "value1"))
@@ -185,9 +191,12 @@ llm-md-delimiter
       (let* ([messages (llm-md-file-messages parse-result)]
              [context (car messages)]
              [toml-content (context-message-toml-content context)]
-             [toml-doc (toml-content-document toml-content)])
-        (check-true (toml-table? toml-doc) "TOML content should be a table")
-        (let ([toml-hash (toml-table->hash toml-doc)])
+             [toml-expressions (toml-content-expressions toml-content)])
+        (check-true (list? toml-expressions) "TOML content should be a list of expressions")
+        (let ([toml-hash (make-hash)])
+          (for ([expr toml-expressions])
+            (when (toml-key-value? expr)
+              (hash-set! toml-hash (toml-key-value-key expr) (toml-key-value-value expr))))
           (check-equal? (hash-ref toml-hash "dotted.key") (toml-string "value"))
           (check-true (toml-table? (hash-ref toml-hash "nested")))
           (let ([nested-table (toml-table->hash (hash-ref toml-hash "nested"))])

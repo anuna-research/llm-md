@@ -12,11 +12,13 @@
  (contract-out
   [parse-llm-md (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]))
 
-;; Struct definitions for position and token information (unchanged)
+;; Struct definitions for position and token information
 (struct position (offset line col) #:transparent)
 (struct token-info (token start-pos end-pos) #:transparent)
 
-;; @brief Debug logging function (unchanged)
+;; @brief Debug logging function
+;; @param message The message format string
+;; @param args The arguments to be formatted into the message
 (define (debug-log message . args)
   (printf "DEBUG: ~a~n" (apply format message args)))
 
@@ -65,6 +67,81 @@
     (message
      [(agent-message) $1]
      [(context-message) $1])
+
+    (context-message
+     [(CONTEXT-SEPARATOR NEWLINE toml-document optional-newlines optional-agent-messages)
+      (context-message (cons $3 $5))])
+
+    (optional-agent-messages
+     [() '()]
+     [(agent-message optional-agent-messages) (cons $1 $2)])
+
+    (toml-document
+     [(toml-expressions) (toml-content $1)]
+     [(toml-expressions NEWLINE) (toml-content $1)])
+
+    (toml-expressions
+     [(toml-expression) (list $1)]
+     [(toml-expression NEWLINE toml-expressions) (cons $1 $3)]
+     [(toml-expression NEWLINE) (list $1)])
+
+    (toml-expression
+     [(toml-key-value) $1]
+     [(toml-table) $1]
+     [(toml-array-of-tables) $1]
+     [(COMMENT) (void)])
+
+    (toml-table
+     [(toml-table-header toml-table-contents)
+      (toml-table $1 $2)])
+
+    (toml-key-value
+     [(toml-key optional-whitespace EQUALS optional-whitespace toml-value)
+      (toml-key-value $1 $5)])
+
+    (toml-key
+     [(TEXT) $1]
+     [(QUOTED-TEXT) $1]
+     [(dotted-key) $1])
+
+    (dotted-key
+     [(TEXT DOT TEXT) (string-append $1 "." $3)]
+     [(dotted-key DOT TEXT) (string-append $1 "." $3)])
+
+    (toml-value
+     [(TEXT) (toml-string $1)]
+     [(QUOTED-TEXT) (toml-string $1)]
+     [(MULTI_LINE_STRING) (toml-string $1)]
+     [(NUMBER) (if (integer? $1) (toml-integer $1) (toml-float $1))]
+     [(BOOLEAN) (toml-boolean $1)]
+     [(toml-array) $1]
+     [(toml-inline-table) $1])
+
+    (toml-array
+     [(LEFT-BRACKET optional-whitespace RIGHT-BRACKET) (toml-array '())]
+     [(LEFT-BRACKET optional-whitespace toml-array-items optional-whitespace RIGHT-BRACKET) (toml-array $3)])
+    
+    (toml-array-items
+     [(toml-value) (list $1)]
+     [(toml-value optional-whitespace COMMA optional-whitespace toml-array-items) (cons $1 $5)]
+     [(toml-value optional-whitespace) (list $1)])
+
+    (toml-inline-table
+     [(LEFT-BRACE optional-whitespace RIGHT-BRACE) (toml-table '())]
+     [(LEFT-BRACE optional-whitespace toml-inline-table-items optional-whitespace RIGHT-BRACE) (toml-table $3)])
+
+    (toml-inline-table-items
+     [(toml-key-value) (list $1)]
+     [(toml-key-value optional-whitespace COMMA optional-whitespace toml-inline-table-items) (cons $1 $5)]
+     [(toml-key-value optional-whitespace) (list $1)])
+
+    (toml-table-header
+     [(LEFT-BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET NEWLINE)
+      $3])
+    
+    (toml-array-table-header
+     [(DOUBLE_LEFT_BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET RIGHT-BRACKET)
+      (toml-array-table $3 '())])
 
     (agent-message
      [(agent-chain NEWLINE message-content)
@@ -123,60 +200,6 @@
      [(comment) $1]
      [(escaped-text) $1])
 
-    (context-message
-     [(CONTEXT-SEPARATOR NEWLINE toml-content)
-      (context-message $3)])
-
-    (toml-content
-     [(toml-document) (toml-content $1)])
-
-    (toml-document
-     [(toml-expression) $1]
-     [(toml-expression NEWLINE toml-document) (toml-table-set $1 (toml-table-entries $3))])
-
-    (toml-expression
-     [(toml-key-value) (toml-table (list $1))]
-     [(toml-table-header) $1]
-     [(COMMENT) (toml-table '())])  ; Handle COMMENT token
-
-    (toml-comment
-     [(COMMENT) (void)])  ; Update this rule
-
-    (toml-key-value
-     [(toml-key EQUALS toml-value)
-      (toml-key-value $1 $3)])
-
-    (toml-key
-     [(TEXT) $1]
-     [(QUOTED-TEXT) $1])
-
-    (toml-value
-     [(TEXT) (toml-string $1)]
-     [(NUMBER) (if (integer? $1) (toml-integer $1) (toml-float $1))]
-     [(BOOLEAN) (toml-boolean $1)]
-     [(toml-array) $1]
-     [(toml-inline-table) $1])
-
-    (toml-array
-     [(LEFT-BRACKET RIGHT-BRACKET) (toml-array '())]
-     [(LEFT-BRACKET toml-array-items RIGHT-BRACKET) (toml-array $2)])
-
-    (toml-array-items
-     [(toml-value) (list $1)]
-     [(toml-value COMMA toml-array-items) (cons $1 $3)])
-
-    (toml-inline-table
-     [(LEFT-BRACE RIGHT-BRACE) (toml-table '())]
-     [(LEFT-BRACE toml-inline-table-items RIGHT-BRACE) (toml-table $2)])
-
-    (toml-inline-table-items
-     [(toml-key-value) (list $1)]
-     [(toml-key-value COMMA toml-inline-table-items) (cons $1 $3)])
-
-    (toml-table-header
-     [(LEFT-BRACKET toml-key RIGHT-BRACKET) (toml-table (list (toml-key-value $2 (toml-table '()))))]
-     [(LEFT-BRACKET LEFT-BRACKET toml-key RIGHT-BRACKET RIGHT-BRACKET) (toml-array-table $3 '())])
-
     (link
      [(LINK-START TEXT LINK-END TEXT)
       (link $2 $4 #f)]
@@ -216,7 +239,21 @@
     (escaped-text
      [(ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)
       (escaped-text $2)])
-    )))
+
+    (optional-whitespace
+     [() (void)]
+     [(WHITESPACE) (void)])
+
+    (optional-newline
+     [() (void)]
+     [(NEWLINE) (void)])
+
+    (optional-newlines
+     [() (void)]
+     [(NEWLINE optional-newlines) (void)])
+    )
+
+   ))
 
 ;; @brief Extracts the actual token from a token-info structure
 ;; @param tok A token-info structure or a raw token
