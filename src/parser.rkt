@@ -110,43 +110,123 @@
      [(escaped-text) $1])
 
     (context-message
-     [(optional-whitespace CONTEXT-SEPARATOR NEWLINE yaml-content)
-      (context-message $4)])
+     [(CONTEXT-SEPARATOR NEWLINE yaml-content)
+      (context-message $3)])
+
+    (yaml-content
+     [(yaml-mapping) (yaml-content $1)])
+
+    (yaml-document
+     [(yaml-node) $1])
+
+    (yaml-node
+     [(yaml-scalar) $1]
+     [(yaml-mapping) $1]
+     [(yaml-sequence) $1])
+
+    (yaml-scalar
+     [(TEXT) (yaml-string $1)]
+     [(TEXT WHITESPACE yaml-scalar) (yaml-string (string-append $1 " " (yaml-string-value $3)))]
+     [(TEXT NEWLINE WHITESPACE yaml-scalar) (yaml-string (string-append $1 "\n" (yaml-string-value $4)))]
+     [(NUMBER) (yaml-number $1)]
+     [(BOOLEAN) (yaml-boolean $1)]
+     [(NULL) (yaml-null)])
+
+    (yaml-string
+     [(TEXT) (yaml-string $1)]
+     [(quoted-string) $1]
+     [(multi-line-string) $1])
+
+    (quoted-string
+     [(TEXT TEXT) (yaml-string (string-append $1 " " $2))])
+
+    (multi-line-string
+     [(YAML-LITERAL-BLOCK NEWLINE indented-text)
+      (yaml-multi-line-string 'literal $3)]
+     [(YAML-FOLDED-BLOCK NEWLINE indented-text)
+      (yaml-multi-line-string 'folded $3)])
+
+    (yaml-value
+     [(yaml-scalar) $1]
+     [(YAML-LITERAL-BLOCK NEWLINE indented-text)
+      (yaml-multi-line-string 'literal $3)]
+     [(YAML-FOLDED-BLOCK NEWLINE indented-text)
+      (yaml-multi-line-string 'folded $3)]
+     [(yaml-flow-sequence) $1]
+     [(yaml-flow-mapping) $1])
+    
+    (yaml-number
+     [(NUMBER) (yaml-number $1)])
+
+    (yaml-boolean
+     [(BOOLEAN) (yaml-boolean $1)])
+
+    (yaml-null
+     [(NULL) (yaml-null)])
+
+    (yaml-mapping
+     [(yaml-block-map-entry) (yaml-mapping (list $1))]
+     [(yaml-block-map-entry yaml-mapping) (yaml-mapping (cons $1 (yaml-mapping-entries $2)))])
+
+    (yaml-block-mapping
+     [(yaml-block-map-entry) (yaml-mapping (list $1))]
+     [(yaml-block-map-entry yaml-block-mapping) (yaml-mapping (cons $1 (yaml-mapping-entries $2)))])
+
+    (yaml-block-map-entry
+     [(yaml-key YAML-SEPARATOR optional-whitespace yaml-value NEWLINE)
+      (yaml-map-entry $1 $4)])
+
+    (yaml-flow-mapping
+     [(YAML-FLOW-MAP-START YAML-FLOW-MAP-END) (yaml-mapping '())]
+     [(YAML-FLOW-MAP-START yaml-flow-map-entries YAML-FLOW-MAP-END) (yaml-mapping $2)]
+     [(YAML-FLOW-MAP-START yaml-flow-map-entries) (yaml-mapping $2)]) ; Handle EOF
+
+    (yaml-flow-map-entries
+     [(yaml-key YAML-SEPARATOR yaml-value) (list (yaml-map-entry $1 $3))]
+     [(yaml-key YAML-SEPARATOR yaml-value YAML-COMMA yaml-flow-map-entries)
+      (cons (yaml-map-entry $1 $3) $5)])
+
+    (yaml-flow-map-entry
+     [(yaml-scalar YAML-SEPARATOR yaml-node) (yaml-map-entry (yaml-key (yaml-string-value $1)) $3)])
+
+    (yaml-sequence
+     [(yaml-block-sequence) $1]
+     [(yaml-flow-sequence) $1])
+
+    (yaml-block-sequence
+     [(yaml-block-seq-entry) (yaml-sequence (list $1))]
+     [(yaml-block-seq-entry yaml-block-sequence) (yaml-sequence (cons $1 (yaml-sequence-items $2)))])
+
+    (yaml-block-seq-entry
+     [(YAML-BLOCK-SEQ-START optional-whitespace yaml-node NEWLINE)
+      $3])
+
+    (yaml-flow-sequence
+     [(YAML-FLOW-SEQ-START YAML-FLOW-SEQ-END) (yaml-sequence '())]
+     [(YAML-FLOW-SEQ-START yaml-flow-seq-items YAML-FLOW-SEQ-END) (yaml-sequence $2)]
+     [(YAML-FLOW-SEQ-START yaml-flow-seq-items) (yaml-sequence $2)]) ; Handle EOF
+
+    (yaml-flow-seq-items
+     [(yaml-value) (list $1)]
+     [(yaml-value YAML-COMMA yaml-flow-seq-items) (cons $1 $3)])
+
+
+    (yaml-flow-seq-entries
+     [() '()]
+     [(yaml-node) (list $1)]
+     [(yaml-node YAML-COMMA yaml-flow-seq-entries) (cons $1 $3)])
+
+    (yaml-key
+     [(TEXT) (yaml-key $1)])
 
     (optional-whitespace
      [() (void)]
      [(WHITESPACE) (void)])
 
-    (yaml-content
-     [(yaml-items) (yaml-content $1)])
-
-    (yaml-items
-     [() '()]
-     [(yaml-item yaml-items) (cons $1 $2)])
-
-    (yaml-item
-     [(TEXT TEXT NEWLINE)
-      (yaml-item (string-trim (symbol->string $1)) (string-trim (symbol->string $2)))]
-     [(TEXT TEXT TEXT NEWLINE)
-      (yaml-item (string-trim (symbol->string $1)) (string-append (string-trim (symbol->string $2)) " " (string-trim (symbol->string $3))))])
-
-    (yaml-key
-     [(TEXT) (string-trim (symbol->string $1))])
-
-    (yaml-value
-     [(TEXT) (string-trim (symbol->string $1))]
-     [(TEXT TEXT) (string-append (string-trim (symbol->string $1)) " " (string-trim (symbol->string $2)))])
-
-    (yaml-block
-     [(yaml-items) (yaml-block $1)])
-
-    (yaml-list
-     [(NEWLINE yaml-list-items) (yaml-list $2)])
-
-    (yaml-list-items
-     [() '()]
-     [(YAML-LIST-ITEM message-content NEWLINE yaml-list-items)
-      (cons $2 $4)])
+    (indented-text
+     [(WHITESPACE TEXT NEWLINE) (list $2)]
+     [(WHITESPACE TEXT NEWLINE indented-text) (cons $2 $4)]
+     [(WHITESPACE TEXT WHITESPACE indented-text) (cons (string-append $2 " " (car $4)) (cdr $4))])
 
     (link
      [(LINK-START TEXT LINK-END TEXT)
