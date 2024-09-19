@@ -113,8 +113,8 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 ```
 
 ## BNF Grammar
-
-```bnf
+ 
+ ```bnf
 <llm-md-file> ::= <message>*
 
 <message> ::= <agent-message> | <context-message>
@@ -141,51 +141,88 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <message-content> ::= (<text> | <link> | <image> | <llm-md-command> | <comment> | <escaped-text>)*
 
-<context-message> ::= "context >>>" <newline> <yaml-content>
+<context-message> ::= "context >>>" <newline> <toml-content>
 
-<yaml-content> ::= <yaml-document>
+<toml-content> ::= <toml>
 
-<yaml-document> ::= <yaml-node>
+<toml> ::= <expression> (<newline> <expression>)*
 
-<yaml-node> ::= <yaml-scalar> | <yaml-mapping> | <yaml-sequence>
+<expression> ::= <ws> [<comment>]
+               | <ws> <keyval> <ws> [<comment>]
+               | <ws> <table> <ws> [<comment>]
 
-<yaml-scalar> ::= <yaml-string> | <yaml-number> | <yaml-boolean> | <yaml-null>
+<ws> ::= <wschar>*
 
-<yaml-string> ::= <quoted-string> | <unquoted-string> | <multi-line-string>
+<wschar> ::= " " | "\t"
 
-<quoted-string> ::= '"' <text> '"' | "'" <text> "'"
+<newline> ::= "\n" | "\r\n"
 
-<unquoted-string> ::= <text>
+<comment> ::= "#" <non-eol>*
 
-<multi-line-string> ::= "|" <newline> <indented-text> | ">" <newline> <indented-text>
+<non-eol> ::= <any-unicode-character-except-newline>
 
-<yaml-number> ::= <integer> | <float>
+<keyval> ::= <key> <keyval-sep> <val>
 
-<yaml-boolean> ::= "true" | "false"
+<key> ::= <simple-key> | <dotted-key>
 
-<yaml-null> ::= "null" | "~"
+<simple-key> ::= <quoted-key> | <unquoted-key>
 
-<yaml-mapping> ::= <yaml-block-mapping> | <yaml-flow-mapping>
+<unquoted-key> ::= (<alpha> | <digit> | "-" | "_")+
 
-<yaml-block-mapping> ::= (<yaml-block-map-entry> <newline>)+
+<quoted-key> ::= <basic-string> | <literal-string>
 
-<yaml-block-map-entry> ::= <yaml-key> ":" <ws> <yaml-node>
+<dotted-key> ::= <simple-key> ("." <simple-key>)+
 
-<yaml-flow-mapping> ::= "{" <yaml-flow-map-entry> ("," <yaml-flow-map-entry>)* "}"
+<keyval-sep> ::= <ws> "=" <ws>
 
-<yaml-flow-map-entry> ::= <yaml-key> ":" <ws> <yaml-node>
+<val> ::= <string> | <boolean> | <array> | <inline-table> | <date-time> | <float> | <integer>
 
-<yaml-sequence> ::= <yaml-block-sequence> | <yaml-flow-sequence>
+<string> ::= <ml-basic-string> | <basic-string> | <ml-literal-string> | <literal-string>
 
-<yaml-block-sequence> ::= (<yaml-block-seq-entry> <newline>)+
+<basic-string> ::= '"' <basic-char>* '"'
 
-<yaml-block-seq-entry> ::= "-" <ws> <yaml-node>
+<basic-char> ::= <basic-unescaped> | <escaped>
 
-<yaml-flow-sequence> ::= "[" <yaml-node> ("," <yaml-node>)* "]"
+<basic-unescaped> ::= <wschar> | <any-unicode-character-except-quotation-mark-backslash-and-control-characters>
 
-<yaml-key> ::= <yaml-string>
+<escaped> ::= "\" <escape-seq-char>
 
-<indented-text> ::= (<indent> <text> <newline>)+
+<escape-seq-char> ::= '"' | "\" | "b" | "f" | "n" | "r" | "t" | "u" <hexdig>{4} | "U" <hexdig>{8}
+
+<ml-basic-string> ::= '"""' [<newline>] <ml-basic-body> '"""'
+
+<ml-basic-body> ::= <mlb-content>* (<mlb-quotes> <mlb-content>+)* [<mlb-quotes>]
+
+<literal-string> ::= "'" <literal-char>* "'"
+
+<literal-char> ::= <any-unicode-character-except-single-quote>
+
+<ml-literal-string> ::= "'''" [<newline>] <ml-literal-body> "'''"
+
+<ml-literal-body> ::= <mll-content>* (<mll-quotes> <mll-content>+)* [<mll-quotes>]
+
+<integer> ::= <dec-int> | <hex-int> | <oct-int> | <bin-int>
+
+<float> ::= <float-int-part> (<exp> | <frac> [<exp>]) | <special-float>
+
+<boolean> ::= "true" | "false"
+
+<date-time> ::= <offset-date-time> | <local-date-time> | <local-date> | <local-time>
+
+<array> ::= "[" [<array-values>] <ws-comment-newline> "]"
+
+<array-values> ::= <ws-comment-newline> <val> <ws-comment-newline> "," <array-values>
+                 | <ws-comment-newline> <val> <ws-comment-newline> [","]
+
+<table> ::= <std-table> | <array-table>
+
+<std-table> ::= "[" <ws> <key> <ws> "]"
+
+<inline-table> ::= "{" <ws> [<inline-table-keyvals>] "}"
+
+<inline-table-keyvals> ::= <keyval> ["," <ws> <inline-table-keyvals>]
+
+<array-table> ::= "[[" <ws> <key> <ws> "]]"
 
 <link> ::= "[" <text> "](" <uri> <optional-title> ")"
 
@@ -229,21 +266,11 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <text> ::= <char>+
 
-<integer> ::= "-"? <digit>+
-
-<float> ::= "-"? <digit>+ "." <digit>+
-
-<ws> ::= <space>*
-
-<indent> ::= "  " | "\t"
-
-<newline> ::= "\n" | "\r\n"
-
-<whitespace> ::= " " | "\t"
-
-<space> ::= " " | "\t"
-
 <char> ::= <any-printable-character-except-newline>
 
+<alpha> ::= "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J" | "K" | "L" | "M" | "N" | "O" | "P" | "Q" | "R" | "S" | "T" | "U" | "V" | "W" | "X" | "Y" | "Z" | "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j" | "k" | "l" | "m" | "n" | "o" | "p" | "q" | "r" | "s" | "t" | "u" | "v" | "w" | "x" | "y" | "z"
+
 <digit> ::= "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+
+<hexdig> ::= <digit> | "A" | "B" | "C" | "D" | "E" | "F"
 ```
