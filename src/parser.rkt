@@ -34,20 +34,20 @@
         (if (> (length args) index)
             (list-ref args index)
             default))
-
+      
       (define tok-ok? (get-arg 0 #f))
       (define tok-name (get-arg 1 'unknown))
       (define tok-value (get-arg 2 #f))
       (define start-pos (get-arg 3 #f))
       (define end-pos (get-arg 4 #f))
-
+      
       (define position-str
         (if (and start-pos (position? start-pos))
             (format " at line ~a, column ~a"
                     (position-line start-pos)
                     (position-col start-pos))
             ""))
-
+      
       (error 'llm-md-parser
              "Parse error near ~a (token type: ~a)~a~a"
              tok-value
@@ -59,59 +59,62 @@
    (grammar
     (llm-md-file
      [(messages) (llm-md-file $1)])
-
+    
     (messages
      [() '()]
      [(message messages) (cons $1 $2)])
-
+    
     (message
      [(agent-message) $1]
      [(context-message) $1])
-
+    
     (context-message
      [(CONTEXT-SEPARATOR NEWLINE toml-document optional-newlines optional-agent-messages)
       (context-message (cons $3 $5))])
 
+
     (optional-agent-messages
      [() '()]
-     [(agent-message optional-agent-messages) (cons $1 $2)])
-
+     [(agent-message optional-newlines optional-agent-messages) (cons $1 $3)]
+     [(agent-message) (list $1)])
+    
     (toml-document
      [(toml-expressions) (toml-content $1)])
-
+    
     (toml-expressions
      [(toml-expression) (list $1)]
      [(toml-expression NEWLINE toml-expressions) (cons $1 $3)]
      [(toml-expression NEWLINE) (list $1)])
 
+
     (toml-expression
      [(toml-key-value) $1]
-     [(toml-table) $1]
-     [(toml-array-of-tables) $1]
+     [(table-header) $1]
+     [(array-table-header) $1]
      [(COMMENT) (void)])
 
-    (toml-table
-     [(toml-table-header toml-table-contents)
-      (toml-table $1 $2)])
+     (toml-table
+      [(table-header optional-newlines toml-table-contents)
+       (toml-table $1 $3)])
 
-    (toml-table-header
-     [(LEFT-BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET NEWLINE)
-      $3])
+     (toml-array-of-tables
+      [(array-table-header optional-newlines toml-table-contents)
+       (toml-array-table $1 $3)])
 
-    (toml-table-contents
-     [() '()]
-     [(toml-key-value NEWLINE toml-table-contents) (cons $1 $3)]
-     [(toml-table toml-table-contents) (cons $1 $2)]
+     (table-header
+      [(LEFT-BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET NEWLINE)
+       $3])
+
+     (toml-table-contents
+      [() '()]
+      [(toml-key-value NEWLINE toml-table-contents) (cons $1 $3)]
+      [(toml-table toml-table-contents) (cons $1 $2)]
      [(toml-array-of-tables toml-table-contents) (cons $1 $2)])
-
-    (toml-array-of-tables
-     [(toml-array-table-header toml-table-contents)
-      (toml-array-table $1 $2)])
-
-    (toml-array-table-header
-     [(DOUBLE_LEFT_BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET RIGHT-BRACKET NEWLINE)
-      $3])
-
+    
+    (array-table-header
+     [(LEFT-BRACKET LEFT-BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET RIGHT-BRACKET NEWLINE)
+      $4])
+    
     (toml-key-value
      [(toml-key optional-whitespace EQUALS optional-whitespace toml-value)
       (toml-key-value $1 $5)])
@@ -129,73 +132,80 @@
      [(BOOLEAN) (toml-boolean $1)]
      [(toml-array) $1]
      [(toml-inline-table) $1])
-
+    
     (toml-array
      [(LEFT-BRACKET optional-whitespace RIGHT-BRACKET) (toml-array '())]
      [(LEFT-BRACKET optional-whitespace toml-array-items optional-whitespace RIGHT-BRACKET) (toml-array $3)])
-
+    
     (toml-array-items
      [(toml-value) (list $1)]
      [(toml-value optional-whitespace COMMA optional-whitespace toml-array-items) (cons $1 $5)]
      [(toml-value optional-whitespace) (list $1)])
-
+    
     (toml-inline-table
-     [(LEFT-BRACE optional-whitespace RIGHT-BRACE) (toml-table '())]
-     [(LEFT-BRACE optional-whitespace toml-inline-table-items optional-whitespace RIGHT-BRACE) (toml-table $3)])
-
+     [(LEFT-BRACE optional-whitespace RIGHT-BRACE) (toml-table #f '())]
+     [(LEFT-BRACE optional-whitespace toml-inline-table-items optional-whitespace RIGHT-BRACE) (toml-table #f $3)])
+    
     (toml-inline-table-items
      [(toml-key-value) (list $1)]
      [(toml-key-value optional-whitespace COMMA optional-whitespace toml-inline-table-items) (cons $1 $5)]
      [(toml-key-value optional-whitespace) (list $1)])
 
     (agent-message
-     [(agent-chain NEWLINE optional-newlines message-content)
+     [(agent-chain NEWLINE optional-message-content)
       (agent-message $1 $3)])
+
+    (optional-message-content
+     [() '()]
+     [(message-content) $1])
 
     (agent-chain
      [(fan-out-chain) $1]
      [(sequential-chain) $1])
-
+    
     (fan-out-chain
      [(agent-identifier FAN-OUT-SEPARATOR agent-list AGENT-SEPARATOR agent-identifier)
       (fan-out-chain $1 $3 $5)]
      [(agent-identifier FAN-OUT-SEPARATOR agent-list BALANCED-TARGET-SEPARATOR balanced-target-list)
       (fan-out-chain $1 $3 $5)])
-
+    
     (sequential-chain
      [(agent-identifier optional-whitespace AGENT-SEPARATOR optional-whitespace agent-identifier)
       (sequential-chain (list $1 $5))]
      [(agent-identifier optional-whitespace AGENT-SEPARATOR optional-whitespace sequential-chain)
       (sequential-chain (cons $1 (sequential-chain-agents $5)))])
-
+    
     (agent-list
      [(agent-identifier agent-identifier)
       (agent-list (list $1 $2))])
-
+    
     (balanced-target-list
      [(target target)
       (balanced-target-list (list $1 $2))])
-
+    
     (target
      [(agent-identifier) $1]
      [(parallel-chain) $1]
      [(MESSAGE-TERMINATOR) (message-terminator)])
-
+    
     (parallel-chain
      [(agent-identifier) (parallel-chain $1 '())]
      [(agent-identifier LEFT-PAREN sequential-chain RIGHT-PAREN)
       (parallel-chain $1 (list $3))]
      [(agent-identifier LEFT-PAREN sequential-chain RIGHT-PAREN parallel-chain)
       (parallel-chain $1 (cons $3 (parallel-chain-sub-chains $5)))])
-
+    
     (agent-identifier
      [(TEXT) (agent-identifier $1)]
      [(VARIABLE-OP TEXT) (agent-identifier $2)]
      [() (agent-identifier "")])
 
     (message-content
-     [() '()]
-     [(message-content-item message-content) (cons $1 $2)])
+     [(message-content-items) $1])
+
+    (message-content-items
+     [(message-content-item) (list $1)]
+     [(message-content-item optional-whitespace message-content-items) (cons $1 $3)])
 
     (message-content-item
      [(TEXT) $1]
@@ -210,45 +220,45 @@
       (link $2 $4 #f)]
      [(LINK-START TEXT LINK-END TEXT TEXT)
       (link $2 $4 $5)])
-
+    
     (image
      [(IMAGE-START TEXT LINK-END TEXT)
       (image $2 $4 #f)]
      [(IMAGE-START TEXT LINK-END TEXT TEXT)
       (image $2 $4 $5)])
-
+    
     (llm-md-command
      [(COMMAND-START command-content COMMAND-END)
       (llm-md-command #f $2)]
      [(COMMAND-START FORCE-MODIFIER command-content COMMAND-END)
       (llm-md-command #t $3)])
-
+    
     (command-content
      [(shell-command) $1]
      [(variable-operation) $1]
      [(PENDING-RESPONSE) (pending-response)])
-
+    
     (shell-command
      [(TEXT TEXT) (shell-command $1 $2)]
      [(TEXT) (shell-command #f $1)])
-
+    
     (variable-operation
      [(VARIABLE-OP TEXT) (variable-operation $2 #f)]
      [(VARIABLE-OP TEXT TEXT) (variable-operation $2 $3)]
      [(VARIABLE-OP TEXT NUMBER) (variable-operation $2 $3)]
      [(VARIABLE-OP TEXT BOOLEAN) (variable-operation $2 $3)])
-
+    
     (comment
      [(COMMENT-START TEXT) (comment $2)])
-
+    
     (escaped-text
      [(ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)
       (escaped-text $2)])
-
+    
     (optional-whitespace
      [() (void)]
-     [(WHITESPACE) (void)])
-
+     [(WHITESPACE optional-whitespace) (void)])
+    
     (optional-newlines
      [() (void)]
      [(NEWLINE optional-newlines) (void)]))))

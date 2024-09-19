@@ -5,19 +5,15 @@
 (require racket/contract
          racket/hash)
 
-;; @brief Represents an LLM-MD file
+;; LLM-MD file structure
 (struct llm-md-file (messages) #:transparent)
 
-;; @brief Represents a generic message
+;; Message structures
 (struct message (content) #:transparent)
-
-;; @brief Represents an agent message with a chain and content
 (struct agent-message (chain content) #:transparent)
-
-;; @brief Represents a context message with TOML content
 (struct context-message (toml-content) #:transparent)
 
-;; Chain-related structures (unchanged)
+;; Chain-related structures
 (struct agent-chain (agents) #:transparent)
 (struct fan-out-chain (source targets destination) #:transparent)
 (struct sequential-chain (agents) #:transparent)
@@ -25,7 +21,7 @@
 (struct balanced-target-list (targets) #:transparent)
 (struct parallel-chain (agent sub-chains) #:transparent)
 
-;; Other LLM-MD structures (unchanged)
+;; Other LLM-MD structures
 (struct agent-identifier (name) #:transparent)
 (struct message-terminator () #:transparent)
 (struct link (text url title) #:transparent)
@@ -39,15 +35,15 @@
 
 ;; TOML-related structures
 (struct toml-content (expressions) #:transparent)
-(struct toml-table (entries) #:transparent)
+(struct toml-table (key entries) #:transparent)
 (struct toml-array (items) #:transparent)
+(struct toml-array-table (key items) #:transparent)
 (struct toml-key-value (key value) #:transparent)
 (struct toml-string (value) #:transparent)
 (struct toml-integer (value) #:transparent)
 (struct toml-float (value) #:transparent)
 (struct toml-boolean (value) #:transparent)
 (struct toml-datetime (value) #:transparent)
-(struct toml-array-table (name items) #:transparent)
 
 ;; @brief Converts a TOML node to a Racket value
 ;; @param node A TOML node (string, integer, float, boolean, datetime, array, or table)
@@ -91,7 +87,7 @@
     [(list? value)
      (toml-array (map racket-value->toml-node value))]
     [(hash? value)
-     (toml-table
+     (toml-table #f
       (for/list ([(key value) (in-hash value)])
         (toml-key-value (symbol->string key) (racket-value->toml-node value))))]
     [else (toml-string (format "~a" value))]))
@@ -111,7 +107,20 @@
 ;; @return A new TOML table with the updated key-value pair
 (define/contract (toml-table-set table key value)
   (-> toml-table? string? any/c toml-table?)
-  (define new-hash (hash-set (toml-table->hash table) key (racket-value->toml-node value)))
-  (toml-table
-   (for/list ([(k v) (in-hash new-hash)])
-     (toml-key-value k v))))
+  (define new-entries
+    (cons (toml-key-value key (racket-value->toml-node value))
+          (filter (lambda (kv) (not (equal? (toml-key-value-key kv) key)))
+                  (toml-table-entries table))))
+  (toml-table (toml-table-key table) new-entries))
+
+;; @brief Merges two TOML tables
+;; @param table1 The first TOML table
+;; @param table2 The second TOML table
+;; @return A new TOML table containing the merged key-value pairs
+(define/contract (merge-toml-tables table1 table2)
+  (-> toml-table? toml-table? toml-table?)
+  (define merged-entries
+    (for/fold ([entries (toml-table-entries table1)])
+              ([(key value) (in-dict (toml-table->hash table2))])
+      (toml-table-set (toml-table #f entries) key value)))
+  (toml-table #f merged-entries))

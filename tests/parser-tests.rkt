@@ -27,6 +27,34 @@
    (lambda () (display "Parser tests completed.\n"))
 
    (test-case
+    "Simple key-value pair"
+    (define test-input
+      #<<llm-md-delimiter
+context >>>
+key = "value"
+
+User >>> Assistant
+
+Test message
+
+llm-md-delimiter
+      )
+
+    (define-values (parse-result start-pos end-pos)
+      (parse-llm-md (open-input-string test-input)))
+
+    (check-true (llm-md-file? parse-result) "Result should be an llm-md-file struct")
+    (when (llm-md-file? parse-result)
+      (let* ([messages (llm-md-file-messages parse-result)]
+             [context (car messages)]
+             [toml-content (context-message-toml-content context)]
+             [toml-expressions (toml-content-expressions toml-content)])
+        (check-equal? (length toml-expressions) 1 "Should have 1 TOML expression")
+        (check-true (toml-key-value? (car toml-expressions)) "Expression should be a key-value pair")
+        (check-equal? (toml-key-value-key (car toml-expressions)) "key")
+        (check-equal? (toml-key-value-value (car toml-expressions)) (toml-string "value")))))
+
+   (test-case
     "Basic parsing test with TOML"
     (define test-input
       #<<llm-md-delimiter

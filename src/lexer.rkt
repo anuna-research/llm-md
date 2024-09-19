@@ -20,7 +20,7 @@
    WHITESPACE
    ;; TOML-related tokens
    EQUALS LEFT-BRACKET RIGHT-BRACKET LEFT-BRACE RIGHT-BRACE
-   COMMA DOT DOUBLE_LEFT_BRACKET COMMENT)) 
+   COMMA DOT COMMENT)) 
 
 ;; Define value tokens
 (define-tokens value-tokens
@@ -57,7 +57,6 @@
    ["}" (token-RIGHT-BRACE)]
    ["," (token-COMMA)]
    ["." (token-DOT)]
-   ["[[" (token-DOUBLE_LEFT_BRACKET)]
    [(:seq "#" (:* (:~ #\newline))) (token-COMMENT)]
    [(:seq "\"\"\"" (:* (:or (:~ "\"") (:seq "\"" (:~ "\"")) (:seq "\"\"" (:~ "\"")))) "\"\"\"")
     (token-MULTI_LINE_STRING (substring lexeme 3 (- (string-length lexeme) 3)))]
