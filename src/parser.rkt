@@ -62,7 +62,8 @@
 
     (messages
      [() '()]
-     [(message messages) (cons $1 $2)])
+     [(message messages) (cons $1 $2)]
+     [(message) (list $1)])  ; Allow a single message at the end
 
     (message
      [(agent-message) $1]
@@ -158,8 +159,8 @@
      [(message-content) $1])
 
     (agent-chain
-     [(fan-out-chain) $1]
-     [(sequential-chain) $1])
+     [(sequential-chain NEWLINE) $1]
+     [(fan-out-chain NEWLINE) $1])
 
     (fan-out-chain
      [(agent-identifier FAN-OUT-SEPARATOR agent-list AGENT-SEPARATOR agent-identifier)
@@ -204,7 +205,8 @@
     (message-content-items
      [(message-content-item) (list $1)]
      [(message-content-item WHITESPACE message-content-items) (cons $1 $3)]
-     [(message-content-item NEWLINE message-content-items) (cons $1 $3)])
+     [(message-content-item NEWLINE message-content-items) (cons $1 $3)]
+     [(message-content-item NEWLINE) (list $1)])  ; Allow content to end with a newline
 
     (message-content-item
      [(TEXT) $1]
@@ -300,7 +302,7 @@
                      (define token-info (wrapped-lexer))
                      (define token (extract-token (token-info-token token-info)))
                      (debug-log "Token: ~a" token)
-                     token))) ; Remove the EOF handling here, as it's now part of the lexer
+                     token)))
   (define end-pos (file-position input-port))
 
   (if (llm-md-file? parse-result)
