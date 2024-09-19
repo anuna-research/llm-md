@@ -77,8 +77,7 @@
      [(agent-message optional-agent-messages) (cons $1 $2)])
 
     (toml-document
-     [(toml-expressions) (toml-content $1)]
-     [(toml-expressions NEWLINE) (toml-content $1)])
+     [(toml-expressions) (toml-content $1)])
 
     (toml-expressions
      [(toml-expression) (list $1)]
@@ -95,6 +94,24 @@
      [(toml-table-header toml-table-contents)
       (toml-table $1 $2)])
 
+    (toml-table-header
+     [(LEFT-BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET NEWLINE)
+      $3])
+
+    (toml-table-contents
+     [() '()]
+     [(toml-key-value NEWLINE toml-table-contents) (cons $1 $3)]
+     [(toml-table toml-table-contents) (cons $1 $2)]
+     [(toml-array-of-tables toml-table-contents) (cons $1 $2)])
+
+    (toml-array-of-tables
+     [(toml-array-table-header toml-table-contents)
+      (toml-array-table $1 $2)])
+
+    (toml-array-table-header
+     [(DOUBLE_LEFT_BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET RIGHT-BRACKET NEWLINE)
+      $3])
+
     (toml-key-value
      [(toml-key optional-whitespace EQUALS optional-whitespace toml-value)
       (toml-key-value $1 $5)])
@@ -102,11 +119,7 @@
     (toml-key
      [(TEXT) $1]
      [(QUOTED-TEXT) $1]
-     [(dotted-key) $1])
-
-    (dotted-key
-     [(TEXT DOT TEXT) (string-append $1 "." $3)]
-     [(dotted-key DOT TEXT) (string-append $1 "." $3)])
+     [(TEXT DOT toml-key) (string-append $1 "." $3)])
 
     (toml-value
      [(TEXT) (toml-string $1)]
@@ -120,7 +133,7 @@
     (toml-array
      [(LEFT-BRACKET optional-whitespace RIGHT-BRACKET) (toml-array '())]
      [(LEFT-BRACKET optional-whitespace toml-array-items optional-whitespace RIGHT-BRACKET) (toml-array $3)])
-    
+
     (toml-array-items
      [(toml-value) (list $1)]
      [(toml-value optional-whitespace COMMA optional-whitespace toml-array-items) (cons $1 $5)]
@@ -135,16 +148,8 @@
      [(toml-key-value optional-whitespace COMMA optional-whitespace toml-inline-table-items) (cons $1 $5)]
      [(toml-key-value optional-whitespace) (list $1)])
 
-    (toml-table-header
-     [(LEFT-BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET NEWLINE)
-      $3])
-    
-    (toml-array-table-header
-     [(DOUBLE_LEFT_BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET RIGHT-BRACKET)
-      (toml-array-table $3 '())])
-
     (agent-message
-     [(agent-chain NEWLINE message-content)
+     [(agent-chain NEWLINE optional-newlines message-content)
       (agent-message $1 $3)])
 
     (agent-chain
@@ -158,10 +163,10 @@
       (fan-out-chain $1 $3 $5)])
 
     (sequential-chain
-     [(agent-identifier AGENT-SEPARATOR agent-identifier)
-      (sequential-chain (list $1 $3))]
-     [(agent-identifier AGENT-SEPARATOR sequential-chain)
-      (sequential-chain (cons $1 (sequential-chain-agents $3)))])
+     [(agent-identifier optional-whitespace AGENT-SEPARATOR optional-whitespace agent-identifier)
+      (sequential-chain (list $1 $5))]
+     [(agent-identifier optional-whitespace AGENT-SEPARATOR optional-whitespace sequential-chain)
+      (sequential-chain (cons $1 (sequential-chain-agents $5)))])
 
     (agent-list
      [(agent-identifier agent-identifier)
@@ -244,16 +249,9 @@
      [() (void)]
      [(WHITESPACE) (void)])
 
-    (optional-newline
-     [() (void)]
-     [(NEWLINE) (void)])
-
     (optional-newlines
      [() (void)]
-     [(NEWLINE optional-newlines) (void)])
-    )
-
-   ))
+     [(NEWLINE optional-newlines) (void)]))))
 
 ;; @brief Extracts the actual token from a token-info structure
 ;; @param tok A token-info structure or a raw token
