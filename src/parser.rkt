@@ -28,6 +28,7 @@
    (start llm-md-file)
    (end EOF)
    (tokens value-tokens syntax-tokens)
+   (yacc-output "parser-conflicts.txt")
    (error
     (lambda (#:stack [stack #f] . args)
       (define (get-arg index default)
@@ -58,25 +59,22 @@
                  ""))))
    (grammar
     (llm-md-file
-     [(messages) (llm-md-file $1)]
-     [() (llm-md-file '())])
+    [(context-section agent-section) (llm-md-file (list $1 $2))])
     
-    (messages
-     [() '()]
-     [(message messages) (cons $1 $2)]
-     [(message) (list $1)])  ; Allow a single message at the end
-
-    (message
-     [(agent-message) $1]
-     [(context-message) $1])
-
-    (context-message
-     [(CONTEXT-SEPARATOR NEWLINE toml-document optional-newlines optional-agent-messages)
+    (context-section
+     [(CONTEXT-SEPARATOR optional-newlines toml-document optional-newlines)
       (context-message $3)])
 
-    (optional-agent-messages
-     [() '()]
-     [(agent-message optional-newlines optional-agent-messages) (cons $1 $3)])
+    (agent-section
+     [(agent-messages) $1])
+
+    (agent-messages
+     [(agent-message) (list $1)]
+     [(agent-message optional-newlines agent-messages) (cons $1 $3)])
+   
+    (context-message
+     [(CONTEXT-SEPARATOR NEWLINE toml-document optional-newlines agent-message)
+      (context-message $3)])
 
     (toml-document
      [(toml-expressions) (toml-content $1)]
