@@ -58,8 +58,9 @@
                  ""))))
    (grammar
     (llm-md-file
-     [(messages) (llm-md-file $1)])
-
+     [(messages) (llm-md-file $1)]
+     [() (llm-md-file '())])
+    
     (messages
      [() '()]
      [(message messages) (cons $1 $2)]
@@ -71,20 +72,22 @@
 
     (context-message
      [(CONTEXT-SEPARATOR NEWLINE toml-document optional-newlines optional-agent-messages)
-      (context-message (cons $3 $5))])
+      (context-message $3)])
 
     (optional-agent-messages
      [() '()]
      [(agent-message optional-newlines optional-agent-messages) (cons $1 $3)])
 
     (toml-document
-     [(toml-expressions) (toml-content $1)])
+     [(toml-expressions) (toml-content $1)]
+     [(toml-expressions table-header toml-expressions)
+      (toml-content (append $1 (list $2) $3))])
 
     (toml-expressions
+     [() '()]
      [(toml-expression) (list $1)]
      [(toml-expression NEWLINE toml-expressions) (cons $1 $3)]
      [(toml-expression NEWLINE) (list $1)])
-
 
     (toml-expression
      [(toml-key-value) $1]
@@ -102,7 +105,7 @@
 
     (table-header
      [(LEFT-BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET NEWLINE)
-      $3])
+      (toml-table $3 '())])
 
     (toml-table-contents
      [() '()]
