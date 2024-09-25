@@ -8,4 +8,5 @@
                "sxml"
                "http"
                "parser-tools-lib"
+               "toml"
                ))

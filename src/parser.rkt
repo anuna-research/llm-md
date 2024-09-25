@@ -28,6 +28,11 @@
    (start llm-md-file)
    (end EOF)
    (tokens value-tokens syntax-tokens)
+   (precs
+    (left WHITESPACE)
+    (left AGENT-SEPARATOR)
+    (left FAN-OUT-SEPARATOR BALANCED-TARGET-SEPARATOR)
+    (left LEFT-PAREN RIGHT-PAREN))
    (yacc-output "parser-conflicts.txt")
    (error
     (lambda (#:stack [stack #f] . args)
@@ -59,149 +64,100 @@
                  ""))))
    (grammar
     (llm-md-file
-    [(context-section agent-section) (llm-md-file (list $1 $2))])
-    
+     [(sections) (llm-md-file $1)]
+     [() (llm-md-file '())])
+
+    (sections
+     [(section) (list $1)]
+     [(section sections) (cons $1 $2)])
+
+    (section
+     [(context-section) $1]
+     [(agent-message) $1])
+
     (context-section
-     [(CONTEXT-SEPARATOR optional-newlines toml-document optional-newlines)
-      (context-message $3)])
+     [(CONTEXT-SEPARATOR NEWLINE TOML_CONTENT)
+      (context-message (parse-toml-string $3))]
+     [(CONTEXT-SEPARATOR TOML_CONTENT)
+      (context-message (parse-toml-string $2))])
 
-    (agent-section
-     [(agent-messages) $1])
-
-    (agent-messages
-     [(agent-message) (list $1)]
-     [(agent-message optional-newlines agent-messages) (cons $1 $3)])
-   
-    (context-message
-     [(CONTEXT-SEPARATOR NEWLINE toml-document optional-newlines agent-message)
-      (context-message $3)])
-
-    (toml-document
-     [(toml-expressions) (toml-content $1)]
-     [(toml-expressions table-header toml-expressions)
-      (toml-content (append $1 (list $2) $3))])
-
-    (toml-expressions
-     [() '()]
-     [(toml-expression) (list $1)]
-     [(toml-expression NEWLINE toml-expressions) (cons $1 $3)]
-     [(toml-expression NEWLINE) (list $1)])
-
-    (toml-expression
-     [(toml-key-value) $1]
-     [(table-header) $1]
-     [(array-table-header) $1]
-     [(COMMENT) (void)])
-
-    (toml-table
-     [(table-header optional-newlines toml-table-contents)
-      (toml-table $1 $3)])
-
-    (toml-array-of-tables
-     [(array-table-header optional-newlines toml-table-contents)
-      (toml-array-table $1 $3)])
-
-    (table-header
-     [(LEFT-BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET NEWLINE)
-      (toml-table $3 '())])
-
-    (toml-table-contents
-     [() '()]
-     [(toml-key-value NEWLINE toml-table-contents) (cons $1 $3)]
-     [(toml-table toml-table-contents) (cons $1 $2)]
-     [(toml-array-of-tables toml-table-contents) (cons $1 $2)])
-
-    (array-table-header
-     [(LEFT-BRACKET LEFT-BRACKET optional-whitespace toml-key optional-whitespace RIGHT-BRACKET RIGHT-BRACKET NEWLINE)
-      $4])
-
-    (toml-key-value
-     [(toml-key optional-whitespace EQUALS optional-whitespace toml-value)
-      (toml-key-value $1 $5)])
-
-    (toml-key
-     [(TEXT) $1]
-     [(QUOTED-TEXT) $1]
-     [(TEXT DOT toml-key) (string-append $1 "." $3)])
-
-    (toml-value
-     [(TEXT) (toml-string $1)]
-     [(QUOTED-TEXT) (toml-string $1)]
-     [(MULTI_LINE_STRING) (toml-string $1)]
-     [(NUMBER) (if (integer? $1) (toml-integer $1) (toml-float $1))]
-     [(BOOLEAN) (toml-boolean $1)]
-     [(toml-array) $1]
-     [(toml-inline-table) $1])
-
-    (toml-array
-     [(LEFT-BRACKET optional-whitespace RIGHT-BRACKET) (toml-array '())]
-     [(LEFT-BRACKET optional-whitespace toml-array-items optional-whitespace RIGHT-BRACKET) (toml-array $3)])
-
-    (toml-array-items
-     [(toml-value) (list $1)]
-     [(toml-value optional-whitespace COMMA optional-whitespace toml-array-items) (cons $1 $5)]
-     [(toml-value optional-whitespace) (list $1)])
-
-    (toml-inline-table
-     [(LEFT-BRACE optional-whitespace RIGHT-BRACE) (toml-table #f '())]
-     [(LEFT-BRACE optional-whitespace toml-inline-table-items optional-whitespace RIGHT-BRACE) (toml-table #f $3)])
-
-    (toml-inline-table-items
-     [(toml-key-value) (list $1)]
-     [(toml-key-value optional-whitespace COMMA optional-whitespace toml-inline-table-items) (cons $1 $5)]
-     [(toml-key-value optional-whitespace) (list $1)])
-
+    ;; Agent Messages
     (agent-message
      [(agent-chain NEWLINE optional-message-content)
-      (agent-message $1 $3)])
+      (agent-message $1 $3)]
+     [(agent-chain optional-message-content)
+      (agent-message $1 $2)])
 
     (optional-message-content
      [() '()]
      [(message-content) $1])
 
+    (message-content
+     [(message-content-item) (list $1)]
+     [(message-content-item message-content) (cons $1 $2)])
+
+    ;; Agent Chain
     (agent-chain
-     [(sequential-chain NEWLINE) $1]
-     [(fan-out-chain NEWLINE) $1])
+     [(agent-identifier chain-operator agent-identifier)
+      (sequential-chain (list $1 $3))]
+     [(agent-identifier chain-operator agent-chain)
+      (sequential-chain (cons $1 (sequential-chain-agents $3)))]
+     [(agent-identifier FAN-OUT-SEPARATOR agent-list fan-out-chain-end)
+      (fan-out-chain $1 $3 $4)])
 
-    (fan-out-chain
-     [(agent-identifier FAN-OUT-SEPARATOR agent-list AGENT-SEPARATOR agent-identifier)
-      (fan-out-chain $1 $3 $5)]
-     [(agent-identifier FAN-OUT-SEPARATOR agent-list BALANCED-TARGET-SEPARATOR balanced-target-list)
-      (fan-out-chain $1 $3 $5)])
+    (chain-operator
+     [(AGENT-SEPARATOR) $1])
 
-    (sequential-chain
-     [(agent-identifier optional-whitespace AGENT-SEPARATOR optional-whitespace agent-identifier)
-      (sequential-chain (list $1 $5))]
-     [(agent-identifier optional-whitespace AGENT-SEPARATOR optional-whitespace sequential-chain)
-      (sequential-chain (cons $1 (sequential-chain-agents $5)))])
+    ;; Fan-Out Chain End
+    (fan-out-chain-end
+     [(AGENT-SEPARATOR agent-identifier)
+      $2]
+     [(BALANCED-TARGET-SEPARATOR balanced-target-list)
+      $2])
 
+    ;; Agent List
     (agent-list
-     [(agent-identifier agent-identifier)
-      (agent-list (list $1 $2))])
+     [(agent-identifier) (list $1)]
+     [(agent-identifier WHITESPACE agent-list)
+      (cons $1 $3)]
+     [(agent-identifier agent-list)
+      (cons $1 $2)])
 
+    ;; Balanced Target List
     (balanced-target-list
-     [(target target)
-      (balanced-target-list (list $1 $2))])
+     [(target) (list $1)]
+     [(target WHITESPACE balanced-target-list)
+      (cons $1 $3)]
+     [(target balanced-target-list)
+      (cons $1 $2)])
 
+    ;; Target
     (target
      [(agent-identifier) $1]
      [(parallel-chain) $1]
      [(MESSAGE-TERMINATOR) (message-terminator)])
 
+    ;; Parallel Chain
     (parallel-chain
-     [(agent-identifier) (parallel-chain $1 '())]
      [(agent-identifier LEFT-PAREN sequential-chain RIGHT-PAREN)
       (parallel-chain $1 (list $3))]
      [(agent-identifier LEFT-PAREN sequential-chain RIGHT-PAREN parallel-chain)
-      (parallel-chain $1 (cons $3 (parallel-chain-sub-chains $5)))])
+      (parallel-chain $1 (cons $3 (parallel-chain-sub-chains $5)))]
+     [(agent-identifier) (parallel-chain $1 '())])
 
+    ;; Sequential Chain within Parallel Chain
+    (sequential-chain
+     [(agent-identifier chain-operator agent-identifier)
+      (sequential-chain (list $1 $3))]
+     [(agent-identifier chain-operator sequential-chain)
+      (sequential-chain (cons $1 (sequential-chain-agents $3)))])
+
+    ;; Agent Identifier
     (agent-identifier
      [(TEXT) (agent-identifier $1)]
      [(VARIABLE-OP TEXT) (agent-identifier $2)]
+     [(VARIABLE-OP) (agent-identifier "")]
      [() (agent-identifier "")])
-
-    (message-content
-     [(message-content-items) $1])
 
     (message-content-items
      [(message-content-item) (list $1)]
@@ -265,34 +221,12 @@
      [() (void)]
      [(NEWLINE optional-newlines) (void)]))))
 
-;; @brief Extracts the actual token from a token-info structure
-;; @param tok A token-info structure or a raw token
-;; @return The actual token
-(define (extract-token tok)
-  (if (token-info? tok)
-      (token-info-token tok)
-      tok))
+;; Utility function to parse TOML content
+(define (parse-toml-string toml-str)
+  (define toml-data (parse-toml toml-str))
+  (toml-content toml-data))
 
-;; @brief Creates a lexer function that wraps tokens in token-info structures
-;; @param input-port The input port to read from
-;; @return A function that returns token-info structures
-(define (create-wrapped-lexer input-port)
-  (lambda ()
-    (define token-start (file-position input-port))
-    (define token (llm-md-lexer input-port))
-    (define token-end (file-position input-port))
-    (define-values (line col pos) (port-next-location input-port))
-    (token-info token
-                (position token-start line col)
-                (position token-end line (+ col (- token-end token-start))))))
-
-;; @brief Parses an LLM-MD file from the given input port
-;; @param input-port An input port containing the LLM-MD content
-;; @return A tuple containing:
-;;         1. An llm-md-file struct representing the parsed content
-;;         2. The starting position of the parsed content
-;;         3. The ending position of the parsed content
-;; @note This function may raise an error if parsing fails
+;; Parses an LLM-MD file from the given input port
 (define/contract (parse-llm-md input-port)
   (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))
   (port-count-lines! input-port)
@@ -302,10 +236,30 @@
     (llm-md-parser (lambda ()
                      (define token-info (wrapped-lexer))
                      (define token (extract-token (token-info-token token-info)))
-                     (debug-log "Token: ~a" token)
+                     (when (not (eof-object? token))
+                       (debug-log "Token: ~a" token))
                      token)))
   (define end-pos (file-position input-port))
 
   (if (llm-md-file? parse-result)
       (values parse-result start-pos end-pos)
       (error 'parse-llm-md "Parser did not return an llm-md-file struct")))
+
+;; Helper functions
+
+;; Create the wrapped lexer function
+(define (extract-token tok)
+  (if (token-info? tok)
+      (token-info-token tok)
+      tok))
+
+(define (create-wrapped-lexer input-port)
+  (let ([lexer (llm-md-lexer input-port)])
+    (lambda ()
+      (define token-start (file-position input-port))
+      (define token lexer)
+      (define token-end (file-position input-port))
+      (define-values (line col pos) (port-next-location input-port))
+      (token-info token
+                  (position token-start line col)
+                  (position token-end line (+ col (- token-end token-start)))))))
