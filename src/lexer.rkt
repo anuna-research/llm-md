@@ -4,11 +4,13 @@
          (prefix-in : parser-tools/lex-sre) ; Import SRE syntax with ':' prefix
          racket/contract
          racket/string
-         racket/port)
+         racket/port
+         "tokens.rkt")
 
 (provide
  (contract-out
-  [llm-md-lexer (-> input-port? (-> token?))]) ; Lexer returns a function that produces tokens
+  [llm-md-lexer (-> input-port? (-> (or/c token? token-info?)))] ; Lexer returns token? or token-info?
+ )
  syntax-tokens
  value-tokens)
 
@@ -52,26 +54,54 @@
 
   ;; Function to read TOML content until a new section is detected
   (define (read-toml-content)
+    ;; Create a string builder to accumulate the TOML content
     (define builder (open-output-string))
+    ;; Record the starting position, line, and column
+    (define token-start (file-position input-port))
+    (define-values (start-line start-col start-pos) (port-next-location input-port))
+    ;; Define a recursive loop function
     (let loop ()
-      (define start-pos (file-position input-port))
+      ;; Record the start position of the current line
+      (define line-start-pos (file-position input-port))
+      ;; Read a line from the input
       (define line (read-line input-port 'any))
       (printf "Processing line: ~a\n" line)
-      (if (eof-object? line)
-          (begin
-            (in-toml? #f)
-            (token-TOML_CONTENT (get-output-string builder)))
-          (if (line-matches-section-start? line)
-              (begin
-                ;; Set the input port back to the start of this line
-                ;; Replace set-file-position! with file-position
-                (file-position input-port start-pos) ; Corrected line
-                (in-toml? #f)
-                (token-TOML_CONTENT (get-output-string builder)))
-              (begin
-                (displayln line builder)
-                (loop))))))
-
+      (cond
+        ;; Case 1: End of file
+        [(eof-object? line)
+         ;; Signal that we're no longer in TOML mode
+         (in-toml? #f)
+         ;; Use `let` to define local variables
+         (let ([token-end (file-position input-port)])
+           ;; Get the ending line and column
+           (define-values (end-line end-col end-pos) (port-next-location input-port))
+           ;; Return a token with position information
+           (token-info
+            (token-TOML_CONTENT (get-output-string builder))
+            (position token-start start-line start-col)
+            (position token-end end-line end-col)))]
+        ;; Case 2: Start of a new section
+        [(line-matches-section-start? line)
+         ;; Move the file position back to the start of this line
+         (file-position input-port line-start-pos)
+         (let ([token-end line-start-pos])
+           ;; Get the ending line and column
+           (define-values (end-line end-col end-pos) (port-next-location input-port))
+           ;; Signal that we're no longer in TOML mode
+           (in-toml? #f)
+           ;; Return a token with position information
+           (token-info
+            (token-TOML_CONTENT (get-output-string builder))
+            (position token-start start-line start-col)
+            (position token-end end-line end-col)))]
+        ;; Case 3: Continue reading TOML content
+        [else
+         ;; Append the line to the builder
+         (displayln line builder)
+         (newline builder)  ;; Ensure newline is added
+         ;; Recursively call loop to process the next line
+         (loop)])))
+  
   ;; Helper function to check if a line matches the start of a new section
   (define (line-matches-section-start? line)
     (or

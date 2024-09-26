@@ -7,16 +7,14 @@
          toml
          (prefix-in : parser-tools/lex-sre)
          "lexer.rkt"
-         "ast.rkt")
+         "ast.rkt"
+         "tokens.rkt")
 
 (provide
  (contract-out
-  [parse-llm-md (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]))
-
-;; Struct definitions for position and token information
-(struct position (offset line col) #:transparent)
-(struct token-info (token start-pos end-pos) #:transparent)
-
+  [parse-llm-md (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))])
+   exn:fail:llm-md
+   exn:fail:llm-md?)
 
 ;; Define the custom exception structure
 ;; Define the custom exception structure
@@ -25,9 +23,6 @@
    [start-pos]
    [end-pos])
   #:transparent)
-
-(provide exn:fail:llm-md
-         exn:fail:llm-md?)
 
 ;; @brief Debug logging function
 ;; @param message The message format string
@@ -59,11 +54,17 @@
       (define start-pos (get-arg 3 #f))
       (define end-pos   (get-arg 4 #f))
 
+      ;; If tok-value is token-info, extract token and positions
+      (when (token-info? tok-value)
+        (set! start-pos (token-info-start-pos tok-value))
+        (set! end-pos (token-info-end-pos tok-value))
+        (set! tok-value (token-info-token tok-value)))
+
       (define position-str
         (if (and start-pos (position? start-pos))
             (format " at line ~a, column ~a"
                     (position-line start-pos)
-                    (position-col start-pos))
+                    (position-col start-pos))  ; Corrected accessor function
             ""))
 
       ;; Create a detailed error message
@@ -76,13 +77,12 @@
       ;; Raise the custom exception
       (raise
        (make-exn:fail:llm-md
-        error-msg                      ; message
-        (current-continuation-marks)    ; continuation-marks
-        '()                             ; exprs (empty list or relevant expressions)
-        tok-value                       ; token
-        start-pos                       ; start-pos
-        end-pos))                       ; end-pos
-      ))
+        error-msg
+        (current-continuation-marks)
+        '()          ; exprs
+        tok-value
+        start-pos
+        end-pos))))
 
    (grammar
 
@@ -253,27 +253,27 @@
   (define start-pos (file-position input-port))
   (define wrapped-lexer (create-wrapped-lexer input-port))
   (with-handlers
-    ([exn:fail:llm-md?
-      (lambda (e)
-        ;; Extract information from the exception
-        (define error-msg (exn-message e))
-        (define tok-value (exn:fail:llm-md-token e))
-        (define start-pos (exn:fail:llm-md-start-pos e))
-        (define end-pos (exn:fail:llm-md-end-pos e))
-        ;; Provide a detailed error message
-        (error 'parse-llm-md
-               "~a\nToken Value: ~a\nStart Position: ~a\nEnd Position: ~a"
-               error-msg
-               tok-value
-               start-pos
-               end-pos))])
+      ([exn:fail:llm-md?
+        (lambda (e)
+          ;; Extract information from the exception
+          (define error-msg (exn-message e))
+          (define tok-value (exn:fail:llm-md-token e))
+          (define start-pos (exn:fail:llm-md-start-pos e))
+          (define end-pos (exn:fail:llm-md-end-pos e))
+          ;; Provide a detailed error message
+          (error 'parse-llm-md
+                 "~a\nToken Value: ~a\nStart Position: ~a\nEnd Position: ~a"
+                 error-msg
+                 tok-value
+                 start-pos
+                 end-pos))])
     (define parse-result
       (llm-md-parser (lambda ()
                        (define token-info (wrapped-lexer))
-                       (define token (extract-token (token-info-token token-info)))
+                       (define token (extract-token token-info))
                        (when (not (eof-object? token))
                          (debug-log "Token: ~a" token))
-                       token)))
+                       token-info)))  ; Pass token-info to parser
     (define end-pos (file-position input-port))
     (if (llm-md-file? parse-result)
         (values parse-result start-pos end-pos)
@@ -283,9 +283,9 @@
 
 ;; Create the wrapped lexer function
 (define (extract-token tok)
-  (if (token-info? tok)
-      (token-info-token tok)
-      tok))
+  (cond
+    [(token-info? tok) (token-info-token tok)]
+    [else tok]))
 
 (define (get-error-line input-port pos)
   (parameterize ([port-next-location input-port])
@@ -297,10 +297,17 @@
 (define (create-wrapped-lexer input-port)
   (let ([lexer (llm-md-lexer input-port)])
     (lambda ()
-      (define token-start (file-position input-port))
-      (define token (lexer)) ; Call the lexer function to get the next token
-      (define token-end (file-position input-port))
-      (define-values (line col pos) (port-next-location input-port))
-      (token-info token
-                  (position token-start line col)
-                  (position token-end line (+ col (- token-end token-start)))))))
+      (define tok (lexer))
+      (if (token-info? tok)
+          ;; Token already includes position info; return as is
+          tok
+          ;; Wrap token with position info
+          (let ()
+            ;; Capture start position before reading the token
+            (define-values (start-line start-col start-pos) (port-next-location input-port))
+            ;; Since we've already read the token, we need to get the end position
+            (define token-end (file-position input-port))
+            (define-values (end-line end-col end-pos) (port-next-location input-port))
+            (token-info tok
+                        (make-position start-pos start-line start-col)
+                        (make-position end-pos end-line end-col)))))))
