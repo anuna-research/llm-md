@@ -261,6 +261,9 @@
 
 ;; Helper functions
 
+
+;; TODO - remove token-info references - use position-token provided by parser-tools/lex
+
 ;; Create the wrapped lexer function
 (define (extract-token tok)
   (cond
