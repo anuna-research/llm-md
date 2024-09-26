@@ -9,8 +9,7 @@
 
 (provide
  (contract-out
-  [llm-md-lexer (-> input-port? (-> (or/c token? token-info?)))] ; Lexer returns token? or token-info?
- )
+  [llm-md-lexer (-> input-port? (-> position-token?))])
  syntax-tokens
  value-tokens)
 
@@ -76,10 +75,10 @@
            ;; Get the ending line and column
            (define-values (end-line end-col end-pos) (port-next-location input-port))
            ;; Return a token with position information
-           (token-info
+           (make-position-token
             (token-TOML_CONTENT (get-output-string builder))
-            (position token-start start-line start-col)
-            (position token-end end-line end-col)))]
+            (make-position token-start start-line start-col)
+            (make-position token-end end-line end-col)))]
         ;; Case 2: Start of a new section
         [(line-matches-section-start? line)
          ;; Move the file position back to the start of this line
@@ -90,10 +89,10 @@
            ;; Signal that we're no longer in TOML mode
            (in-toml? #f)
            ;; Return a token with position information
-           (token-info
+           (make-position-token
             (token-TOML_CONTENT (get-output-string builder))
-            (position token-start start-line start-col)
-            (position token-end end-line end-col)))]
+            (make-position token-start start-line start-col)
+            (make-position token-end end-line end-col)))]
         ;; Case 3: Continue reading TOML content
         [else
          ;; Append the line to the builder
@@ -124,7 +123,7 @@
       [(:seq (:* space-char) "context >>>")
        (begin
          (in-toml? #t)
-         (token-CONTEXT-SEPARATOR))]
+          (token-CONTEXT-SEPARATOR))]
 
       ;; Match agent message start lines
       [(:seq
