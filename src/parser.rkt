@@ -3,6 +3,7 @@
 (require parser-tools/yacc
          parser-tools/lex
          racket/contract
+         racket/exn
          toml
          (prefix-in : parser-tools/lex-sre)
          "lexer.rkt"
@@ -15,6 +16,18 @@
 ;; Struct definitions for position and token information
 (struct position (offset line col) #:transparent)
 (struct token-info (token start-pos end-pos) #:transparent)
+
+
+;; Define the custom exception structure
+;; Define the custom exception structure
+(define-struct (exn:fail:llm-md exn:fail:syntax)
+  ([token]
+   [start-pos]
+   [end-pos])
+  #:transparent)
+
+(provide exn:fail:llm-md
+         exn:fail:llm-md?)
 
 ;; @brief Debug logging function
 ;; @param message The message format string
@@ -32,7 +45,7 @@
     (left AGENT-SEPARATOR)
     (left FAN-OUT-SEPARATOR BALANCED-TARGET-SEPARATOR)
     (left LEFT-PAREN RIGHT-PAREN))
-   (yacc-output "parser-conflicts.txt")
+   ;;   (yacc-output "parser-conflicts.txt")
    (error
     (lambda (#:stack [stack #f] . args)
       (define (get-arg index default)
@@ -40,11 +53,11 @@
             (list-ref args index)
             default))
 
-      (define tok-ok? (get-arg 0 #f))
-      (define tok-name (get-arg 1 'unknown))
+      (define tok-ok?   (get-arg 0 #f))
+      (define tok-name  (get-arg 1 'unknown))
       (define tok-value (get-arg 2 #f))
       (define start-pos (get-arg 3 #f))
-      (define end-pos (get-arg 4 #f))
+      (define end-pos   (get-arg 4 #f))
 
       (define position-str
         (if (and start-pos (position? start-pos))
@@ -53,33 +66,40 @@
                     (position-col start-pos))
             ""))
 
-      (error 'llm-md-parser
-             "Parse error near ~a (token type: ~a)~a~a"
-             tok-value
-             tok-name
-             position-str
-             (if stack
-                 (format "\nParser stack: ~a" stack)
-                 ""))))
+      ;; Create a detailed error message
+      (define error-msg
+        (format "Parse error near '~a' (token type: ~a)~a"
+                tok-value
+                tok-name
+                position-str))
+
+      ;; Raise the custom exception
+      (raise
+       (make-exn:fail:llm-md
+        error-msg                      ; message
+        (current-continuation-marks)    ; continuation-marks
+        '()                             ; exprs (empty list or relevant expressions)
+        tok-value                       ; token
+        start-pos                       ; start-pos
+        end-pos))                       ; end-pos
+      ))
+
    (grammar
+
     (llm-md-file
-     [(sections) (llm-md-file $1)])
+     [(optional-newlines sections optional-newlines) (llm-md-file $2)])
 
     (sections
      [(section) (list $1)]
-     [(sections section) (cons $2 $1)])  ; Changed order to match left-recursion
+     [(sections optional-newlines section) (append $1 (list $3))])
 
     (section
      [(context-section) $1]
      [(agent-message) $1])
 
     (context-section
-     [(CONTEXT-SEPARATOR NEWLINE TOML_CONTENT NEWLINE)
-      (context-message (parse-toml-string $3))]
-     [(CONTEXT-SEPARATOR NEWLINE TOML_CONTENT)
-      (context-message (parse-toml-string $3))]
-     [(CONTEXT-SEPARATOR TOML_CONTENT)
-      (context-message (parse-toml-string $2))])
+     [(CONTEXT-SEPARATOR optional-newlines TOML_CONTENT optional-newlines)
+      (context-message (parse-toml-string $3))])
 
     ;; Agent Messages
     (agent-message
@@ -226,22 +246,38 @@
 
 ;; Parses an LLM-MD file from the given input port
 (define/contract (parse-llm-md input-port)
-  (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))
+  (-> input-port? (values llm-md-file?
+                          exact-nonnegative-integer?
+                          exact-nonnegative-integer?))
   (port-count-lines! input-port)
   (define start-pos (file-position input-port))
   (define wrapped-lexer (create-wrapped-lexer input-port))
-  (define parse-result
-    (llm-md-parser (lambda ()
-                     (define token-info (wrapped-lexer))
-                     (define token (extract-token (token-info-token token-info)))
-                     (when (not (eof-object? token))
-                       (debug-log "Token: ~a" token))
-                     token)))
-  (define end-pos (file-position input-port))
-
-  (if (llm-md-file? parse-result)
-      (values parse-result start-pos end-pos)
-      (error 'parse-llm-md "Parser did not return an llm-md-file struct")))
+  (with-handlers
+    ([exn:fail:llm-md?
+      (lambda (e)
+        ;; Extract information from the exception
+        (define error-msg (exn-message e))
+        (define tok-value (exn:fail:llm-md-token e))
+        (define start-pos (exn:fail:llm-md-start-pos e))
+        (define end-pos (exn:fail:llm-md-end-pos e))
+        ;; Provide a detailed error message
+        (error 'parse-llm-md
+               "~a\nToken Value: ~a\nStart Position: ~a\nEnd Position: ~a"
+               error-msg
+               tok-value
+               start-pos
+               end-pos))])
+    (define parse-result
+      (llm-md-parser (lambda ()
+                       (define token-info (wrapped-lexer))
+                       (define token (extract-token (token-info-token token-info)))
+                       (when (not (eof-object? token))
+                         (debug-log "Token: ~a" token))
+                       token)))
+    (define end-pos (file-position input-port))
+    (if (llm-md-file? parse-result)
+        (values parse-result start-pos end-pos)
+        (error 'parse-llm-md "Parser did not return an llm-md-file struct"))))
 
 ;; Helper functions
 
@@ -250,6 +286,13 @@
   (if (token-info? tok)
       (token-info-token tok)
       tok))
+
+(define (get-error-line input-port pos)
+  (parameterize ([port-next-location input-port])
+    (file-position input-port pos)
+    (define line (read-line input-port))
+    (file-position input-port pos) ; Reset the position
+    line))
 
 (define (create-wrapped-lexer input-port)
   (let ([lexer (llm-md-lexer input-port)])

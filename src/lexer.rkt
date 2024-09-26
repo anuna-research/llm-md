@@ -75,8 +75,10 @@
   ;; Helper function to check if a line matches the start of a new section
   (define (line-matches-section-start? line)
     (or
-     (regexp-match? #px"^\\s*context\\s*>>>" line)
-     (regexp-match? #px".*>>+.*" line)))
+     ;; Match 'context >>>' lines
+     (regexp-match? #px"^\\s*context\\s*>>>\\s*$" line)
+     ;; Match agent message start lines
+     (regexp-match? #px"^\\s*(?:[\\w ]+\\s*)?>>>.*$" line)))
 
   ;; Define the lexer
   (define the-lexer
