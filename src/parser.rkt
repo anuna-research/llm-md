@@ -3,7 +3,7 @@
 (require parser-tools/yacc
          parser-tools/lex
          racket/contract
-         racket/port
+         toml
          (prefix-in : parser-tools/lex-sre)
          "lexer.rkt"
          "ast.rkt")
@@ -29,7 +29,6 @@
    (end EOF)
    (tokens value-tokens syntax-tokens)
    (precs
-    (left WHITESPACE)
     (left AGENT-SEPARATOR)
     (left FAN-OUT-SEPARATOR BALANCED-TARGET-SEPARATOR)
     (left LEFT-PAREN RIGHT-PAREN))
@@ -64,18 +63,19 @@
                  ""))))
    (grammar
     (llm-md-file
-     [(sections) (llm-md-file $1)]
-     [() (llm-md-file '())])
+     [(sections) (llm-md-file $1)])
 
     (sections
      [(section) (list $1)]
-     [(section sections) (cons $1 $2)])
+     [(sections section) (cons $2 $1)])  ; Changed order to match left-recursion
 
     (section
      [(context-section) $1]
      [(agent-message) $1])
 
     (context-section
+     [(CONTEXT-SEPARATOR NEWLINE TOML_CONTENT NEWLINE)
+      (context-message (parse-toml-string $3))]
      [(CONTEXT-SEPARATOR NEWLINE TOML_CONTENT)
       (context-message (parse-toml-string $3))]
      [(CONTEXT-SEPARATOR TOML_CONTENT)
@@ -98,15 +98,12 @@
 
     ;; Agent Chain
     (agent-chain
-     [(agent-identifier chain-operator agent-identifier)
+     [(agent-identifier AGENT-SEPARATOR agent-identifier)
       (sequential-chain (list $1 $3))]
-     [(agent-identifier chain-operator agent-chain)
+     [(agent-identifier AGENT-SEPARATOR agent-chain)
       (sequential-chain (cons $1 (sequential-chain-agents $3)))]
      [(agent-identifier FAN-OUT-SEPARATOR agent-list fan-out-chain-end)
       (fan-out-chain $1 $3 $4)])
-
-    (chain-operator
-     [(AGENT-SEPARATOR) $1])
 
     ;; Fan-Out Chain End
     (fan-out-chain-end
@@ -147,9 +144,9 @@
 
     ;; Sequential Chain within Parallel Chain
     (sequential-chain
-     [(agent-identifier chain-operator agent-identifier)
+     [(agent-identifier AGENT-SEPARATOR agent-identifier)
       (sequential-chain (list $1 $3))]
-     [(agent-identifier chain-operator sequential-chain)
+     [(agent-identifier AGENT-SEPARATOR sequential-chain)
       (sequential-chain (cons $1 (sequential-chain-agents $3)))])
 
     ;; Agent Identifier
@@ -174,15 +171,15 @@
      [(escaped-text) $1])
 
     (link
-     [(LINK-START TEXT LINK-END TEXT)
+     [(LINK-START TEXT LINK-END TEXT RIGHT-PAREN)
       (link $2 $4 #f)]
-     [(LINK-START TEXT LINK-END TEXT TEXT)
+     [(LINK-START TEXT LINK-END TEXT TEXT RIGHT-PAREN)
       (link $2 $4 $5)])
 
     (image
-     [(IMAGE-START TEXT LINK-END TEXT)
+     [(IMAGE-START TEXT LINK-END TEXT RIGHT-PAREN)
       (image $2 $4 #f)]
-     [(IMAGE-START TEXT LINK-END TEXT TEXT)
+     [(IMAGE-START TEXT LINK-END TEXT TEXT RIGHT-PAREN)
       (image $2 $4 $5)])
 
     (llm-md-command
@@ -223,6 +220,7 @@
 
 ;; Utility function to parse TOML content
 (define (parse-toml-string toml-str)
+  (printf "Parsing TOML content:\n~a\n" toml-str)
   (define toml-data (parse-toml toml-str))
   (toml-content toml-data))
 
@@ -257,7 +255,7 @@
   (let ([lexer (llm-md-lexer input-port)])
     (lambda ()
       (define token-start (file-position input-port))
-      (define token lexer)
+      (define token (lexer)) ; Call the lexer function to get the next token
       (define token-end (file-position input-port))
       (define-values (line col pos) (port-next-location input-port))
       (token-info token
