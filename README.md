@@ -143,86 +143,13 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <context-message> ::= "context >>>" <newline> <toml-content>
 
-<toml-content> ::= <toml>
-
-<toml> ::= <expression> (<newline> <expression>)*
-
-<expression> ::= <ws> [<comment>]
-               | <ws> <keyval> <ws> [<comment>]
-               | <ws> <table> <ws> [<comment>]
-
-<ws> ::= <wschar>*
-
-<wschar> ::= " " | "\t"
+<toml-content> ::= <text>  /* Content conforming to the TOML specification: https://toml.io/en */
 
 <newline> ::= "\n" | "\r\n"
 
-<comment> ::= "#" <non-eol>*
+<whitespace> ::= <whitespace-char>*
 
-<non-eol> ::= <any-unicode-character-except-newline>
-
-<keyval> ::= <key> <keyval-sep> <val>
-
-<key> ::= <simple-key> | <dotted-key>
-
-<simple-key> ::= <quoted-key> | <unquoted-key>
-
-<unquoted-key> ::= (<alpha> | <digit> | "-" | "_")+
-
-<quoted-key> ::= <basic-string> | <literal-string>
-
-<dotted-key> ::= <simple-key> ("." <simple-key>)+
-
-<keyval-sep> ::= <ws> "=" <ws>
-
-<val> ::= <string> | <boolean> | <array> | <inline-table> | <date-time> | <float> | <integer>
-
-<string> ::= <ml-basic-string> | <basic-string> | <ml-literal-string> | <literal-string>
-
-<basic-string> ::= '"' <basic-char>* '"'
-
-<basic-char> ::= <basic-unescaped> | <escaped>
-
-<basic-unescaped> ::= <wschar> | <any-unicode-character-except-quotation-mark-backslash-and-control-characters>
-
-<escaped> ::= "\" <escape-seq-char>
-
-<escape-seq-char> ::= '"' | "\" | "b" | "f" | "n" | "r" | "t" | "u" <hexdig>{4} | "U" <hexdig>{8}
-
-<ml-basic-string> ::= '"""' [<newline>] <ml-basic-body> '"""'
-
-<ml-basic-body> ::= <mlb-content>* (<mlb-quotes> <mlb-content>+)* [<mlb-quotes>]
-
-<literal-string> ::= "'" <literal-char>* "'"
-
-<literal-char> ::= <any-unicode-character-except-single-quote>
-
-<ml-literal-string> ::= "'''" [<newline>] <ml-literal-body> "'''"
-
-<ml-literal-body> ::= <mll-content>* (<mll-quotes> <mll-content>+)* [<mll-quotes>]
-
-<integer> ::= <dec-int> | <hex-int> | <oct-int> | <bin-int>
-
-<float> ::= <float-int-part> (<exp> | <frac> [<exp>]) | <special-float>
-
-<boolean> ::= "true" | "false"
-
-<date-time> ::= <offset-date-time> | <local-date-time> | <local-date> | <local-time>
-
-<array> ::= "[" [<array-values>] <ws-comment-newline> "]"
-
-<array-values> ::= <ws-comment-newline> <val> <ws-comment-newline> "," <array-values>
-                 | <ws-comment-newline> <val> <ws-comment-newline> [","]
-
-<table> ::= <std-table> | <array-table>
-
-<std-table> ::= "[" <ws> <key> <ws> "]"
-
-<inline-table> ::= "{" <ws> [<inline-table-keyvals>] "}"
-
-<inline-table-keyvals> ::= <keyval> ["," <ws> <inline-table-keyvals>]
-
-<array-table> ::= "[[" <ws> <key> <ws> "]]"
+<whitespace-char> ::= " " | "\t"
 
 <link> ::= "[" <text> "](" <uri> <optional-title> ")"
 
@@ -252,6 +179,10 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <boolean-value> ::= "true" | "false"
 
+<integer> ::= <digit>+
+
+<float> ::= <digit>+ "." <digit>+
+
 <comment> ::= ";;" <text> <newline>
 
 <escaped-text> ::= "```" <text> "```"
@@ -268,9 +199,11 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <char> ::= <any-printable-character-except-newline>
 
-<alpha> ::= "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J" | "K" | "L" | "M" | "N" | "O" | "P" | "Q" | "R" | "S" | "T" | "U" | "V" | "W" | "X" | "Y" | "Z" | "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j" | "k" | "l" | "m" | "n" | "o" | "p" | "q" | "r" | "s" | "t" | "u" | "v" | "w" | "x" | "y" | "z"
+<any-printable-character-except-newline> ::= /* Any Unicode character except newline */
 
 <digit> ::= "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
-
-<hexdig> ::= <digit> | "A" | "B" | "C" | "D" | "E" | "F"
 ```
+
+---
+
+**Note:** In this grammar, `<toml-content>` is now defined as `<text>`, representing content that conforms to the [TOML specification](https://toml.io/en). All detailed definitions of TOML syntax have been replaced by this reference, simplifying the grammar.
