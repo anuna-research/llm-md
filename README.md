@@ -113,63 +113,67 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 ```
 
 ## BNF Grammar
- 
- ```bnf
-<llm-md-file> ::= <message>*
 
-<message> ::= <agent-message> | <context-message>
+```bnf
+<llm-md-file> ::= (<message>)*
 
-<agent-message> ::= <agent-chain> <newline> <message-content>
+<message> ::= <agent-chain> <delimiter> <message-content>
 
-<agent-chain> ::= <fan-out-chain> | <sequential-chain>
+<agent-chain> ::= <agent-element> ( <whitespace>? <operation> <whitespace>? <agent-element> )*
 
-<fan-out-chain> ::= <agent-identifier> ">>=" <agent-list> (">>>" <agent-identifier> | "=>>" <balanced-target-list>)
+<agent-element> ::= <agent>
+                  | '(' <whitespace>? <agent-chain> <whitespace>? ')'
 
-<sequential-chain> ::= <agent-identifier> (">>>" <agent-identifier>)+
+<agent> ::= <agent-identifier>
+          | <terminator>
 
-<agent-list> ::= <agent-identifier> <whitespace> <agent-identifier>
+<agent-identifier> ::= (<identifier-char>)+
 
-<balanced-target-list> ::= <target> <whitespace> <target>
+<identifier-char> ::= Any Unicode character except:
+                      - Control characters
+                      - Whitespace characters (' ', '\t', '\n', '\r')
+                      - Operation symbols ('<', '>', '=')
+                      - Parentheses ('(', ')')
+                      - Terminator symbol ('_')
+                      - Other special symbols as needed
 
-<target> ::= <agent-identifier> | <parallel-chain> | <message-terminator>
+<operation> ::= '>>='    /* Fan-Out */
+              | '>>>'    /* Sequential Flow */
+              | '=>>'    /* Fan-In */
 
-<parallel-chain> ::= <agent-identifier> ("(" <sequential-chain> ")")*
+<terminator> ::= '_'     /* Indicates the termination of a conversation path */
 
-<agent-identifier> ::= "user" | "ai" | "@" <text> | <text> | ε
+<delimiter> ::= <newline> <newline>    /* Double empty newline as the delimiter */
 
-<message-terminator> ::= "_"
+<message-content> ::= (<text> | <link> | <image> | <llm-md-command> | <comment> | <escaped-text> | <newline>)*
 
-<message-content> ::= (<text> | <link> | <image> | <llm-md-command> | <comment> | <escaped-text>)*
+<text> ::= (<char>)+
 
-<context-message> ::= "context >>>" <newline> <toml-content>
+<char> ::= Any Unicode character except control characters
 
-<toml-content> ::= <text>  /* Content conforming to the TOML specification: https://toml.io/en */
+<newline> ::= '\n' | '\r\n'
 
-<newline> ::= "\n" | "\r\n"
+<whitespace> ::= ' ' | '\t'
 
-<whitespace> ::= <whitespace-char>*
+<link> ::= '[' <text> ']' '(' <uri> ( <whitespace>? <optional-title> )? ')'
 
-<whitespace-char> ::= " " | "\t"
+<image> ::= '![' <text> ']' '(' <uri> ( <whitespace>? <optional-title> )? ')'
 
-<link> ::= "[" <text> "](" <uri> <optional-title> ")"
+<llm-md-command> ::= '{{' <force-modifier>? <command-content> '}}'
 
-<image> ::= "![" <text> "](" <uri> <optional-title> ")"
-
-<llm-md-command> ::= "{{" <force-modifier>? <command-content> "}}"
-
-<force-modifier> ::= "!!"
+<force-modifier> ::= '!!'
 
 <command-content> ::= <shell-command> | <variable-operation> | <pending-response>
 
-<shell-command> ::= <shell-definition> "$" <shell-command-content>
+<shell-command> ::= <shell-definition> '$' <shell-command-content>
 
-<shell-definition> ::= "@" <shell-name> | ε
+<shell-definition> ::= '@' <shell-name> | ε
 
 <shell-command-content> ::= (<text> | <pending-response> | <llm-md-command>)+
 
-<variable-operation> ::= "@" <variable-name> (" " <variable-value>)?
+<variable-operation> ::= '@' <variable-name> ( <whitespace> <variable-value> )?
 
-<pending-response> ::= "??"
+<pending-response> ::= '??'
 
 <variable-value> ::= <string-value> | <number-value> | <boolean-value> | <pending-response> | <llm-md-command>
 
@@ -177,17 +181,17 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <number-value> ::= <integer> | <float>
 
-<boolean-value> ::= "true" | "false"
+<boolean-value> ::= 'true' | 'false'
 
 <integer> ::= <digit>+
 
-<float> ::= <digit>+ "." <digit>+
+<float> ::= <digit>+ '.' <digit>+
 
-<comment> ::= ";;" <text> <newline>
+<comment> ::= ';;' <text> <newline>
 
-<escaped-text> ::= "```" <text> "```"
+<escaped-text> ::= '```' <text> '```'
 
-<optional-title> ::= " \"" <text> "\"" | ε
+<optional-title> ::= '"' <text> '"' | ε
 
 <uri> ::= <text>  /* Should conform to RFC 3986 */
 
@@ -197,11 +201,9 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <text> ::= <char>+
 
-<char> ::= <any-printable-character-except-newline>
+<char> ::= /* Any Unicode character except control characters */
 
-<any-printable-character-except-newline> ::= /* Any Unicode character except newline */
-
-<digit> ::= "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+<digit> ::= '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
 ```
 
 ---
