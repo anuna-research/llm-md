@@ -1,11 +1,14 @@
 #lang racket
 
+;; @file lexer.rkt
+;; @brief Defines the LLM-MD lexer based on the updated grammar.
+;; Converts input text into a stream of tokens for the parser.
+
 (require parser-tools/lex
          (prefix-in : parser-tools/lex-sre) ; Import SRE syntax with ':' prefix
          racket/contract
          racket/string
-         racket/port
-         "tokens.rkt")
+         racket/port)
 
 (provide
  (contract-out
@@ -13,26 +16,21 @@
  syntax-tokens
  value-tokens)
 
-;; Define empty syntax tokens
+;; Define empty syntax tokens (tokens without associated values)
 (define-empty-tokens syntax-tokens
-  (NEWLINE AGENT-SEPARATOR CONTEXT-SEPARATOR FAN-OUT-SEPARATOR BALANCED-TARGET-SEPARATOR
-           AGENT_MESSAGE_START
-           LINK-START LINK-END IMAGE-START IMAGE-END
-           COMMAND-START COMMAND-END FORCE-MODIFIER LEFT-PAREN RIGHT-PAREN
-           COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
-           VARIABLE-OP PENDING-RESPONSE MESSAGE-TERMINATOR
-           WHITESPACE
+  (NEWLINE AGENT-SEPARATOR FAN-OUT-SEPARATOR BALANCED-TARGET-SEPARATOR
+   LINK-START LINK-END IMAGE-START COMMAND-START COMMAND-END FORCE-MODIFIER
+   LEFT-PAREN RIGHT-PAREN COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
+   VARIABLE-OP PENDING-RESPONSE MESSAGE-TERMINATOR WHITESPACE
+   DOLLAR AT-SIGN EOF))
 
-           ;; EOF token
-           EOF))
-
-;; Define value tokens
+;; Define value tokens (tokens associated with values)
 (define-tokens value-tokens
-  (TEXT QUOTED-TEXT MULTI_LINE_STRING NUMBER BOOLEAN TOML_CONTENT))
+  (TEXT QUOTED-TEXT NUMBER BOOLEAN IDENTIFIER))
 
-(define in-toml? (make-parameter #f))
-
-;; The main lexer function
+;; @brief Creates a lexer function that reads from the input port and returns tokens.
+;; @param [input-port input-port?] The input port to read from.
+;; @return [-> position-token?] A function that returns the next token with position info.
 (define (llm-md-lexer input-port)
   ;; Define abbreviations for character classes using SRE syntax
   (define-lex-abbrevs
@@ -49,100 +47,29 @@
     ;; Matches space or tab characters
     [space-char (:or #\space #\tab)]
     ;; Matches newline or return characters
-    [newline-char (:or #\newline #\return)])
-
-  ;; Function to read TOML content until a new section is detected
-  (define (read-toml-content)
-    ;; Create a string builder to accumulate the TOML content
-    (define builder (open-output-string))
-    ;; Record the starting position, line, and column
-    (define token-start (file-position input-port))
-    (define-values (start-line start-col start-pos) (port-next-location input-port))
-    ;; Define a recursive loop function
-    (let loop ()
-      ;; Record the start position of the current line
-      (define line-start-pos (file-position input-port))
-      ;; Read a line from the input
-      (define line (read-line input-port 'any))
-      (printf "Processing line: ~a\n" line)
-      (cond
-        ;; Case 1: End of file
-        [(eof-object? line)
-         ;; Signal that we're no longer in TOML mode
-         (in-toml? #f)
-         ;; Use `let` to define local variables
-         (let ([token-end (file-position input-port)])
-           ;; Get the ending line and column
-           (define-values (end-line end-col end-pos) (port-next-location input-port))
-           ;; Return a token with position information
-           (make-position-token
-            (token-TOML_CONTENT (get-output-string builder))
-            (make-position token-start start-line start-col)
-            (make-position token-end end-line end-col)))]
-        ;; Case 2: Start of a new section
-        [(line-matches-section-start? line)
-         ;; Move the file position back to the start of this line
-         (file-position input-port line-start-pos)
-         (let ([token-end line-start-pos])
-           ;; Get the ending line and column
-           (define-values (end-line end-col end-pos) (port-next-location input-port))
-           ;; Signal that we're no longer in TOML mode
-           (in-toml? #f)
-           ;; Return a token with position information
-           (make-position-token
-            (token-TOML_CONTENT (get-output-string builder))
-            (make-position token-start start-line start-col)
-            (make-position token-end end-line end-col)))]
-        ;; Case 3: Continue reading TOML content
-        [else
-         ;; Append the line to the builder
-         (displayln line builder)
-         (newline builder)  ;; Ensure newline is added
-         ;; Recursively call loop to process the next line
-         (loop)])))
-  
-  ;; Helper function to check if a line matches the start of a new section
-  (define (line-matches-section-start? line)
-    (or
-     ;; Match 'context >>>' lines
-     (regexp-match? #px"^\\s*context\\s*>>>\\s*$" line)
-     ;; Match agent message start lines
-     (regexp-match? #px"^\\s*(?:[\\w ]+\\s*)?>>>.*$" line)))
+    [newline-char (:or #\newline #\return)]
+    ;; Escape sequences for strings
+    [escape-seq (:seq "\\" any-char)]
+    ;; Characters allowed inside double-quoted strings
+    [string-char (:or (:~ (:or "\"" "\\")) escape-seq)]
+    ;; Characters allowed inside single-line TEXT tokens
+    [text-char (:~ newline-char)])
 
   ;; Define the lexer
   (define the-lexer
     ((lexer-src-pos
-      ;; Regular Lexer Rules
-
       ;; Ignore whitespace
-      [(:+ space-char) (return-without-pos (the-lexer))]
-
+      [(:+ space-char) (the-lexer)]
+      ;; Newlines
       [(:or "\n" "\r\n" "\r") (token-NEWLINE)]
-
-      ;; Match the context separator and switch to TOML mode
-      [(:seq (:* space-char) "context >>>")
-       (begin
-         (in-toml? #t)
-          (token-CONTEXT-SEPARATOR))]
-
-      ;; Match agent message start lines
-      [(:seq
-        (:* space-char)
-        (:* (:or word-char space-char))
-        (:* space-char)
-        ">>>"
-        (:* (:~ newline-char))) ; Match any characters until the end of the line
-       (token-AGENT_MESSAGE_START lexeme)]
-
-      ;; Match various symbols and tokens
+      ;; Agent separators
       [">>>" (token-AGENT-SEPARATOR)]
       [">>=" (token-FAN-OUT-SEPARATOR)]
       ["=>>" (token-BALANCED-TARGET-SEPARATOR)]
-
-      ;; Match parentheses
+      ;; Punctuation and symbols
       ["(" (token-LEFT-PAREN)]
       [")" (token-RIGHT-PAREN)]
-
+      ["[" (token-LINK-START)]
       ["](" (token-LINK-END)]
       ["![" (token-IMAGE-START)]
       ["{{" (token-COMMAND-START)]
@@ -154,40 +81,38 @@
       ["@" (token-VARIABLE-OP)]
       ["??" (token-PENDING-RESPONSE)]
       ["_" (token-MESSAGE-TERMINATOR)]
-
-      ;; Match multi-line strings
-      [(:seq "\"\"\"" (:* (:or (:~ "\"") (:seq "\"" (:~ "\"")) (:seq "\"\"" (:~ "\"")))) "\"\"\"")
-       (token-MULTI_LINE_STRING (substring lexeme 3 (- (string-length lexeme) 3)))]
-
-      ;; Match boolean literals
+      ["$" (token-DOLLAR)]
+      ["@" (token-AT-SIGN)]
+      ;; Boolean literals
       [(:or "true" "false")
        (token-BOOLEAN (string=? lexeme "true"))]
-
-      ;; Match numbers (integers and decimals)
+      ;; Numbers (integer and float)
       [(:or (:seq (:? "-") (:+ digit) "." (:+ digit))
             (:seq (:? "-") (:+ digit)))
        (token-NUMBER (string->number lexeme))]
-
-      ;; Match quoted strings
-      [(:seq "\"" (:* (:or (:~ "\"") (:seq "\\" any-char))) "\"")
-       (token-QUOTED-TEXT (substring lexeme 1 (sub1 (string-length lexeme))))]
-
-      ;; Match agent identifiers as TEXT tokens (adjust if necessary)
-      [(:+ (:or word-char space-char))
-       (token-TEXT (string-trim lexeme))]  ; Trim leading/trailing spaces
-      
-      ;; Match text (any characters except newline)
-      [(:+ (:~ newline-char))
+      ;; Quoted strings
+      [(:seq "\"" (:* string-char) "\"")
+       (token-QUOTED-TEXT (read-quoted-string lexeme))]
+      ;; Identifiers
+      [(:+ word-char)
+       (token-IDENTIFIER lexeme)]
+      ;; Text (any characters except control characters)
+      [(:+ text-char)
        (token-TEXT lexeme)]
-      
       ;; End of file
       [(eof) (token-EOF)]
       ) input-port))
-
   ;; The lexer function
   (lambda ()
-    (let ([token (if (in-toml?)
-                     (read-toml-content)
-                     (the-lexer))])
-      (printf "Lexer returned token: ~a\n" token)
-      token)))
+    (define token (the-lexer))
+    token))
+
+;; @brief Reads and unescapes a quoted string.
+;; @param [str string?] The string to process.
+;; @return [string?] The unescaped string without quotes.
+;; @note Assumes that the input string starts and ends with double quotes.
+(define (read-quoted-string str)
+  ;; Remove the starting and ending quotes
+  (define content (substring str 1 (sub1 (string-length str))))
+  ;; Process escape sequences
+  (string-replace content "\\\"" "\""))
