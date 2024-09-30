@@ -60,9 +60,8 @@
   ;; Ensure that line counting is enabled on the input port.
   (port-count-lines! input-port)
   (define start-pos (file-position input-port))
-  (define lexer (llm-md-lexer))
   ;; Parse the input using the LLM-MD parser.
-  (define parse-result (llm-md-parser lexer))
+  (define parse-result (llm-md-parser llm-md-lexer))
   (define end-pos (file-position input-port))
   ;; Verify that the result is an llm-md-file struct.
   (if (llm-md-file? parse-result)
@@ -77,14 +76,7 @@
    (tokens value-tokens syntax-tokens)
    (src-pos)
    (error
-    (λ (token)
-      ;; Extract token and position information from the token.
-      (define tok (position-token-token token))
-      (define start-pos (position-token-start-pos token))
-      (define end-pos (position-token-end-pos token))
-      ;; Get the token name and value.
-      (define tok-name (if (token? tok) (token-name tok) 'unknown))
-      (define tok-value (if (token? tok) (token-value tok) ""))
+    (λ (tok-ok? tok-name tok-value start-pos end-pos)
       ;; Create the error message.
       (define error-msg
         (format "Parse error near '~a' (token type: ~a) at position ~a"

@@ -11,7 +11,7 @@
 
 (provide
  (contract-out
-  [llm-md-lexer (-> (-> input-port? position-token?))]
+  [llm-md-lexer (-> input-port? position-token?)]
   [read-quoted-string (-> string? string?)])
   syntax-tokens
   value-tokens)
@@ -56,7 +56,7 @@
 ;; @param [input-port input-port?] The input port to read from.
 ;; @return [lexer?] A lexer function compatible with parser-tools.
 
-(define (llm-md-lexer)
+(define llm-md-lexer
   (lexer-src-pos
       ;; Ignore whitespace.
       [(:+ (:or space-char tab-char)) (void)]
