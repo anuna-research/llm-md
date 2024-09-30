@@ -1,23 +1,33 @@
 #lang racket
 
-(require "src/parser.rkt")
+(require "./src/parser.rkt"
+         "./src/ast.rkt"
+         rackunit)
 
 (provide parse-llm-md)
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Main Program
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-  (define test-input
-      #<<llm-md-delimiter
-context >>>
-key = "value"
+;; @brief Main entry point for parsing an LLM-MD file from a string.
+;; @note For testing purposes.
 
-User >>> Assistant
-
-Test message
-
-llm-md-delimiter
-    )
+(define test-input
+  "context >>>\nkey = \"value\"\n\nUser >>> Assistant\n\nTest message\n")
 
 (define-values (parse-result start-pos end-pos)
   (parse-llm-md (open-input-string test-input)))
 
-(printf "parse-result ~a \n\n\n" parse-result)
+(printf "Parse Result: ~a\n" parse-result)
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Unit Tests
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(module+ test
+  (define test-input
+    "context >>>\nkey = \"value\"\n\nUser >>> Assistant\n\nTest message\n")
+  (define-values (parse-result start-pos end-pos)
+    (parse-llm-md (open-input-string test-input)))
+  (check-true (llm-md-file? parse-result)))

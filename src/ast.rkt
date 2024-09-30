@@ -6,160 +6,323 @@
 (provide (all-defined-out))
 
 (require racket/contract
-         racket/hash)
+         racket/list)
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Structures
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; LLM-MD File
+;; Represents an LLM-MD file containing multiple messages.
 
-;; @struct llm-md-file
-;; @field [messages (listof message?)] The list of messages in the file.
-;; @brief Represents an LLM-MD file containing multiple messages.
-(struct llm-md-file (messages) #:transparent)
+(struct llm-md-file
+  ([messages #:mutable])   ; List of messages
+  #:guard (lambda (messages name)
+            (unless (and (list? messages) (andmap message? messages))
+              (error 'llm-md-file "messages must be a list of messages"))
+            messages)
+  #:transparent)
 
-;; Messages
+;; Message
+;; Represents a message in the LLM-MD file.
 
-;; @struct message
-;; @field [chain agent-chain?] The agent chain associated with the message.
-;; @field [content (listof message-content-item?)] The content of the message.
-;; @brief Represents a message in the LLM-MD file.
-(struct message (chain content) #:transparent)
+(struct message
+  ([chain]
+   [content #:mutable])                      ; Message content
+  #:guard (lambda (chain content name)
+            (unless (agent-chain? chain)
+              (error 'message "chain must be an agent-chain"))
+            (unless (and (list? content) (andmap message-content-item? content))
+              (error 'message "content must be a list of message content items"))
+            (values chain content))
+  #:transparent)
 
-;; Agent Chains and Operations
+;; Agent Chain
+;; Represents a chain of agents.
 
-;; @struct agent-chain
-;; @field [elements (listof agent-element?)] The elements of the agent chain.
-;; @brief Represents a chain of agents.
-(struct agent-chain (elements) #:transparent)
+(struct agent-chain
+  ([elements #:mutable])                     ; List of agent elements
+  #:guard (lambda (elements name)
+            (unless (and (list? elements) (andmap agent-element? elements))
+              (error 'agent-chain "elements must be a list of agent elements"))
+            elements)
+  #:transparent)
 
-;; @struct agent-element
-;; @field [agent agent?] The agent.
-;; @field [operation (or/c operation? #f)] The operation connecting to the next agent (if any).
-;; @brief Represents an agent element in the chain.
-(struct agent-element (agent operation) #:transparent)
+;; Agent Element
+;; Represents an agent element in the chain.
 
-;; @struct agent
-;; @field [identifier agent-identifier?] The agent identifier.
-;; @brief Represents an agent.
-(struct agent (identifier) #:transparent)
+(struct agent-element
+  ([agent]
+   [operation #:mutable])                    ; Optional operation
+  #:guard (lambda (agent operation name)
+            (unless (agent-type? agent)
+              (error 'agent-element "agent must be an agent or terminator"))
+            (unless (or (operation? operation) (not operation))
+              (error 'agent-element "operation must be an operation or #f"))
+            (values agent operation))
+  #:transparent)
 
-;; @struct terminator
-;; @brief Represents a terminator in the agent chain.
-(struct terminator () #:transparent)
+;; Agent
+;; Represents an agent.
 
-;; @struct agent-identifier
-;; @field [name string?] The name of the agent.
-;; @brief Represents an agent identifier.
-(struct agent-identifier (name) #:transparent)
+(struct agent
+  ([identifier])
+  #:guard (lambda (identifier name)
+            (unless (agent-id? identifier)
+              (error 'agent "identifier must be an agent-id"))
+            identifier)
+  #:transparent)
 
-;; @struct operation
-;; @field [type symbol?] The type of operation ('fan-out, 'sequential, 'fan-in).
-;; @brief Represents an operation between agents.
-(struct operation (type) #:transparent)
+;; Terminator
+;; Represents a terminator in the agent chain.
 
-;; @struct fan-out-chain
-;; @field [source agent-element?] The source agent.
-;; @field [targets (listof agent-element?)] The target agents.
-;; @brief Represents a fan-out operation chain.
-(struct fan-out-chain (source targets) #:transparent)
+(struct terminator ()
+  #:transparent)
 
-;; @struct fan-in-chain
-;; @field [sources (listof agent-element?)] The source agents.
-;; @field [target agent-element?] The target agent.
-;; @brief Represents a fan-in operation chain.
-(struct fan-in-chain (sources target) #:transparent)
+;; Agent Identifier
+;; Represents an agent identifier.
 
-;; @struct sequential-chain
-;; @field [agents (listof agent-element?)] The sequence of agents.
-;; @brief Represents a sequential chain of agents.
-(struct sequential-chain (agents) #:transparent)
+(struct agent-id
+  ([name])
+  #:guard (lambda (name id-name)
+            (unless (string? name)
+              (error 'agent-id "name must be a string"))
+            name)
+  #:transparent)
 
-;; Message Content
+;; Operation
+;; Represents an operation between agents.
 
-;; @struct message-content-item
-;; @brief Represents an item in the message content.
-;; @note This is a generic type for union of all possible content item structs.
+(struct operation
+  ([type])
+  #:guard (lambda (type name)
+            (unless (symbol? type)
+              (error 'operation "type must be a symbol"))
+            type)
+  #:transparent)
 
-;; @struct text-content
-;; @field [text string?] The text content.
-;; @brief Represents plain text in the message content.
-(struct text-content (text) #:transparent)
+;; Fan-Out Chain
+;; Represents a fan-out operation chain.
 
-;; @struct link
-;; @field [text string?] The display text.
-;; @field [url string?] The URL.
-;; @field [title (or/c string? #f)] Optional title.
-;; @brief Represents a link in the message content.
-(struct link (text url title) #:transparent)
+(struct fan-out-chain
+  ([source]
+   [targets])
+  #:guard (lambda (source targets name)
+            (unless (agent-element? source)
+              (error 'fan-out-chain "source must be an agent-element"))
+            (unless (and (list? targets) (andmap agent-element? targets))
+              (error 'fan-out-chain "targets must be a list of agent elements"))
+            (values source targets))
+  #:transparent)
 
-;; @struct image
-;; @field [alt-text string?] The alternative text for the image.
-;; @field [url string?] The image URL.
-;; @field [title (or/c string? #f)] Optional title.
-;; @brief Represents an image in the message content.
-(struct image (alt-text url title) #:transparent)
+;; Fan-In Chain
+;; Represents a fan-in operation chain.
 
-;; @struct llm-md-command
-;; @field [force-modifier? boolean?] Indicates if the force modifier is present.
-;; @field [content command-content?] The command content.
-;; @brief Represents an LLM-MD command in the message content.
-(struct llm-md-command (force-modifier? content) #:transparent)
+(struct fan-in-chain
+  ([sources]
+   [target])
+  #:guard (lambda (sources target name)
+            (unless (and (list? sources) (andmap agent-element? sources))
+              (error 'fan-in-chain "sources must be a list of agent elements"))
+            (unless (agent-element? target)
+              (error 'fan-in-chain "target must be an agent-element"))
+            (values sources target))
+  #:transparent)
 
-;; @struct shell-command
-;; @field [shell (or/c string? #f)] Optional shell name.
-;; @field [command string?] The shell command.
-;; @brief Represents a shell command.
-(struct shell-command (shell command) #:transparent)
+;; Sequential Chain
+;; Represents a sequential chain of agents.
 
-;; @struct variable-operation
-;; @field [name string?] The variable name.
-;; @field [value (or/c string? number? boolean? pending-response? llm-md-command? #f)]
-;;        The value of the variable.
-;; @brief Represents a variable operation.
-(struct variable-operation (name value) #:transparent)
+(struct sequential-chain
+  ([agents])
+  #:guard (lambda (agents name)
+            (unless (and (list? agents) (andmap agent-element? agents))
+              (error 'sequential-chain "agents must be a list of agent elements"))
+            agents)
+  #:transparent)
 
-;; @struct pending-response
-;; @brief Represents a pending response placeholder.
-(struct pending-response () #:transparent)
+;; Message Content Items
+;; Represents an item in the message content.
 
-;; @struct comment
-;; @field [text string?] The comment text.
-;; @brief Represents a comment in the message content.
-(struct comment (text) #:transparent)
+;; Text Content
+;; Represents plain text in the message content.
 
-;; @struct escaped-text
-;; @field [text string?] The escaped text.
-;; @brief Represents escaped text in the message content.
-(struct escaped-text (text) #:transparent)
+(struct text-content
+  ([text])
+  #:guard (lambda (text name)
+            (unless (string? text)
+              (error 'text-content "text must be a string"))
+            text)
+  #:transparent)
 
-;; @struct newline-content
-;; @brief Represents a newline in the message content.
-(struct newline-content () #:transparent)
+;; Link
+;; Represents a link in the message content.
 
-;; Helper Functions
+(struct link
+  ([text]
+   [url]
+   [title])
+  #:guard (lambda (text url title name)
+            (unless (string? text)
+              (error 'link "text must be a string"))
+            (unless (string? url)
+              (error 'link "url must be a string"))
+            (unless (or (string? title) (not title))
+              (error 'link "title must be a string or #f"))
+            (values text url title))
+  #:transparent)
 
-;; @brief Retrieves the operation type.
-;; @param [op operation?] The operation.
-;; @return [symbol?] The type of the operation.
-(define (operation-type op)
-  (operation-type op))
+;; Image
+;; Represents an image in the message content.
 
-;; Predicates for message content items
-(define message-content-item?
-  (lambda (x)
-    (or (text-content? x)
-        (link? x)
-        (image? x)
-        (llm-md-command? x)
-        (comment? x)
-        (escaped-text? x)
-        (newline-content? x))))
+(struct image
+  ([alt-text]
+   [url]
+   [title])
+  #:guard (lambda (alt-text url title name)
+            (unless (string? alt-text)
+              (error 'image "alt-text must be a string"))
+            (unless (string? url)
+              (error 'image "url must be a string"))
+            (unless (or (string? title) (not title))
+              (error 'image "title must be a string or #f"))
+            (values alt-text url title))
+  #:transparent)
 
-;; Predicates for agent elements
-(define agent-element?
-  (lambda (x)
-    (or (agent? x)
-        (terminator? x)
-        (agent-chain? x)
-        (fan-out-chain? x)
-        (fan-in-chain? x)
-        (sequential-chain? x)
-        (parallel-chain? x))))
+;; LLM-MD Command
+;; Represents an LLM-MD command in the message content.
+
+(struct llm-md-command
+  ([force-modifier?]
+   [content])
+  #:guard (lambda (force-modifier? content name)
+            (unless (boolean? force-modifier?)
+              (error 'llm-md-command "force-modifier? must be a boolean"))
+            (unless (command-content? content)
+              (error 'llm-md-command "content must be a command-content"))
+            (values force-modifier? content))
+  #:transparent)
+
+;; Shell Command
+;; Represents a shell command.
+
+(struct shell-command
+  ([shell]
+   [command])
+  #:guard (lambda (shell command name)
+            (unless (or (string? shell) (not shell))
+              (error 'shell-command "shell must be a string or #f"))
+            (unless (string? command)
+              (error 'shell-command "command must be a string"))
+            (values shell command))
+  #:transparent)
+
+;; Variable Operation
+;; Represents a variable operation.
+
+(struct variable-operation
+  ([name]
+   [value])
+  #:guard (lambda (name value constructor-name)
+            (unless (string? name)
+              (error 'variable-operation "name must be a string"))
+            (unless (or (string? value)
+                        (number? value)
+                        (boolean? value)
+                        (pending-response? value)
+                        (llm-md-command? value)
+                        (not value))
+              (error 'variable-operation "value must be a valid variable value"))
+            (values name value))
+  #:transparent)
+
+;; Pending Response
+;; Represents a pending response placeholder.
+
+(struct pending-response ()
+  #:transparent)
+
+;; Comment
+;; Represents a comment in the message content.
+
+(struct comment
+  ([text])
+  #:guard (lambda (text name)
+            (unless (string? text)
+              (error 'comment "text must be a string"))
+            text)
+  #:transparent)
+
+;; Escaped Text
+;; Represents escaped text in the message content.
+
+(struct escaped-text
+  ([text])
+  #:guard (lambda (text name)
+            (unless (string? text)
+              (error 'escaped-text "text must be a string"))
+            text)
+  #:transparent)
+
+;; Newline Content
+;; Represents a newline in the message content.
+
+(struct newline-content ()
+  #:transparent)
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Predicates and Helper Functions
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; @brief Predicate for message content items.
+(define (message-content-item? x)
+  "Checks if x is a valid message content item."
+  (or (text-content? x)
+      (link? x)
+      (image? x)
+      (llm-md-command? x)
+      (comment? x)
+      (escaped-text? x)
+      (newline-content? x)))
+
+;; @brief Predicate for agent types (agents or terminators).
+(define (agent-type? x)
+  (or (agent? x)
+      (terminator? x)))
+
+;; @brief Predicate for command content.
+(define (command-content? x)
+  "Checks if x is a valid command content."
+  (or (shell-command? x)
+      (variable-operation? x)
+      (pending-response? x)))
+
+;; The 'agent-element?' predicate is automatically provided by the 'agent-element' struct.
+
+;; The 'pending-response?' predicate is automatically provided by the 'pending-response' struct.
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Example Usage
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(module+ test
+  (require rackunit)
+
+  ;; Example of creating an agent identifier
+  (define agent1-id (agent-id "User"))
+  ;; Example of creating an agent
+  (define agent1 (agent agent1-id))
+  ;; Example of creating a message content item
+  (define content-item (text-content "Hello, world!"))
+  ;; Example of creating an agent element
+  (define agent-elem (agent-element agent1 #f))
+  ;; Example of creating a message
+  (define msg (message (agent-chain (list agent-elem))
+                       (list content-item)))
+
+  ;; Assertions
+  (check-true (agent-id? agent1-id))
+  (check-true (agent? agent1))
+  (check-true (text-content? content-item))
+  (check-true (agent-element? agent-elem))
+  (check-true (message? msg))
+  )
