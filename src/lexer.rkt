@@ -8,7 +8,7 @@
 
 (provide
  (contract-out
-  [llm-md-lexer (-> input-port? token?)])
+  [llm-md-lexer (-> input-port? (or/c token? eof-object?))])
  syntax-tokens
  value-tokens)
 
@@ -36,11 +36,10 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-lex-abbrevs
-  [identifier-char (:~ (:or (:/ #\x00 #\x1F) whitespace #\< #\> #\= #\( #\) #\_))]
+  [identifier-char (:~ (:or whitespace #\< #\> #\= #\( #\) #\_))]
   [whitespace (:or #\space #\tab)]
   [newline (:or #\newline (:: #\return #\newline))]
-  [any-char (:~ (:/ #\x00 #\x1F))]
-  [digit (:/ #\0 #\9)])
+  [digit (:/ "0" "9")])
 
 (define llm-md-lexer
   (lexer
@@ -103,7 +102,7 @@
     (token-URI lexeme)]
    
    ;; Text (catch-all for other content)
-   [(:+ any-char) (token-TEXT lexeme)]
+   [(:+ any-string) (token-TEXT lexeme)]
    ))
 
 ;; Helper function to convert string to boolean
