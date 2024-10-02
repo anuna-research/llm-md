@@ -102,7 +102,7 @@
     (token-URI lexeme)]
    
    ;; Text (catch-all for other content)
-   [(:+ any-string) (token-TEXT lexeme)]
+   [any-string (token-TEXT lexeme)]
    ))
 
 ;; Helper function to convert string to boolean
