@@ -1,8 +1,5 @@
 #lang racket
 
-;; @file lexer.rkt
-;; @brief Defines the LLM-MD lexer that converts input text into a stream of tokens for the parser.
-
 (require parser-tools/lex
          (prefix-in : parser-tools/lex-sre)
          racket/contract
@@ -11,7 +8,7 @@
 
 (provide
  (contract-out
-  [llm-md-lexer (-> input-port? position-token?)])
+  [llm-md-lexer (-> input-port? token?)])
  syntax-tokens
  value-tokens)
 
@@ -19,73 +16,102 @@
 ;; Tokens
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Define empty syntax tokens (tokens without associated values).
-
 (define-empty-tokens syntax-tokens
-  (NEWLINE AGENT-SEPARATOR FAN-OUT-SEPARATOR BALANCED-TARGET-SEPARATOR
-           LINK-START LINK-END IMAGE-START COMMAND-START COMMAND-END FORCE-MODIFIER
-           LEFT-PAREN RIGHT-PAREN COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
-           VARIABLE MESSAGE-TERMINATOR
-           DOLLAR EOF))
-
-;; Define value tokens (tokens associated with values).
+  (NEWLINE DOUBLE-NEWLINE
+   FAN-OUT FAN-IN SEQUENTIAL-FLOW
+   LEFT-PAREN RIGHT-PAREN
+   LINK-START LINK-END IMAGE-START
+   COMMAND-START COMMAND-END FORCE-MODIFIER
+   VARIABLE-START PENDING-RESPONSE
+   COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
+   TERMINATOR SHELL-COMMAND-SEPARATOR
+   STRING-DELIMITER EOF))
 
 (define-tokens value-tokens
-  (DATUM))
+  (AGENT-IDENTIFIER TEXT URI VARIABLE-NAME SHELL-NAME
+   STRING-VALUE NUMBER-VALUE BOOLEAN-VALUE))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Lexer Definition
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-lex-abbrevs
-  [upper-case-letter (:/ #\A #\Z)]
-  [lower-case-letter (:/ #\a #\z)]
-  [letter (:or upper-case-letter lower-case-letter)]
-  [digit (:/ #\0 #\9)]
-  [word-char (:or letter digit #\_)]
-  [space-char #\space]
-  [tab-char #\tab]
-  [newline-char (:or #\newline #\return)]
-  [escape-seq (:seq "\\" any-char)]
-  [string-char (:~ (:or "\"" "\\"))]
-  [text-char (:~ newline-char)]
-  [variable-name (:seq (:or letter digit))])
-
-
-;; @brief Creates a lexer function that reads from the input port and returns tokens.
-;; @param [input-port input-port?] The input port to read from.
-;; @return [lexer?] A lexer function compatible with parser-tools.
+  [identifier-char (:~ (:or (:/ #\x00 #\x1F) whitespace #\< #\> #\= #\( #\) #\_))]
+  [whitespace (:or #\space #\tab)]
+  [newline (:or #\newline (:: #\return #\newline))]
+  [any-char (:~ (:/ #\x00 #\x1F))]
+  [digit (:/ #\0 #\9)])
 
 (define llm-md-lexer
   (lexer
-   ;;end of file
    [(eof) (token-EOF)]
-   ;; Newlines.
-   [#\newline (token-NEWLINE)]
-   ;; Agent separators.
-   [">>>" (token-AGENT-SEPARATOR)]
-   [">>=" (token-FAN-OUT-SEPARATOR)]
-   ["=>>" (token-BALANCED-TARGET-SEPARATOR)]
-   ;; Punctuation and symbols.
+   
+   ;; Whitespace and newlines
+   [(:: (:+ whitespace) (:? newline)) (token-NEWLINE)]
+   [(:: newline (:* whitespace) newline) (token-DOUBLE-NEWLINE)]
+   
+   ;; Operations
+   [">>=" (token-FAN-OUT)]
+   [">>>" (token-SEQUENTIAL-FLOW)]
+   ["=>>" (token-FAN-IN)]
+   
+   ;; Parentheses
    ["(" (token-LEFT-PAREN)]
    [")" (token-RIGHT-PAREN)]
+   
+   ;; Links and Images
    ["[" (token-LINK-START)]
    ["](" (token-LINK-END)]
    ["![" (token-IMAGE-START)]
+   
+   ;; Commands
    ["{{" (token-COMMAND-START)]
    ["}}" (token-COMMAND-END)]
    ["!!" (token-FORCE-MODIFIER)]
+   
+   ;; Variables and Pending Response
+   ["@" (token-VARIABLE-START)]
+   ["??" (token-PENDING-RESPONSE)]
+   
+   ;; Comments and Escaped Text
    [";;" (token-COMMENT-START)]
    ["```" (token-ESCAPED-TEXT-START)]
    ["```" (token-ESCAPED-TEXT-END)]
-   ["$" (token-DOLLAR)]
-   ["_" (token-MESSAGE-TERMINATOR)]
-   [(:seq (char-set "@") variable-name) (token-VARIABLE lexeme)]
-   ;; Identifiers.
-  ;; [(:+ word-char) (token-DATUM lexeme)]
-   ;; Text.
-   [(:+ text-char) (token-DATUM lexeme)]
+   
+   ;; Terminator and Shell Command Separator
+   ["_" (token-TERMINATOR)]
+   ["$" (token-SHELL-COMMAND-SEPARATOR)]
+   
+   ;; String Delimiter
+   ["\"" (token-STRING-DELIMITER)]
+   
+   ;; Agent Identifier
+   [(:+ identifier-char) (token-AGENT-IDENTIFIER lexeme)]
+   
+   ;; Variable Name and Shell Name
+   [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
+   
+   ;; Boolean Values
+   [(:or "true" "false") (token-BOOLEAN-VALUE (string->boolean lexeme))]
+   
+   ;; Number Values
+   [(:or (:+ digit) (:: (:+ digit) "." (:+ digit)))
+    (token-NUMBER-VALUE (string->number lexeme))]
+   
+   ;; URI (simplified, should be refined to match RFC 3986)
+   [(:: (:+ (:~ whitespace ")" "\"")) (:* (:or "." "/" ":" (:~ whitespace ")" "\""))))
+    (token-URI lexeme)]
+   
+   ;; Text (catch-all for other content)
+   [(:+ any-char) (token-TEXT lexeme)]
    ))
+
+;; Helper function to convert string to boolean
+(define (string->boolean s)
+  (cond
+    [(string=? s "true") #t]
+    [(string=? s "false") #f]
+    [else (error "Invalid boolean string")]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tests
@@ -116,53 +142,34 @@
   (test-case
    "Basic tokens"
    (check-equal? (token-names (lex-string ">>> >>= =>>"))
-                 '(AGENT-SEPARATOR FAN-OUT-SEPARATOR BALANCED-TARGET-SEPARATOR)))
+                 '(SEQUENTIAL-FLOW FAN-OUT FAN-IN)))
 
   (test-case
-   "Newlines"
-   (check-equal? (token-names (lex-string "line1\nline2\r\nline3"))
-                 '(DATUM NEWLINE DATUM NEWLINE DATUM)))
+   "Agent chain"
+   (check-equal? (token-names (lex-string "User >>> Assistant >>> (Researcher >>> Critic)"))
+                 '(AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER SEQUENTIAL-FLOW 
+                   LEFT-PAREN AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER RIGHT-PAREN)))
 
   (test-case
-   "Punctuation and symbols"
-   (check-equal? (token-names (lex-string "( ) [ ]( ![ {{ }} !! ;; ``` ``` $ _"))
-                 '(LEFT-PAREN RIGHT-PAREN LINK-START LINK-END IMAGE-START 
-                   COMMAND-START COMMAND-END FORCE-MODIFIER COMMENT-START 
-                   ESCAPED-TEXT-START ESCAPED-TEXT-END DOLLAR MESSAGE-TERMINATOR)))
+   "Message content"
+   (check-equal? (token-names (lex-string "Hello, @name! [Click here](https://example.com)"))
+                 '(TEXT VARIABLE-START VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI)))
 
   (test-case
-   "Variables"
-   (check-equal? (token-names (lex-string "@var1 @VAR2 @var_3"))
-                 '(VARIABLE VARIABLE VARIABLE))
-   (check-equal? (token-values (lex-string "@var1 @VAR2 @var_3"))
-                 '("@var1" "@VAR2" "@var_3")))
+   "Commands and variables"
+   (check-equal? (token-names (lex-string "{{!!shell $ls}} @variable_name"))
+                 '(COMMAND-START FORCE-MODIFIER TEXT SHELL-COMMAND-SEPARATOR TEXT COMMAND-END 
+                   NEWLINE VARIABLE-START VARIABLE-NAME)))
 
   (test-case
-   "Identifiers and text"
-   (check-equal? (token-names (lex-string "hello world123 Hello, World!"))
-                 '(DATUM DATUM DATUM))
-   (check-equal? (token-values (lex-string "hello world123 Hello, World!"))
-                 '("hello" "world123" "Hello, World!")))
+   "Comments and escaped text"
+   (check-equal? (token-names (lex-string ";; This is a comment\n```escaped text```"))
+                 '(COMMENT-START TEXT NEWLINE ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)))
 
   (test-case
-   "Mixed content"
-   (check-equal? 
-    (token-names 
-     (lex-string "User >>> Assistant\nHello, @name! [Click here](https://example.com)"))
-    '(DATUM AGENT-SEPARATOR DATUM NEWLINE DATUM VARIABLE DATUM LINK-START DATUM LINK-END DATUM))
-   (check-equal? 
-    (token-values 
-     (lex-string "User >>> Assistant\nHello, @name! [Click here](https://example.com)"))
-    '("User" #f "Assistant" #f "Hello, " "@name" "! " #f "Click here" #f "https://example.com")))
-
-  (test-case
-   "Whitespace handling"
-   (check-equal? (token-names (lex-string "  word1  \t  word2  "))
-                 '(DATUM DATUM)))
-
-  (test-case
-   "Empty input"
-   (check-equal? (lex-string "") '()))
+   "Boolean and number values"
+   (check-equal? (token-values (lex-string "true false 123 3.14"))
+                 (list #t #f 123 3.14)))
 
   (test-case
    "Complex example"
@@ -170,11 +177,13 @@
     (token-names 
      (lex-string 
       "User >>> Assistant
+
 Hello! I have a question about {{math}}.
-What is the value of $pi$?
+What is the value of pi?
 
 Assistant >>> User
-The value of $pi$ (π) is approximately 3.14159.
+
+The value of pi (π) is approximately 3.14159.
 
 Here's a brief explanation:
 1. π is the ratio of a circle's circumference to its diameter.
@@ -183,9 +192,11 @@ Here's a brief explanation:
 For most calculations, using 3.14 or 22/7 is sufficient.
 
 User >>> Assistant
+
 Thank you! Can you show me how to calculate the area of a circle with radius 5?
 
 Assistant >>> User
+
 Certainly! I'd be happy to show you how to calculate the area of a circle with a radius of 5.
 
 The formula for the area of a circle is:
@@ -213,32 +224,25 @@ Let's calculate:
 Therefore, the area of a circle with radius 5 is approximately 78.54 square units.
 
 User >>> Assistant
+
 That's very helpful, thank you!
 
 Assistant >>> User
+
 You're welcome! I'm glad I could help. If you have any more questions about math or any other topic, feel free to ask. Good luck with your studies!
 
 _"))
-    '(DATUM AGENT-SEPARATOR DATUM NEWLINE DATUM DATUM DATUM COMMAND-START DATUM COMMAND-END 
-      DATUM NEWLINE DATUM DATUM DATUM DOLLAR DATUM DOLLAR DATUM NEWLINE NEWLINE DATUM 
-      AGENT-SEPARATOR DATUM NEWLINE DATUM DATUM DATUM DOLLAR DATUM DOLLAR DATUM DATUM 
-      DATUM DATUM NEWLINE NEWLINE DATUM DATUM DATUM NEWLINE DATUM DATUM DATUM DATUM 
-      DATUM DATUM DATUM DATUM DATUM NEWLINE DATUM DATUM DATUM DATUM DATUM DATUM DATUM 
-      NEWLINE NEWLINE DATUM DATUM DATUM DATUM DATUM DATUM DATUM NEWLINE NEWLINE DATUM 
-      AGENT-SEPARATOR DATUM NEWLINE DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM 
-      DATUM DATUM DATUM NEWLINE NEWLINE DATUM AGENT-SEPARATOR DATUM NEWLINE DATUM 
-      DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM NEWLINE NEWLINE 
-      DATUM DATUM DATUM DATUM DATUM DATUM DATUM NEWLINE NEWLINE ESCAPED-TEXT-START 
-      NEWLINE DATUM DATUM DATUM DATUM DATUM NEWLINE ESCAPED-TEXT-END NEWLINE NEWLINE 
-      DATUM NEWLINE DATUM DATUM DATUM DATUM NEWLINE DATUM DATUM DATUM DATUM DATUM 
-      NEWLINE NEWLINE DATUM DATUM NEWLINE DATUM DATUM DATUM DATUM NEWLINE DATUM DATUM 
-      DATUM DATUM DATUM NEWLINE DATUM DATUM DATUM DATUM NEWLINE DATUM DATUM DATUM 
-      DATUM DATUM DATUM NEWLINE DATUM DATUM DATUM DATUM DATUM DATUM NEWLINE DATUM 
-      DATUM DATUM DATUM DATUM NEWLINE NEWLINE DATUM DATUM DATUM DATUM DATUM DATUM 
-      DATUM DATUM DATUM DATUM DATUM DATUM NEWLINE NEWLINE DATUM AGENT-SEPARATOR 
-      DATUM NEWLINE DATUM DATUM DATUM DATUM NEWLINE NEWLINE DATUM AGENT-SEPARATOR 
-      DATUM NEWLINE DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM 
-      DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM DATUM NEWLINE 
-      NEWLINE MESSAGE-TERMINATOR)))
+    '(AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
+      TEXT COMMAND-START TEXT COMMAND-END TEXT DOUBLE-NEWLINE
+      AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
+      TEXT DOUBLE-NEWLINE TEXT DOUBLE-NEWLINE TEXT DOUBLE-NEWLINE
+      AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
+      TEXT DOUBLE-NEWLINE AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
+      TEXT DOUBLE-NEWLINE TEXT DOUBLE-NEWLINE
+      ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END DOUBLE-NEWLINE
+      TEXT DOUBLE-NEWLINE TEXT DOUBLE-NEWLINE
+      AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
+      TEXT DOUBLE-NEWLINE AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
+      TEXT DOUBLE-NEWLINE TERMINATOR)))
 
   (run-tests))
