@@ -23,88 +23,188 @@ $ llm-md -i <your-file>.md
 This will parse the file, expand the llm-md syntax, evaluate the conversation, and append the LLM response to the file.
 
 
-## Syntax:
+### Key Syntax Elements
 
-llm-md represents a conversation as an ordered list of messages in a markdown file;
+#### Agent Chains
+
+- **Agents and Operations:** Agents are represented by their identifiers. Operations define the flow between agents.
+  - Sequential Flow: `>>>`
+  - Fan-Out: `>>=`
+  - Fan-In: `=>>`
+
+- **Agent Labels and References:** Agents can be labeled for referencing and creating loops.
+  - Labeling an agent: `A:`
+  - Referencing a labeled agent: `@A`
+  - Example Loop:
+    ```markdown
+    A: >>> B >>> @A
+    ```
+
+- **Ending with an Operation:** An agent chain can end with an operation, and the intended recipient is inferred.
+  - Example:
+    ```markdown
+    user >>>
+    ```
+    - The program infers the intended recipient of the message from `user` (the default LLM model)
+
+#### Variables and Accessing Conversation Data
+
+- **Variables:** Variables start with `@` and can be used within command blocks.
+  - Simple variable: `@variableName`
+  - Property access: `@variable.property`
+  - Array indexing: `@variable[0]`
+
+- **Special Variables:**
+  - `@conversation`: Represents the current conversation document.
+    - Access properties like `@conversation.messages.length`
+
+#### Command Blocks and Control Statements
+
+- **Command Blocks:** Enclosed in `{{` and `}}`, used for variable operations, control statements, and more.
+  - Example:
+    ```markdown
+    {{
+      @count = @conversation.messages.length
+      if (@count >= 5) {
+        @return @count
+      }
+    }}
+    ```
+
+- **Control Statements:**
+  - `@return`: Exits the current loop or function, optionally with a value.
+  - `@break`: Exits the current loop.
+  - `@continue`: Skips to the next iteration of the loop.
+
+#### Comments and Escaping
+
+- **Comments:** Use `;;` at the beginning of a line to include a comment.
+  - Example:
+    ```markdown
+    ;; This is a comment
+    ```
+
+- **Escaping Text:** Wrap text in triple backticks to prevent parsing as llm-md syntax.
+  - Example:
+    ```markdown
+    ```
+    This text is not parsed as llm-md syntax.
+    ```
+    ```
+
+#### Links and Images
+
+- **Links:** Use standard markdown link syntax.
+  - Example:
+    ```markdown
+    [some-link](/uri "title")
+    ```
+    - Calls `process-link` on `/uri`, inserts the result into the conversation.
+
+- **Images:** Use standard markdown image syntax.
+  - Example:
+    ```markdown
+    ![some-image](/url "title")
+    ```
+    - Calls `process-image` on `/url`, inserts the result into the conversation.
+
+#### Pending Responses
+
+- **Pending Response Placeholder:** Use `??` to indicate where a response is pending.
+  - Example:
+    ```markdown
+    The answer is ??
+    ```
+
+#### Shell Commands
+
+- **Executing Shell Commands:**
+  - General syntax: `{{@shell $ command}}`
+  - Example:
+    ```markdown
+    {{@shell $ ls -l}}
+    ```
+    - Executes `ls -l` and inserts the output into the conversation.
+
+#### User Messages
+
+- **Defining Variables:**
+  - Define a variable: `{{@greeting "hello world"}}`
+  - Insert a variable: `{{@greeting}}`
+
+### Conversation Context
+
+Define conversation context at the beginning of the conversation:
 
 ```markdown
-agent-x >>> agent-y
+context >>>
 
-<message>
-```
-
-### `context >>>`
-
-Define conversation context;
-
-```markdown
-lang: <llm-md>(default=llm-md)
+lang: llm-md       /* default=llm-md */
 model: <llm-model>
-system: <system prompt>(optional)
-log: <log-file>(optional)
+system: <system prompt>  /* optional */
+log: <log-file>          /* optional */
 my-file: ./some-file.txt
 my-func: <some-function>
 tools:
   <tool-name>: <tool-endpoint>
 ```
 
-### `user >>>`
+### Example Conversation
 
-User defined messages. 
+```markdown
+user >>>
 
-`[some-link](/uri "title")` -> calls process-link on `/uri`, inserts the result to the conversation.
+Hello, how are you?
 
-`![some-image](/url "title")` -> calls process-image on `/url`, inserts the result to the conversation.
+ai >>>
 
-`{{@my-file}}` -> reads file from system, inserts the file contents.
+I am an AI model designed to assist with your questions.
 
-`{{!! my-file}}` -> reads file from system, recursively expands llm-md syntax, inserts the result
+user >>>
 
-`{{@shell(optional, default=bash) $ my-func args}}` -> evaluates `my-func args` with specified tool, inserts the output string to the conversation.
+{{@conversation.messages.length}}
 
-`;;` -> comment line, ignored during evaluation.
-
-`
-```<escaped-text>```
-` 
--> escape llm-md syntax.
-
-`??` -> the pending message response.
-
-`{{@greeting "hello world"}}` -> define variable.
-
-`{{@greeting}}` -> insert variable into document.
-
-### `ai >>>`
-
-LLM response messages
-
-## Text editor integration
-
-### emacs;
-
-```elisp
-(defun run-llm-md-on-buffer-file ()
-  "Run llm-md command on the current buffer's file asynchronously and refresh the buffer when done."
-  (interactive)
-  (let ((file-name (buffer-file-name)))
-    (if file-name
-        (progn
-          (when (buffer-modified-p)
-            (save-buffer))
-          (let ((command (concat "llm-md "
-                                 (shell-quote-argument file-name)))
-                (buffer (current-buffer)))
-            (set-process-sentinel
-             (start-process-shell-command "run-command" nil command)
-             (lambda (process event)
-               (when (string= event "finished\n")
-                 (with-current-buffer buffer
-                   (revert-buffer t t t))))))
-        (message "Buffer is not visiting a file")))))
-        
-(global-set-key [f7] 'run-llm-md-on-buffer-file)
 ```
+
+In this example, `{{@conversation.messages.length}}` inserts the number of messages exchanged so far into the conversation.
+
+### Loop Example with Agent Labels and References
+
+```markdown
+A: >>> B >>> @A
+
+;; Loop from agent A to B and back to A
+```
+
+- **Explanation:**
+  - Labels agent `A` with `A:`
+  - Defines a flow from `A` to `B` and loops back to `A` using `@A`.
+
+### Agent Chain Ending with an Operation
+
+```markdown
+user >>>
+
+What's the weather like today?
+```
+
+- **Explanation:**
+  - The agent chain ends with `>>>`, meaning the program will infer the intended recipient of the message from `user`.
+
+### Control Statements in Command Blocks
+
+```markdown
+{{ 
+  @count = @conversation.messages.length
+  if (@count >= 5) {
+    @return "Maximum message count reached."
+  }
+}}
+```
+
+- **Explanation:**
+  - Uses `@return` to exit the current execution and return a message when the condition is met.
+  
 
 ### vim;
 
@@ -119,29 +219,25 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <message> ::= <agent-chain> <delimiter> <message-content>
 
-<agent-chain> ::= <agent-element> ( <whitespace>? <operation> <whitespace>? <agent-element> )*
+<agent-chain> ::= <agent-element>
+                  ( ( <whitespace>? <operation> <whitespace>? <agent-element> )* )
+                  ( <whitespace>? <operation> )?    /* Allows ending with an operation */
 
-<agent-element> ::= <agent>
+<agent-element> ::= ( <agent-label>? <agent> )
+                  | <node-reference>
                   | '(' <whitespace>? <agent-chain> <whitespace>? ')'
 
+<agent-label> ::= <agent-identifier> ':'
+
 <agent> ::= <agent-identifier>
-          | <terminator>
 
 <agent-identifier> ::= (<identifier-char>)+
 
-<identifier-char> ::= Any Unicode character except:
-                      - Control characters
-                      - Whitespace characters (' ', '\t', '\n', '\r')
-                      - Operation symbols ('<', '>', '=')
-                      - Parentheses ('(', ')')
-                      - Terminator symbol ('_')
-                      - Other special symbols as needed
+<node-reference> ::= '@' <agent-identifier>  /* Reference to a labeled agent */
 
 <operation> ::= '>>='    /* Fan-Out */
               | '>>>'    /* Sequential Flow */
               | '=>>'    /* Fan-In */
-
-<terminator> ::= '_'     /* Indicates the termination of a conversation path */
 
 <delimiter> ::= <newline> <newline>    /* Double empty newline as the delimiter */
 
@@ -163,7 +259,47 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <force-modifier> ::= '!!'
 
-<command-content> ::= <shell-command> | <variable-operation> | <pending-response>
+<command-content> ::= <variable-operation>
+                    | <control-statement>
+                    | <shell-command>
+                    | <pending-response>
+                    | <comment>
+                    | <text>
+
+<variable-operation> ::= <variable> <whitespace>? <assignment-operator> <whitespace>? <expression>
+
+<variable> ::= '@' <variable-name> ( ( '.' <property-name> ) | ( '[' <index> ']' ) )*
+
+<variable-name> ::= (<identifier-char>)+
+
+<property-name> ::= (<identifier-char>)+
+
+<index> ::= <integer>
+
+<integer> ::= <digit>+
+
+<assignment-operator> ::= '=' | '+=' | '-=' | '*=' | '/='
+
+<expression> ::= <value>
+               | <variable>
+               | <expression> <arithmetic-operator> <expression>
+               | '(' <expression> ')'
+
+<value> ::= <number-value> | <boolean-value> | <string-value>
+
+<number-value> ::= <integer> | <float>
+
+<boolean-value> ::= 'true' | 'false'
+
+<string-value> ::= '"' <text> '"'
+
+<float> ::= <digit>+ '.' <digit>+
+
+<arithmetic-operator> ::= '+' | '-' | '*' | '/'
+
+<control-statement> ::= '@return' ( <whitespace>? <expression> )?
+                      | '@break'
+                      | '@continue'
 
 <shell-command> ::= <shell-definition> '$' <shell-command-content>
 
@@ -171,21 +307,7 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <shell-command-content> ::= (<text> | <pending-response> | <llm-md-command>)+
 
-<variable-operation> ::= '@' <variable-name> ( <whitespace> <variable-value> )?
-
 <pending-response> ::= '??'
-
-<variable-value> ::= <string-value> | <number-value> | <boolean-value> | <pending-response> | <llm-md-command>
-
-<string-value> ::= '"' <text> '"'
-
-<number-value> ::= <integer> | <float>
-
-<boolean-value> ::= 'true' | 'false'
-
-<integer> ::= <digit>+
-
-<float> ::= <digit>+ '.' <digit>+
 
 <comment> ::= ';;' <text> <newline>
 
@@ -195,17 +317,17 @@ echo 'map <F7> !llm-md %:p' >> ~/.vimrc
 
 <uri> ::= <text>  /* Should conform to RFC 3986 */
 
-<shell-name> ::= <text>
-
-<variable-name> ::= <text>
-
-<text> ::= <char>+
-
-<char> ::= /* Any Unicode character except control characters */
-
 <digit> ::= '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
+
+<identifier-char> ::= Any Unicode character except:
+                      - Control characters
+                      - Whitespace characters (' ', '\t', '\n', '\r')
+                      - Operation symbols ('<', '>', '=', ':', '@')
+                      - Parentheses ('(', ')')
+                      - Terminator symbol ('_')
+                      - Other special symbols as needed
 ```
 
 ---
 
-**Note:** In this grammar, `<toml-content>` is now defined as `<text>`, representing content that conforms to the [TOML specification](https://toml.io/en). All detailed definitions of TOML syntax have been replaced by this reference, simplifying the grammar.
+**Note:** In this grammar context messages are  `<toml-content>`, now defined as `<text>`, representing content that conforms to the [TOML specification](https://toml.io/en). All detailed definitions of TOML syntax have been replaced by this reference, simplifying the grammar.
