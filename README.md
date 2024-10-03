@@ -205,6 +205,86 @@ What's the weather like today?
 - **Explanation:**
   - Uses `@return` to exit the current execution and return a message when the condition is met.
   
+### **Agent Chain example**
+
+```markdown
+Start: User >>> Controller >>= (
+  ( DataCollector1 >>> Preprocessor1 )
+  ( DataCollector2 >>> Preprocessor2 )
+  ( DataCollector3 >>> Preprocessor3 )
+) =>> Aggregator >>> Analyzer >>> DecisionMaker {{
+  @iteration += 1
+  if (@iteration >= 3) {
+    @return "Process completed after @iteration iterations."
+  }
+}} >>> Reporter >>> @Start
+```
+  
+### **Visualization of an example Agent Chain:**
+
+
+```plaintext
+
+      +---------------+
+      | Start: User   |
+      +---------------+
+             |
+           '>>>'
+             |
+      +---------------+
+      |  Controller   |
+      +---------------+
+             |
+          '>>=' (Fan-Out)
+             |
+    +--------+--------+--------+
+    |        |        |        |
+    |        |        |        |
++-------------+  +-------------+  +-------------+
+| DataCollector1 | DataCollector2 | DataCollector3 |
++-------------+  +-------------+  +-------------+
+        |               |               |
+      '>>>'           '>>>'           '>>>'
+        |               |               |
+  +-------------+  +-------------+  +-------------+
+  | Preprocessor1 | Preprocessor2 | Preprocessor3 |
+  +-------------+  +-------------+  +-------------+
+        |               |               |
+         \              |              /
+          \             |             /
+           \            |            /
+            '-----------+-----------'
+                        |
+                      '=>>' (Fan-In)
+                        |
+                  +----------------+
+                  |   Aggregator   |
+                  +----------------+
+                        |
+                      '>>>'
+                        |
+                  +----------------+
+                  |    Analyzer    |
+                  +----------------+
+                        |
+                      '>>>'
+                        |
+                  +----------------+
+                  | DecisionMaker  |
+                  |{{ Loop Control }}|
+                  +----------------+
+                        |
+                      '>>>'
+                        |
+                  +----------------+
+                  |    Reporter    |
+                  +----------------+
+                        |
+                      '>>>'
+                        |
+                      @Start
+```
+  
 
 ### vim;
 
