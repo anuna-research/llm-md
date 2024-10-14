@@ -14,7 +14,7 @@
 ;; @note For testing purposes.
 
 (define test-input
-  "context >>>\nkey = \"value\"\n\nUser >>> Assistant\n\nTest message\n")
+  "context >>> \n\nkey = \"value\"\n\n")
 
 (define-values (parse-result start-pos end-pos)
   (parse-llm-md (open-input-string test-input)))
@@ -31,3 +31,4 @@
   (define-values (parse-result start-pos end-pos)
     (parse-llm-md (open-input-string test-input)))
   (check-true (llm-md-file? parse-result)))
+

@@ -8,7 +8,7 @@
 
 (provide
  (contract-out
-  [llm-md-lexer (-> input-port? (or/c token? eof-object?))])
+  [llm-md-lexer (-> (-> input-port? position-token?))])
  syntax-tokens
  value-tokens)
 
@@ -25,26 +25,28 @@
    VARIABLE-START PENDING-RESPONSE
    COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
    TERMINATOR SHELL-COMMAND-SEPARATOR
+   COLON
    STRING-DELIMITER EOF))
 
 (define-tokens value-tokens
   (AGENT-IDENTIFIER TEXT URI VARIABLE-NAME SHELL-NAME
-   STRING-VALUE NUMBER-VALUE BOOLEAN-VALUE))
+                    STRING-VALUE NUMBER-VALUE BOOLEAN-VALUE CONTEXT-SECTION))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Lexer Definition
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-lex-abbrevs
-  [identifier-char (:~ (:or whitespace #\< #\> #\= #\( #\) #\_))]
+  [identifier-char (:~ (:or whitespace #\< #\> #\= #\: #\@ #\( #\) #\_))]
   [whitespace (:or #\space #\tab)]
   [newline (:or #\newline (:: #\return #\newline))]
   [digit (:/ "0" "9")])
 
-(define llm-md-lexer
-  (lexer
+(define (llm-md-lexer)
+  (lexer-src-pos
    [(eof) (token-EOF)]
-   
+
+
    ;; Whitespace and newlines
    [(:: (:+ whitespace) (:? newline)) (token-NEWLINE)]
    [(:: newline (:* whitespace) newline) (token-DOUBLE-NEWLINE)]
@@ -57,6 +59,9 @@
    ;; Parentheses
    ["(" (token-LEFT-PAREN)]
    [")" (token-RIGHT-PAREN)]
+
+   ;; Colon (for agent labels)
+   [":" (token-COLON)]
    
    ;; Links and Images
    ["[" (token-LINK-START)]
@@ -80,12 +85,17 @@
    ;; Terminator and Shell Command Separator
    ["_" (token-TERMINATOR)]
    ["$" (token-SHELL-COMMAND-SEPARATOR)]
-   
+
    ;; String Delimiter
    ["\"" (token-STRING-DELIMITER)]
-   
+
+   ;; Agent Identifier followed by colon (Agent Label)
+   [(:+ identifier-char
+        ":")
+    (token-AGENT-IDENTIFIER (substring lexeme 0 (- (string-length lexeme) 1)))]
+
    ;; Agent Identifier
-   [(:+ identifier-char) (token-AGENT-IDENTIFIER lexeme)]
+   [(:: (:+ identifier-char)) (token-AGENT-IDENTIFIER lexeme)]
    
    ;; Variable Name and Shell Name
    [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
@@ -100,9 +110,12 @@
    ;; URI (simplified, should be refined to match RFC 3986)
    [(:: (:+ (:~ whitespace ")" "\"")) (:* (:or "." "/" ":" (:~ whitespace ")" "\""))))
     (token-URI lexeme)]
+
+   [(:or "true" "false")
+    (token-BOOLEAN-VALUE (string=? lexeme "true"))]
    
    ;; Text (catch-all for other content)
-   [any-string (token-TEXT lexeme)]
+   ;; [any-string (token-TEXT lexeme)]
    ))
 
 ;; Helper function to convert string to boolean

@@ -31,11 +31,9 @@
 ;; @field [end-pos position?] The ending position of the token.
 ;; @brief Custom exception structure for LLM-MD parser errors.
 
-(define-struct (exn:fail:llm-md exn:fail:syntax)
-  ([token #:mutable]
-   [start-pos #:mutable]
-   [end-pos #:mutable])
-  #:transparent)
+(struct exn:fail:llm-md exn:fail:syntax (token start-pos end-pos)
+  #:transparent
+  #:constructor-name make-exn:fail:llm-md)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helper Functions
@@ -60,13 +58,20 @@
   ;; Ensure that line counting is enabled on the input port.
   (port-count-lines! input-port)
   (define start-pos (file-position input-port))
+  
+  ;; Create a lexer function that closes over the input-port
+  (define (lex)
+    ((llm-md-lexer) input-port))
+  
   ;; Parse the input using the LLM-MD parser.
-  (define parse-result (llm-md-parser llm-md-lexer))
+  (define parse-result (llm-md-parser lex))
+  
   (define end-pos (file-position input-port))
   ;; Verify that the result is an llm-md-file struct.
   (if (llm-md-file? parse-result)
       (values parse-result start-pos end-pos)
       (error 'parse-llm-md "Parser did not return an llm-md-file struct")))
+
 
 ;; @brief The LLM-MD parser based on the provided BNF grammar.
 (define llm-md-parser
@@ -75,35 +80,52 @@
    (end EOF)
    (tokens value-tokens syntax-tokens)
    (src-pos)
+
+   (precedence
+    (left FAN-IN)
+    (left SEQUENTIAL-FLOW)
+    (left FAN-OUT))
+      
    (error
     (λ (tok-ok? tok-name tok-value start-pos end-pos)
-      ;; Create the error message.
       (define error-msg
-        (format "Parse error near '~a' (token type: ~a) at position ~a"
+        (format "Parse error near '~a' (token type: ~a) at position ~a and ~a."
                 tok-value
                 tok-name
-                start-pos))
-      ;; Raise the custom exception.
+                start-pos
+                end-pos))
+      (define stx
+        (datum->syntax
+         #f
+         tok-value
+         (list 'llm-md
+               (position-line start-pos)
+               (position-col start-pos)
+               (position-offset start-pos)
+               (- (position-offset end-pos) (position-offset start-pos)))))
       (raise
        (make-exn:fail:llm-md
         error-msg
         (current-continuation-marks)
+        (list stx)
         tok-value
         start-pos
         end-pos))))
+   
    ;; Grammar rules.
    (grammar
     ;; LLM-MD File.
     (llm-md-file
      [() (llm-md-file '())]
      [(message-list) (llm-md-file $1)])
+
     ;; Message List.
     (message-list
      [(message) (list $1)]
      [(message-list message) (append $1 (list $2))])
     ;; Message.
     (message
-     [(agent-chain delimiter message-content)
+     [(agent-chain delimiter message-content delimiter)
       (message $1 $3)]
      [(agent-chain delimiter)
       (message $1 '())])
@@ -123,18 +145,18 @@
     ;; Agent.
     (agent
      [(agent-id) (agent $1)]
-     [(terminator) (terminator)])
+     [(terminator) (terminator $1)])
     ;; Agent Identifier.
     (agent-id
-     [(IDENTIFIER) (agent-id $1)])
+     [(AGENT-IDENTIFIER) (agent-id $1)])
     ;; Terminator.
     (terminator
-     [(MESSAGE-TERMINATOR) (terminator)])
+     [(TERMINATOR) (terminator)])
     ;; Operation.
     (operation
-     [(FAN-OUT-SEPARATOR) (operation 'fan-out)]
-     [(AGENT-SEPARATOR) (operation 'sequential)]
-     [(BALANCED-TARGET-SEPARATOR) (operation 'fan-in)])
+     [(FAN-OUT) (operation 'fan-out)]
+     [(SEQUENTIAL-FLOW) (operation 'sequential)]
+     [(FAN-IN) (operation 'fan-in)])
     ;; Message Content.
     (message-content
      [() '()]
@@ -158,7 +180,7 @@
       (image $2 $4 $5)])
     ;; Optional Title.
     (optional-title
-     [(QUOTED-TEXT) $1]
+     [(TEXT) $1]
      [() #f])
     ;; uri
     (uri
@@ -178,15 +200,15 @@
      [(PENDING-RESPONSE) (pending-response)])
     ;; Shell Command.
     (shell-command
-     [(shell-definition DOLLAR shell-command-content)
+     [(shell-definition SHELL-COMMAND-SEPARATOR shell-command-content)
       (shell-command $1 $3)])
     ;; Shell Definition.
     (shell-definition
-     [(AT-SIGN shell-name) $2]
+     [(VARIABLE-START shell-name) $2]
      [() #f])
     ;; Shell Name.
     (shell-name
-     [(IDENTIFIER) $1])
+     [(TEXT) $1])
     ;; Shell Command Content.
     (shell-command-content
      [(command-text-items) (string-append* $1)])
@@ -201,11 +223,11 @@
      [(llm-md-command) $1])
     ;; Variable Operation.
     (variable-operation
-     [(AT-SIGN variable-name optional-variable-value)
+     [(VARIABLE-START variable-name optional-variable-value)
       (variable-operation $2 $3)])
     ;; Variable Name.
     (variable-name
-     [(IDENTIFIER) $1])
+     [(TEXT) $1])
     ;; Optional Variable Value.
     (optional-variable-value
      [(variable-value) $1]
@@ -219,13 +241,13 @@
      [(llm-md-command) $1])
     ;; String Value.
     (string-value
-     [(QUOTED-TEXT) $1])
+     [(TEXT) $1])
     ;; Number Value.
     (number-value
-     [(NUMBER) $1])
+     [(NUMBER-VALUE) $1])
     ;; Boolean Value.
     (boolean-value
-     [(BOOLEAN) $1])
+     [(BOOLEAN-VALUE) $1])
     ;; Comment.
     (comment
      [(COMMENT-START TEXT NEWLINE) (comment $2)])
