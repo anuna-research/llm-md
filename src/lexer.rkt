@@ -25,7 +25,7 @@
    VARIABLE-START PENDING-RESPONSE
    COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
    TERMINATOR SHELL-COMMAND-SEPARATOR
-   COLON
+   COLON WHITESPACE
    STRING-DELIMITER EOF))
 
 (define-tokens value-tokens
@@ -46,10 +46,10 @@
   (lexer-src-pos
    [(eof) (token-EOF)]
 
-
    ;; Whitespace and newlines
    [(:: (:+ whitespace) (:? newline)) (token-NEWLINE)]
    [(:: newline (:* whitespace) newline) (token-DOUBLE-NEWLINE)]
+   [(:+ whitespace) (token-WHITESPACE)]
    
    ;; Operations
    [">>=" (token-FAN-OUT)]
@@ -92,7 +92,7 @@
    ;; Agent Identifier followed by colon (Agent Label)
    [(:+ identifier-char
         ":")
-    (token-AGENT-IDENTIFIER (substring lexeme 0 (- (string-length lexeme) 1)))]
+    (token-AGENT-IDENTIFIER lexeme)]
 
    ;; Agent Identifier
    [(:: (:+ identifier-char)) (token-AGENT-IDENTIFIER lexeme)]
@@ -113,9 +113,10 @@
 
    [(:or "true" "false")
     (token-BOOLEAN-VALUE (string=? lexeme "true"))]
-   
-   ;; Text (catch-all for other content)
-   ;; [any-string (token-TEXT lexeme)]
+
+   [(:+ (:~ #\newline #\return #\space #\tab #\{ #\} #\[ #\] #\, #\= #\"))
+    (token-TEXT lexeme)]
+
    ))
 
 ;; Helper function to convert string to boolean

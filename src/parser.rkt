@@ -30,25 +30,48 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define (extract-value pos-token)
+  (printf "extract-value ~a \n\n" pos-token)
   (token-value (position-token-token pos-token)))
+
+;; Helper function to format the stack
+(define (format-stack stack)
+  (string-join
+   (map (λ (item)
+          (format "~a" (if (symbol? item)
+                           item
+                           (format "~a:~a" (car item) (cdr item)))))
+        stack)
+   " "))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Parser Definition
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; @brief Parses an LLM-MD file from the given input port.
+;; @param [input-port input-port?] The input port to read from.
+;; @return [values llm-md-file?
+;;          exact-nonnegative-integer?
+;;          exact-nonnegative-integer?]
+;;         Returns the parsed AST and start/end positions.
+
 (define (parse-llm-md input-port)
+  ;; Ensure that line counting is enabled on the input port.
   (port-count-lines! input-port)
   (define start-pos (file-position input-port))
-
+  
+  ;; Create a lexer function that closes over the input-port
   (define (lex)
     ((llm-md-lexer) input-port))
-
+  
+  ;; Parse the input using the LLM-MD parser.
   (define parse-result (llm-md-parser lex))
-
+  
   (define end-pos (file-position input-port))
+  ;; Verify that the result is an llm-md-file struct.
   (if (llm-md-file? parse-result)
       (values parse-result start-pos end-pos)
       (error 'parse-llm-md "Parser did not return an llm-md-file struct")))
+
 
 ;; Add precedence declarations here
 (define llm-md-parser
@@ -56,22 +79,24 @@
    (start llm-md-file)
    (end EOF)
    (tokens value-tokens syntax-tokens)
-   (src-pos)
 
    ;; Define operator precedence and associativity
-   (precedence
+   (precs
     (left FAN-IN)
     (left SEQUENTIAL-FLOW)
     (left FAN-OUT))
 
+   (src-pos)
+
    (error
-    (λ (tok-ok? tok-name tok-value start-pos end-pos)
+    (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
       (define error-msg
-        (format "Parse error near '~a' (token type: ~a) at position ~a and ~a."
+        (format "Parse error near '~a' (token type: ~a) at position ~a
+Stack: ~a"
                 tok-value
                 tok-name
                 start-pos
-                end-pos))
+                (format-stack stack)))
       (define stx
         (datum->syntax
          #f
@@ -115,24 +140,24 @@
 
     ;; Agent Chain.
     (agent-chain
-     [(agent-element) $1]
-     [(agent-chain operation agent-element)
+     [(agent-el) $1]
+     [(agent-chain operation agent-el)
       (combine-agent-chains $1 $2 $3)])
 
     ;; Agent Element.
-    (agent-element
-     [(agent) (agent-element $1 #f)]
+    (agent-el
+     [(agent optional-whitespace optional-newlines operation optional-whitespace optional-newlines)(agent-element $1 $4)]
      [(LEFT-PAREN agent-chain RIGHT-PAREN)
       $2])
 
     ;; Agent.
     (agent
-     [(agent-id) (agent $1)]
+     [(agent-identifier) (agent $1)]
      [(terminator) (terminator $1)])
 
     ;; Agent Identifier.
-    (agent-id
-     [(AGENT-IDENTIFIER) (agent-id (extract-value $1))])
+    (agent-identifier
+     [(AGENT-IDENTIFIER) (agent-id $1)])
 
     ;; Terminator.
     (terminator
@@ -151,7 +176,7 @@
 
     ;; Message Content Item.
     (message-content-item
-     [(TEXT) (text-content (extract-value $1))]
+     [(TEXT) $1]
      [(link) $1]
      [(image) $1]
      [(llm-md-command) $1]
@@ -162,12 +187,12 @@
     ;; Link.
     (link
      [(LINK-START TEXT LINK-END uri optional-title RIGHT-PAREN)
-      (link (extract-value $2) (extract-value $4) (extract-value $5))])
+      (link $2 $4 $5)])
 
     ;; Image.
     (image
      [(IMAGE-START TEXT LINK-END uri optional-title RIGHT-PAREN)
-      (image (extract-value $2) (extract-value $4) (extract-value $5))])
+      (image $2 $4 $5)])
 
     ;; Optional Title.
     (optional-title
@@ -186,7 +211,7 @@
     ;; Force Modifier.
     (force-modifier?
      [(FORCE-MODIFIER) #t]
-     [() #f])
+     [() (void)])
 
     ;; Command Content.
     (command-content
@@ -201,8 +226,8 @@
 
     ;; Shell Definition.
     (shell-definition
-     [(VARIABLE-START shell-name) (extract-value $2)]
-     [() #f])
+     [(VARIABLE-START shell-name) $2]
+     [() (void)])
 
     ;; Shell Name.
     (shell-name
@@ -230,12 +255,12 @@
 
     ;; Variable Name.
     (variable-name
-     [(TEXT) (extract-value $1)])
+     [(TEXT) $1])
 
     ;; Optional Variable Value.
     (optional-variable-value
      [(variable-value) $1]
-     [() #f])
+     [() (void)])
 
     ;; Variable Value.
     (variable-value
@@ -251,20 +276,28 @@
 
     ;; Number Value.
     (number-value
-     [(NUMBER-VALUE) (extract-value $1)])
+     [(NUMBER-VALUE) $1])
 
     ;; Boolean Value.
     (boolean-value
-     [(BOOLEAN-VALUE) (extract-value $1)])
+     [(BOOLEAN-VALUE) $1])
 
     ;; Comment.
     (comment
-     [(COMMENT-START TEXT NEWLINE) (comment (extract-value $2))])
+     [(COMMENT-START TEXT NEWLINE) (comment $2)])
 
     ;; Escaped Text.
     (escaped-text
      [(ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)
-      (escaped-text (extract-value $2))])
+      (escaped-text $2)])
+
+    (optional-whitespace
+     [() (void)]
+     [(WHITESPACE) (void)])
+    
+    (optional-newlines
+     [() (void)]
+     [(NEWLINE optional-newlines) (void)])
     )))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

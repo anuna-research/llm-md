@@ -14,15 +14,13 @@
 
 ;; LLM-MD File
 ;; Represents an LLM-MD file containing multiple messages.
+
 (struct llm-md-file
-  ([messages #:mutable]
-   [context #:mutable])   ; This will be a string or #f
-  #:guard (lambda (messages context name)
+  ([messages #:mutable])   ; List of messages
+  #:guard (lambda (messages name)
             (unless (and (list? messages) (andmap message? messages))
               (error 'llm-md-file "messages must be a list of messages"))
-            (unless (or (string? context) (not context))
-              (error 'llm-md-file "context must be a string or #f"))
-            (values messages context))
+            messages)
   #:transparent)
 
 ;; Message
