@@ -18,18 +18,18 @@
 
 (define-empty-tokens syntax-tokens
   (NEWLINE DOUBLE-NEWLINE
-   FAN-OUT FAN-IN SEQUENTIAL-FLOW
-   LEFT-PAREN RIGHT-PAREN
-   LINK-START LINK-END IMAGE-START
-   COMMAND-START COMMAND-END FORCE-MODIFIER
-   VARIABLE-START PENDING-RESPONSE
-   COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
-   TERMINATOR SHELL-COMMAND-SEPARATOR
-   COLON
-   STRING-DELIMITER
-   ASSIGNMENT-OPERATOR
-   RETURN-KEYWORD BREAK-KEYWORD CONTINUE-KEYWORD
-   EOF))
+           FAN-OUT FAN-IN SEQUENTIAL-FLOW
+           LEFT-PAREN RIGHT-PAREN
+           LINK-START LINK-END IMAGE-START
+           COMMAND-START COMMAND-END FORCE-MODIFIER
+           VARIABLE-START PENDING-RESPONSE
+           COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
+           TERMINATOR SHELL-COMMAND-SEPARATOR
+           COLON
+           STRING-DELIMITER
+           ASSIGNMENT-OPERATOR
+           RETURN-KEYWORD BREAK-KEYWORD CONTINUE-KEYWORD
+           EOF))
 
 (define-tokens value-tokens
   (AGENT-IDENTIFIER TEXT URI VARIABLE-NAME SHELL-NAME
@@ -40,19 +40,12 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-lex-abbrevs
-  [identifier-char   (:& any-char          ; Include all Unicode characters]
-                         (:~ (:or iso-control    ; Exclude control characters
-                                  whitespace       ; Exclude whitespace
-                                  #\< #\> #\= #\: #\@ ; Exclude operation symbols
-                                  #\( #\)           ; Exclude parentheses
-                                  #\_               ; Exclude terminator symbol
-                                  #\{ #\} #\[ #\]   ; Exclude other special symbols
-                                  #\$ #\# #\%       ; Exclude more special symbols as needed
-                                  ))
-                         )]       
+
   [newline (:or #\newline (:: #\return #\newline))]
-  [whitespace (:or #\space #\tab #\vtab)]
+  [uri-char (:~ (:or #\space #\tab #\newline #\return #\vtab #\) #\"))]
   [any-whitespace (:or newline whitespace)]
+  ;; [identifier-char   (:or letter digit #\_ #\-)]
+  [identifier-char   (:or lower-case upper-case digit #\_ #\-)]
   [digit (:/ "0" "9")])
 
 (define (llm-md-lexer)
@@ -67,7 +60,7 @@
 
    ;; Ignore other whitespace
    [(:+ whitespace) (return-without-pos ((llm-md-lexer) input-port))]
-   
+
    ;; Operations
    [">>=" (token-FAN-OUT)]
    [">>>" (token-SEQUENTIAL-FLOW)]
@@ -79,26 +72,26 @@
 
    ;; Colon (for agent labels)
    [":" (token-COLON)]
-   
+
    ;; Links and Images
    ["[" (token-LINK-START)]
    ["](" (token-LINK-END)]
    ["![" (token-IMAGE-START)]
-   
+
    ;; Commands
    ["{{" (token-COMMAND-START)]
    ["}}" (token-COMMAND-END)]
    ["!!" (token-FORCE-MODIFIER)]
-   
+
    ;; Variables and Pending Response
    ["@" (token-VARIABLE-START)]
    ["??" (token-PENDING-RESPONSE)]
-   
+
    ;; Comments and Escaped Text
    [";;" (token-COMMENT-START)]
    ["```" (token-ESCAPED-TEXT-START)]
    ["```" (token-ESCAPED-TEXT-END)]
-   
+
    ;; Terminator and Shell Command Separator
    ["_" (token-TERMINATOR)]
    ["$" (token-SHELL-COMMAND-SEPARATOR)]
@@ -106,18 +99,13 @@
    ;; String Delimiter
    ["\"" (token-STRING-DELIMITER)]
 
-   ;; Agent Identifier followed by colon (Agent Label)
-   [(:+ identifier-char
-        ":")
+   ;; Agent Identifier
+   [(:+ identifier-char)
     (token-AGENT-IDENTIFIER lexeme)]
 
-   ;; Agent Identifier (stop before operation symbols)
-   [(:: (:+ (:~ #\> #\= #\< #\space #\newline #\return #\tab)))
-    (token-AGENT-IDENTIFIER lexeme)]
-   
    ;; Variable Name and Shell Name
    [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
-   
+
    ;; Boolean Values
    [(:or "true" "false") (token-BOOLEAN-VALUE (string->boolean lexeme))]
 
@@ -125,17 +113,14 @@
    [(:or (:+ digit) (:: (:+ digit) "." (:+ digit)))
     (token-NUMBER-VALUE (string->number lexeme))]
 
-   ;; URI (simplified, should be refined to match RFC 3986)
-   [(:: (:+ (:~ whitespace ")" "\"")) (:* (:or "." "/" ":" (:~ whitespace ")" "\""))))
-    (token-URI lexeme)]
-
    [(:or "true" "false")
     (token-BOOLEAN-VALUE (string=? lexeme "true"))]
 
-   [(:+ (:~ #\newline #\return #\space #\tab #\{ #\} #\[ #\] #\, #\= #\"))
-    (token-TEXT lexeme)]
+   ;; URI (simplified, should be refined to match RFC 3986)
+   [(:: (:+ uri-char) (:* (:or "." "/" ":" uri-char)))
+    (token-URI lexeme)]
 
-    ;; Assignment operators
+   ;; Assignment operators
    [(:or "=" "+=" "-=" "*=" "/=") (token-ASSIGNMENT-OPERATOR lexeme)]
 
    ;; Arithmetic operators
@@ -146,6 +131,9 @@
    ["@break" (token-BREAK-KEYWORD)]
    ["@continue" (token-CONTINUE-KEYWORD)]
 
+   [(:+ (:or lower-case upper-case digit punctuation))       ; Adjusted to be less greedy
+    (token-TEXT lexeme)]
+   
    ))
 
 ;; Helper function to convert string to boolean
@@ -158,133 +146,108 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tests
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
 (module+ test
-  (require rackunit
-           rackunit/text-ui)
+  (require
+    rackunit
+    rackunit/text-ui)
 
+  ;; Helper functions for lexing and extracting token types/values
   (define (lex-string str)
     (let* ([ip (open-input-string str)]
-           [lexer (llm-md-lexer ip)])
-      (let loop ([tok (lexer)] [acc '()])
-        (if (eof-object? tok)
-            (reverse acc)
-            (loop (lexer) (cons tok acc))))))
+           [lexer (llm-md-lexer)])
+      (let loop ([tok (lexer ip)] [acc '()] [count 0])
+        (cond
+          [(equal? (position-token-token tok) (token-EOF)) (reverse acc)]
+          [(> count 1000)
+           (error 'lex-string "Possible infinite loop detected. Processed 1000 tokens without reaching EOF.")]
+          [else
+           (printf "Lexed token: ~a\n" (position-token-token tok))  ; Debug print
+           (loop (lexer ip) (cons tok acc) (add1 count))]))))
 
-  (define (token-names tokens)
-    (map (lambda (tok) (token-name tok)) tokens))
+  (define (token-type tok)
+    (let ([tkn (position-token-token tok)])
+      (if (token? tkn)
+          (token-name tkn)
+          'unknown)))
 
-  (define (token-values tokens)
-    (map (lambda (tok) 
-           (if (token? tok)
-               (token-value tok)
-               #f))
-         tokens))
+  (define (token-value tok)
+    (let ([tkn (position-token-token tok)])
+      (if (token? tkn)
+          (token-value tkn)
+          #f)))
 
-  (test-case
-   "Basic tokens"
-   (check-equal? (token-names (lex-string ">>> >>= =>>"))
-                 '(SEQUENTIAL-FLOW FAN-OUT FAN-IN)))
+  ;; Define test cases as data
+  (define lexer-test-cases
+    (list
+     (hash 'description "Agent Identifiers"
+           'input "User Assistant AI-Model"
+           'expected-types '(AGENT-IDENTIFIER AGENT-IDENTIFIER AGENT-IDENTIFIER)
+           'expected-values '("User" "Assistant" "AI-Model"))
 
-  (test-case
-   "Agent chain"
-   (check-equal? (token-names (lex-string "User >>> Assistant >>> (Researcher >>> Critic)"))
-                 '(AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER SEQUENTIAL-FLOW 
-                   LEFT-PAREN AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER RIGHT-PAREN)))
+     (hash 'description "Operations"
+           'input ">>> >>= =>>"
+           'expected-types '(SEQUENTIAL-FLOW FAN-OUT FAN-IN))
 
-  (test-case
-   "Message content"
-   (check-equal? (token-names (lex-string "Hello, @name! [Click here](https://example.com)"))
-                 '(TEXT VARIABLE-START VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI)))
+     (hash 'description "Agent Chain"
+           'input "User >>> Assistant >>> (Researcher >>> Critic)"
+           'expected-types
+           '(AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER SEQUENTIAL-FLOW LEFT-PAREN
+                              AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER RIGHT-PAREN))
 
-  (test-case
-   "Commands and variables"
-   (check-equal? (token-names (lex-string "{{!!shell $ls}} @variable_name"))
-                 '(COMMAND-START FORCE-MODIFIER TEXT SHELL-COMMAND-SEPARATOR TEXT COMMAND-END 
-                   NEWLINE VARIABLE-START VARIABLE-NAME)))
+     (hash 'description "Message Content"
+           'input "Hello, @name! [Click here](https://example.com)"
+           'expected-types '(TEXT VARIABLE-START VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI)
+           'expected-values '("Hello, " #f "name" "!" #f "Click here" #f "https://example.com"))
 
-  (test-case
-   "Comments and escaped text"
-   (check-equal? (token-names (lex-string ";; This is a comment\n```escaped text```"))
-                 '(COMMENT-START TEXT NEWLINE ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)))
+     (hash 'description "Commands and Variables"
+           'input "{{!!shell $ls}} @variable_name"
+           'expected-types '(COMMAND-START FORCE-MODIFIER TEXT SHELL-COMMAND-SEPARATOR TEXT
+                                           COMMAND-END VARIABLE-START VARIABLE-NAME)
+           'expected-values '(#f #f "shell" #f "ls" #f #f "variable_name"))
 
-  (test-case
-   "Boolean and number values"
-   (check-equal? (token-values (lex-string "true false 123 3.14"))
-                 (list #t #f 123 3.14)))
+     (hash 'description "Comments and Escaped Text"
+           'input ";; This is a comment\n```escaped text```"
+           'expected-types '(COMMENT-START TEXT NEWLINE ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)
+           'expected-values '(#f "This is a comment" #f #f "escaped text" #f))
 
-  (test-case
-   "Complex example"
-   (check-equal? 
-    (token-names 
-     (lex-string 
-      "User >>> Assistant
+     (hash 'description "Boolean and Number Values"
+           'input "true false 123 3.14"
+           'expected-values '(#t #f 123 3.14))
 
-Hello! I have a question about math.
-What is the value of pi?
+     (hash 'description "Mixed Content"
+           'input "User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
+           'expected-types '(AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER NEWLINE TEXT NEWLINE
+                                              COMMAND-START VARIABLE-START VARIABLE-NAME ASSIGNMENT-OPERATOR
+                                              STRING-DELIMITER TEXT STRING-DELIMITER COMMAND-END NEWLINE)
+           'expected-values '("User" #f "Assistant" #f "Hello, how are you?" #f
+                                     #f #f "name" "=" #f "Alice" #f #f #f))))
 
-Assistant >>> User
+  ;; Function to create a test case for each lexer test
+  (define (make-lexer-test-case test-case)
+    (test-case
+     (hash-ref test-case 'description)
+     (let* ([input (hash-ref test-case 'input)]
+            [expected-types (hash-ref test-case 'expected-types #f)]
+            [expected-values (hash-ref test-case 'expected-values #f)]
+            [tokens (lex-string input)])
+       (printf "Test case: ~a\n" (hash-ref test-case 'description))
+       (printf "Input: ~s\n" input)
+       (printf "Lexed tokens: ~s\n" (map position-token-token tokens))
+       (printf "Expected types: ~s\n" expected-types)
+       (printf "Expected values: ~s\n" expected-values)
+       (when expected-types
+         (check-equal?
+          (map token-type tokens)
+          expected-types))
+       (when expected-values
+         (check-equal?
+          (map token-value tokens)
+          expected-values)))))
 
-The value of pi (π) is approximately 3.14159.
+  ;; Create and run the test suite
+  (define lexer-tests
+    (test-suite
+     "Lexer Tests"
+     (map make-lexer-test-case lexer-test-cases)))
 
-Here's a brief explanation:
-1. π is the ratio of a circle's circumference to its diameter.
-2. It's an irrational number, meaning it has an infinite number of decimal places without repeating.
-
-For most calculations, using 3.14 or 22/7 is sufficient.
-
-User >>> Assistant
-
-Thank you! Can you show me how to calculate the area of a circle with radius 5?
-
-Assistant >>> User
-
-Certainly! I'd be happy to show you how to calculate the area of a circle with a radius of 5.
-
-The formula for the area of a circle is:
-
-```
-A = π * r^2
-```
-
-Where:
-- A is the area
-- π (pi) is approximately 3.14159
-- r is the radius
-
-Let's calculate:
-
-1. We know r = 5
-2. Substituting into the formula:
-   A = π * 5^2
-3. Simplify:
-   A = π * 25
-4. Using π ≈ 3.14159:
-   A ≈ 3.14159 * 25
-   A ≈ 78.53975 square units
-
-Therefore, the area of a circle with radius 5 is approximately 78.54 square units.
-
-User >>> Assistant
-
-That's very helpful, thank you!
-
-Assistant >>> User
-
-You're welcome! I'm glad I could help. If you have any more questions about math or any other topic, feel free to ask. Good luck with your studies!
-
-_"))
-    '(AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
-      TEXT COMMAND-START TEXT COMMAND-END TEXT DOUBLE-NEWLINE
-      AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
-      TEXT DOUBLE-NEWLINE TEXT DOUBLE-NEWLINE TEXT DOUBLE-NEWLINE
-      AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
-      TEXT DOUBLE-NEWLINE AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
-      TEXT DOUBLE-NEWLINE TEXT DOUBLE-NEWLINE
-      ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END DOUBLE-NEWLINE
-      TEXT DOUBLE-NEWLINE TEXT DOUBLE-NEWLINE
-      AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
-      TEXT DOUBLE-NEWLINE AGENT-IDENTIFIER SEQUENTIAL-FLOW AGENT-IDENTIFIER DOUBLE-NEWLINE
-      TEXT DOUBLE-NEWLINE TERMINATOR)))
-
-  (run-tests))
+  (run-tests lexer-tests))

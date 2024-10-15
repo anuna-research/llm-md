@@ -149,7 +149,6 @@ Stack: ~a"
      [(message-content) $1])
 
     ;; Agent Chain
-
     (agent-chain
      [(agent-element) (agent-chain (list $1))]
      [(agent-chain operation agent-element)
@@ -234,10 +233,6 @@ Stack: ~a"
      [(TEXT) (extract-value $1)]
      [() #f])
 
-    ;; uri
-    (uri
-     [(TEXT) (extract-value $1)])
-
     ;; LLM-MD Command.
     (llm-md-command
      [(COMMAND-START force-modifier? command-content COMMAND-END)
@@ -247,6 +242,10 @@ Stack: ~a"
     (force-modifier?
      [(FORCE-MODIFIER) #t]
      [() #f])
+
+    ;; uri
+    (uri
+     [(TEXT) (extract-value $1)])
 
     ;; Command Content.
     (command-content
