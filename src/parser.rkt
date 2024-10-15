@@ -149,19 +149,33 @@ Stack: ~a"
      [(message-content) $1])
 
     ;; Agent Chain
+
     (agent-chain
      [(agent-element) (agent-chain (list $1))]
-     [(agent-element optional-whitespace operation optional-whitespace agent-chain)
-      (agent-chain (cons $1 (cons $3 $5)))]
-     [(agent-element optional-whitespace operation)
-      (agent-chain (list $1 $3))])
+     [(agent-chain operation agent-element)
+      (agent-chain (append (agent-chain-elements $1)
+                           (list (struct-copy agent-element $3 [operation $2]))))])
 
-    ;; Agent Element.
     (agent-element
-     [(agent-label-opt agent) (agent-element $1 $2 #f)]
-     [(node-reference) (agent-element #f $1 #f)]
-     [(LEFT-PAREN optional-whitespace agent-chain optional-whitespace RIGHT-PAREN)
-      (agent-element #f $3 #f)])
+     [(agent)
+      (agent-element $1 #f #f)]
+     [(agent-label agent)
+      (agent-element $2 #f $1)]
+     [(LEFT-PAREN agent-chain RIGHT-PAREN)
+      (agent-element $2 #f #f)]
+     [(node-reference)
+      (agent-element $1 #f #f)])
+
+    ;; Optional Operation
+    (optional-operation
+     [() #f]
+     [(operation) $1])
+
+    ;; Operation
+    (operation
+     [(FAN-OUT) (operation 'fan-out)]
+     [(SEQUENTIAL-FLOW) (operation 'sequential)]
+     [(FAN-IN) (operation 'fan-in)])
 
     ;; Agent Label (optional)
     (agent-label-opt
@@ -170,7 +184,7 @@ Stack: ~a"
 
     ;; Agent Label
     (agent-label
-     [(AGENT-IDENTIFIER COLON) (agent-label $1)])
+     [(AGENT-IDENTIFIER COLON) (agent-label (agent-id $1))])
 
     ;; Agent.
     (agent
@@ -188,12 +202,6 @@ Stack: ~a"
     ;; Terminator.
     (terminator
      [(TERMINATOR) (terminator)])
-
-    ;; Operation.
-    (operation
-     [(FAN-OUT) (operation 'fan-out)]
-     [(SEQUENTIAL-FLOW) (operation 'sequential)]
-     [(FAN-IN) (operation 'fan-in)])
 
     ;; Message Content.
     (message-content

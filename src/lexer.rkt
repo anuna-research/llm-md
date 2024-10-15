@@ -64,7 +64,7 @@
     (token-NEWLINE)]
 
    ;; Ignore other whitespace
-   [whitespace ((llm-md-lexer) input-port)]
+   [(:+ whitespace) (return-without-pos ((llm-md-lexer) input-port))]
    
    ;; Operations
    [">>=" (token-FAN-OUT)]
@@ -109,8 +109,9 @@
         ":")
     (token-AGENT-IDENTIFIER lexeme)]
 
-   ;; Agent Identifier
-   [(:: (:+ identifier-char)) (token-AGENT-IDENTIFIER lexeme)]
+   ;; Agent Identifier (stop before operation symbols)
+   [(:: (:+ (:~ #\> #\= #\< #\space #\newline #\return #\tab)))
+    (token-AGENT-IDENTIFIER lexeme)]
    
    ;; Variable Name and Shell Name
    [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
