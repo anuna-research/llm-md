@@ -51,6 +51,8 @@
                                   ))
                          )]       
   [newline (:or #\newline (:: #\return #\newline))]
+  [whitespace (:or #\space #\tab #\vtab)]
+  [any-whitespace (:or newline whitespace)]
   [digit (:/ "0" "9")])
 
 (define (llm-md-lexer)
@@ -58,9 +60,9 @@
    [(eof) (token-EOF)]
 
    ;; Significant newlines
-   [(:: (:* whitespace) newline (:* whitespace) newline (:* whitespace))
+   [(:: (:* any-whitespace) newline (:* any-whitespace) newline (:* any-whitespace))
     (token-DOUBLE-NEWLINE)]
-   [(:: (:* whitespace) newline (:* whitespace))
+   [(:: (:* any-whitespace) newline (:* any-whitespace))
     (token-NEWLINE)]
 
    ;; Ignore other whitespace
