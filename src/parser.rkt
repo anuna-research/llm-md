@@ -58,14 +58,14 @@
   ;; Ensure that line counting is enabled on the input port.
   (port-count-lines! input-port)
   (define start-pos (file-position input-port))
-  
+
   ;; Create a lexer function that closes over the input-port
   (define (lex)
     ((llm-md-lexer) input-port))
-  
+
   ;; Parse the input using the LLM-MD parser.
   (define parse-result (llm-md-parser lex))
-  
+
   (define end-pos (file-position input-port))
   ;; Verify that the result is an llm-md-file struct.
   (if (llm-md-file? parse-result)
@@ -119,41 +119,68 @@ Stack: ~a"
    (grammar
     ;; LLM-MD File.
     (llm-md-file
-     [() (llm-md-file '())]
-     [(message-list) (llm-md-file $1)])
+     [(messages) (llm-md-file $1)]
+     [() (llm-md-file '())])
 
-    ;; Message List.
-    (message-list
-     [(message) (list $1)]
-     [(message-list message) (append $1 (list $2))])
+    (messages
+     [() '()]
+     [(message messages) (cons $1 $2)]
+     [(message) (list $1)])
 
-    ;; Message.
     (message
-     [(agent-chain delimiter message-content delimiter)
-      (message $1 $3)]
-     [(agent-chain delimiter)
-      (message $1 '())])
+     [(agent-message) $1]
+     )
 
-    ;; Delimiter (double newline).
-    (delimiter
-     [(NEWLINE NEWLINE) (void)])
+    (agent-message
+     [(agent-chain DOUBLE-NEWLINE message-content)
+      (agent-message $1 $3)]
+     [(agent-chain NEWLINE)
+      (agent-message $1 '())]
+     [(agent-chain)
+      (agent-message $1 '())])
 
-    ;; Agent Chain.
+    (optional-whitespace
+     [() '()]
+     [(WHITESPACE) '()]
+     [(NEWLINE) '()]
+     [(DOUBLE-NEWLINE) '()])
+
+    (optional-message-content
+     [() '()]
+     [(message-content) $1])
+
+    ;; Agent Chain
     (agent-chain
-     [(agent-el) $1]
-     [(agent-chain operation agent-el)
-      (combine-agent-chains $1 $2 $3)])
+     [(agent-element) (agent-chain (list $1))]
+     [(agent-element optional-whitespace operation optional-whitespace agent-chain)
+      (agent-chain (cons $1 (cons $3 $5)))]
+     [(agent-element optional-whitespace operation)
+      (agent-chain (list $1 $3))])
 
     ;; Agent Element.
-    (agent-el
-     [(agent optional-whitespace optional-newlines operation optional-whitespace optional-newlines)(agent-element $1 $4)]
-     [(LEFT-PAREN agent-chain RIGHT-PAREN)
-      $2])
+    (agent-element
+     [(agent-label-opt agent) (agent-element $1 $2 #f)]
+     [(node-reference) (agent-element #f $1 #f)]
+     [(LEFT-PAREN optional-whitespace agent-chain optional-whitespace RIGHT-PAREN)
+      (agent-element #f $3 #f)])
+
+    ;; Agent Label (optional)
+    (agent-label-opt
+     [() '()]
+     [(agent-label) $1])
+
+    ;; Agent Label
+    (agent-label
+     [(AGENT-IDENTIFIER COLON) (agent-label $1)])
 
     ;; Agent.
     (agent
      [(agent-identifier) (agent $1)]
-     [(terminator) (terminator $1)])
+     [(terminator) $1])
+
+    ;; Node Reference
+    (node-reference
+     [(VARIABLE-START agent-identifier) (node-reference $2)])
 
     ;; Agent Identifier.
     (agent-identifier
@@ -171,12 +198,13 @@ Stack: ~a"
 
     ;; Message Content.
     (message-content
-     [() '()]
-     [(message-content message-content-item) (append $1 (list $2))])
+     [(message-content-item) (list $1)]
+     [(message-content-item message-content) (cons $1 $2)])
+
 
     ;; Message Content Item.
     (message-content-item
-     [(TEXT) $1]
+     [(TEXT) (text-content $1)]
      [(link) $1]
      [(image) $1]
      [(llm-md-command) $1]
@@ -211,13 +239,16 @@ Stack: ~a"
     ;; Force Modifier.
     (force-modifier?
      [(FORCE-MODIFIER) #t]
-     [() (void)])
+     [() #f])
 
     ;; Command Content.
     (command-content
-     [(shell-command) $1]
      [(variable-operation) $1]
-     [(PENDING-RESPONSE) (pending-response)])
+     [(control-statement) $1]
+     [(shell-command) $1]
+     [(PENDING-RESPONSE) (pending-response)]
+     [(comment) $1]
+     [(TEXT) (text-content $1)])
 
     ;; Shell Command.
     (shell-command
@@ -248,20 +279,6 @@ Stack: ~a"
      [(PENDING-RESPONSE) (pending-response)]
      [(llm-md-command) $1])
 
-    ;; Variable Operation.
-    (variable-operation
-     [(VARIABLE-START variable-name optional-variable-value)
-      (variable-operation $2 $3)])
-
-    ;; Variable Name.
-    (variable-name
-     [(TEXT) $1])
-
-    ;; Optional Variable Value.
-    (optional-variable-value
-     [(variable-value) $1]
-     [() (void)])
-
     ;; Variable Value.
     (variable-value
      [(string-value) $1]
@@ -269,6 +286,38 @@ Stack: ~a"
      [(boolean-value) $1]
      [(PENDING-RESPONSE) (pending-response)]
      [(llm-md-command) $1])
+
+    (variable-operation
+     [(VARIABLE-NAME)
+      (variable-operation $1 #f)]
+     [(VARIABLE-NAME ASSIGNMENT-OPERATOR expression)
+      (variable-operation $1 $3)])
+
+    (expression
+     [(value) $1]
+     [(variable) $1]
+     [(expression ARITHMETIC-OPERATOR expression) (arithmetic-expression $1 $2 $3)]
+     [(PENDING-RESPONSE) (pending-response)]
+     [(llm-md-command) $1])
+
+    (value
+     [(NUMBER-VALUE) $1]
+     [(BOOLEAN-VALUE) $1]
+     [(STRING-VALUE) $1])
+
+    (variable
+     [(VARIABLE-NAME) (variable $1)])
+
+    ;; Optional expression
+    (expression-opt
+     [() #f]
+     [(expression) $1])
+
+    ;; Control statement
+    (control-statement
+     [(RETURN-KEYWORD expression-opt) (return-statement $2)]
+     [(BREAK-KEYWORD) (break-statement)]
+     [(CONTINUE-KEYWORD) (continue-statement)])
 
     ;; String Value.
     (string-value
@@ -291,13 +340,6 @@ Stack: ~a"
      [(ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)
       (escaped-text $2)])
 
-    (optional-whitespace
-     [() (void)]
-     [(WHITESPACE) (void)])
-    
-    (optional-newlines
-     [() (void)]
-     [(NEWLINE optional-newlines) (void)])
     )))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

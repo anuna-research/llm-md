@@ -26,19 +26,30 @@
    COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
    TERMINATOR SHELL-COMMAND-SEPARATOR
    COLON WHITESPACE
-   STRING-DELIMITER EOF))
+   STRING-DELIMITER
+   ASSIGNMENT-OPERATOR
+   RETURN-KEYWORD BREAK-KEYWORD CONTINUE-KEYWORD
+   EOF))
 
 (define-tokens value-tokens
   (AGENT-IDENTIFIER TEXT URI VARIABLE-NAME SHELL-NAME
-                    STRING-VALUE NUMBER-VALUE BOOLEAN-VALUE CONTEXT-SECTION))
+                    STRING-VALUE NUMBER-VALUE BOOLEAN-VALUE CONTEXT-SECTION ARITHMETIC-OPERATOR))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Lexer Definition
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-lex-abbrevs
-  [identifier-char (:~ (:or whitespace #\< #\> #\= #\: #\@ #\( #\) #\_))]
-  [whitespace (:or #\space #\tab)]
+  [identifier-char   (:& any-char          ; Include all Unicode characters]
+                         (:~ (:or iso-control    ; Exclude control characters
+                                  whitespace       ; Exclude whitespace
+                                  #\< #\> #\= #\: #\@ ; Exclude operation symbols
+                                  #\( #\)           ; Exclude parentheses
+                                  #\_               ; Exclude terminator symbol
+                                  #\{ #\} #\[ #\]   ; Exclude other special symbols
+                                  #\$ #\# #\%       ; Exclude more special symbols as needed
+                                  ))
+                         )]       
   [newline (:or #\newline (:: #\return #\newline))]
   [digit (:/ "0" "9")])
 
@@ -46,16 +57,20 @@
   (lexer-src-pos
    [(eof) (token-EOF)]
 
-   ;; Whitespace and newlines
-   [(:: (:+ whitespace) (:? newline)) (token-NEWLINE)]
-   [(:: newline (:* whitespace) newline) (token-DOUBLE-NEWLINE)]
-   [(:+ whitespace) (token-WHITESPACE)]
-   
+   ;; Significant newlines
+   [(:: (:* whitespace) newline (:* whitespace) newline (:* whitespace))
+    (token-DOUBLE-NEWLINE)]
+   [(:: (:* whitespace) newline (:* whitespace))
+    (token-NEWLINE)]
+
+   ;; Ignore other whitespace
+   [(:+ (:or #\space #\tab)) (token-WHITESPACE)]
+
    ;; Operations
    [">>=" (token-FAN-OUT)]
    [">>>" (token-SEQUENTIAL-FLOW)]
    ["=>>" (token-FAN-IN)]
-   
+
    ;; Parentheses
    ["(" (token-LEFT-PAREN)]
    [")" (token-RIGHT-PAREN)]
@@ -102,11 +117,11 @@
    
    ;; Boolean Values
    [(:or "true" "false") (token-BOOLEAN-VALUE (string->boolean lexeme))]
-   
+
    ;; Number Values
    [(:or (:+ digit) (:: (:+ digit) "." (:+ digit)))
     (token-NUMBER-VALUE (string->number lexeme))]
-   
+
    ;; URI (simplified, should be refined to match RFC 3986)
    [(:: (:+ (:~ whitespace ")" "\"")) (:* (:or "." "/" ":" (:~ whitespace ")" "\""))))
     (token-URI lexeme)]
@@ -116,6 +131,17 @@
 
    [(:+ (:~ #\newline #\return #\space #\tab #\{ #\} #\[ #\] #\, #\= #\"))
     (token-TEXT lexeme)]
+
+    ;; Assignment operators
+   [(:or "=" "+=" "-=" "*=" "/=") (token-ASSIGNMENT-OPERATOR lexeme)]
+
+   ;; Arithmetic operators
+   [(:or "+" "-" "*" "/") (token-ARITHMETIC-OPERATOR lexeme)]
+
+   ;; Control keywords
+   ["@return" (token-RETURN-KEYWORD)]
+   ["@break" (token-BREAK-KEYWORD)]
+   ["@continue" (token-CONTINUE-KEYWORD)]
 
    ))
 
@@ -191,7 +217,7 @@
      (lex-string 
       "User >>> Assistant
 
-Hello! I have a question about {{math}}.
+Hello! I have a question about math.
 What is the value of pi?
 
 Assistant >>> User

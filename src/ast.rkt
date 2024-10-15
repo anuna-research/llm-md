@@ -26,16 +26,9 @@
 ;; Message
 ;; Represents a message in the LLM-MD file.
 
-(struct message
-  ([chain]
-   [content #:mutable])                      ; Message content
-  #:guard (lambda (chain content name)
-            (unless (agent-chain? chain)
-              (error 'message "chain must be an agent-chain"))
-            (unless (and (list? content) (andmap message-content-item? content))
-              (error 'message "content must be a list of message content items"))
-            (values chain content))
-  #:transparent)
+(struct message (content) #:transparent)
+(struct agent-message (agent-chain content) #:transparent)
+(struct context-message (text-content) #:transparent)
 
 ;; Agent Chain
 ;; Represents a chain of agents.
@@ -53,13 +46,16 @@
 
 (struct agent-element
   ([agent]
-   [operation #:mutable])                    ; Optional operation
-  #:guard (lambda (agent operation name)
+   [operation #:mutable]
+   [label #:mutable])
+  #:guard (lambda (agent operation label name)
             (unless (agent-type? agent)
               (error 'agent-element "agent must be an agent or terminator"))
             (unless (or (operation? operation) (not operation))
               (error 'agent-element "operation must be an operation or #f"))
-            (values agent operation))
+            (unless (or (agent-label? label) (not label))
+              (error 'agent-element "label must be an agent-label or #f"))
+            (values agent operation label))
   #:transparent)
 
 ;; Agent
@@ -269,6 +265,44 @@
 (struct newline-content ()
   #:transparent)
 
+;; Agent Label
+(struct agent-label
+  ([identifier])
+  #:transparent)
+
+;; Node Reference
+(struct node-reference
+  ([identifier])
+  #:transparent)
+
+;; Variable
+(struct variable
+  ([name])
+  #:transparent)
+
+;; Arithmetic Expression
+(struct arithmetic-expression
+  ([left]
+   [operator]
+   [right])
+  #:transparent)
+
+;; Assignment
+(struct assignment
+  ([variable]
+   [operator]
+   [value])
+  #:transparent)
+
+;; Control Statements
+(struct return-statement
+  ([expression])
+  #:transparent)
+
+(struct break-statement () #:transparent)
+
+(struct continue-statement () #:transparent)
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Predicates and Helper Functions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -287,13 +321,29 @@
 ;; @brief Predicate for agent types (agents or terminators).
 (define (agent-type? x)
   (or (agent? x)
-      (terminator? x)))
+      (terminator? x)
+      (agent-chain? x)))
 
 ;; @brief Predicate for command content.
 (define (command-content? x)
   "Checks if x is a valid command content."
   (or (shell-command? x)
       (variable-operation? x)
+      (assignment? x)
+      (return-statement? x)
+      (break-statement? x)
+      (continue-statement? x)
+      (pending-response? x)
+      (comment? x)
+      (text-content? x)))
+
+(define (expression? x)
+  (or (variable? x)
+      (arithmetic-expression? x)
+      (number? x)
+      (boolean? x)
+      (string? x)
+      (llm-md-command? x)
       (pending-response? x)))
 
 ;; The 'agent-element?' predicate is automatically provided by the 'agent-element' struct.
@@ -306,6 +356,41 @@
 
 (module+ test
   (require rackunit)
+
+
+  ;; Add tests for new structures
+  (test-case "Agent Label"
+             (define label (agent-label (agent-id "User")))
+             (check-true (agent-label? label)))
+
+  (test-case "Node Reference"
+             (define ref (node-reference (agent-id "Assistant")))
+             (check-true (node-reference? ref)))
+
+  (test-case "Variable Operation"
+             (define var-op (variable-operation "x" 42))
+             (check-true (variable-operation? var-op)))
+
+  (test-case "Arithmetic Expression"
+             (define arith-expr (arithmetic-expression 5 '+ 3))
+             (check-true (arithmetic-expression? arith-expr)))
+
+  (test-case "Assignment"
+             (define assign (assignment (variable "x") '= 42))
+             (check-true (assignment? assign)))
+
+  (test-case "Control Statements"
+             (define ret-stmt (return-statement 42))
+             (check-true (return-statement? ret-stmt))
+             (check-true (break-statement? (break-statement)))
+             (check-true (continue-statement? (continue-statement))))
+
+  ;; Update existing tests if needed
+  (test-case "Updated Agent Element"
+             (define agent-elem (agent-element (agent-label (agent-id "User"))
+                                               (agent (agent-id "Assistant"))
+                                               (operation 'sequential)))
+             (check-true (agent-element? agent-elem)))
 
   ;; Example of creating an agent identifier
   (define agent1-id (agent-id "User"))

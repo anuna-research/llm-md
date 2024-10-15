@@ -4,29 +4,199 @@
          "../src/parser.rkt"
          "../src/ast.rkt")
 
-;; Define test inputs
-(define test-input-1 (open-input-string "agent1 >>> agent2\n\nThis is a message.\n"))
-(define test-input-2 (open-input-string "agent1 >>= agent2\n\nAnother message.\n"))
-(define test-input-3 (open-input-string "agent1 >>>\n\nLink: [Racket](https://racket-lang.org)\n"))
+;; Helper function to parse input and return the AST
+(define (parse-input input)
+  (define-values (ast start-pos end-pos)
+    (parse-llm-md (open-input-string input)))
+  ast)
 
-;; Test case 1
-(test-case
- "Test parsing simple agent message"
- (let-values ([(ast start-pos end-pos) (parse-llm-md test-input-1)])
-   (check-true (llm-md-file? ast))
-   (check-equal? (length (llm-md-file-messages ast)) 1)
-   (check-equal? (message? (first (llm-md-file-messages ast))) #t)))
+;; Simple Tests
 
-;; Test case 2
 (test-case
- "Test parsing message with fan-out operator"
- (let-values ([(ast start-pos end-pos) (parse-llm-md test-input-2)])
-   (check-true (llm-md-file? ast))
-   (check-equal? (length (llm-md-file-messages ast)) 1)))
+ "Simple agent message"
+ (define input "User >>> Assistant\n\nHello, world!\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 1)
+ (check-true (agent-message? (first (llm-md-file-messages ast))))
+ (let* ([message (first (llm-md-file-messages ast))]
+        [chain (agent-message-agent-chain message)]
+        [elements (agent-chain-elements chain)])
+   (check-equal? (length elements) 2)
+   (check-equal? (agent-id-name (agent-identifier (agent-element-agent (first elements))))
+                 "User")
+   (check-equal? (agent-id-name (agent-identifier (agent-element-agent (second elements))))
+                 "Assistant")
+   (check-equal? (operation-type (agent-element-operation (first elements)))
+                 'sequential))
+ (check-equal? (text-content-text (first (agent-message-content (first (llm-md-file-messages ast)))))
+               "Hello, world!"))
 
-;; Test case 3
 (test-case
- "Test parsing message with link"
- (let-values ([(ast start-pos end-pos) (parse-llm-md test-input-3)])
-   (check-true (llm-md-file? ast))
-   (check-equal? (length (llm-md-file-messages ast)) 1)))
+ "Simple fan-out operation"
+ (define input "User >>= Assistant1, Assistant2\n\nPlease help me.\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 1)
+ (check-true (agent-message? (first (llm-md-file-messages ast))))
+ (let* ([message (first (llm-md-file-messages ast))]
+        [chain (agent-message-agent-chain message)]
+        [elements (agent-chain-elements chain)])
+   (check-equal? (length elements) 3)
+   (check-equal? (operation-type (agent-element-operation (first elements)))
+                 'fan-out)))
+
+(test-case
+ "Simple fan-in operation"
+ (define input "Assistant1, Assistant2 =>> User\n\nHere's our combined response.\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 1)
+ (check-true (agent-message? (first (llm-md-file-messages ast))))
+ (let* ([message (first (llm-md-file-messages ast))]
+        [chain (agent-message-agent-chain message)]
+        [elements (agent-chain-elements chain)])
+   (check-equal? (length elements) 3)
+   (check-equal? (operation-type (agent-element-operation (second elements)))
+                 'fan-in)))
+
+;; Intermediate Tests
+
+(test-case
+ "Message with link and image"
+ (define input "User >>> Assistant\n\nCheck out this [link](https://example.com) and ![image](https://example.com/image.jpg)\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 1)
+ (let* ([message (first (llm-md-file-messages ast))]
+        [content (agent-message-content message)])
+   (check-true (link? (third content)))
+   (check-true (image? (fifth content)))))
+
+(test-case
+ "Message with command and variable"
+ (define input "Assistant >>> User\n\nHere's the result: {{@result}} and a command {{!shell $ls}}\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 1)
+ (let* ([message (first (llm-md-file-messages ast))]
+        [content (agent-message-content message)])
+   (check-true (llm-md-command? (third content)))
+   (check-true (llm-md-command? (fifth content)))))
+
+(test-case
+ "Message with comment and escaped text"
+ (define input "User >>> Assistant\n\n;; This is a comment\n```This is escaped text```\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 1)
+ (let* ([message (first (llm-md-file-messages ast))]
+        [content (agent-message-content message)])
+   (check-true (comment? (first content)))
+   (check-true (escaped-text? (third content)))))
+
+;; Complex Tests
+
+(test-case
+ "Complex agent chain with multiple operations"
+ (define input "User >>> Assistant1 >>= (Researcher >>> Analyst) =>> Assistant2 >>> User\n\nComplex query here.\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 1)
+ (let* ([message (first (llm-md-file-messages ast))]
+        [chain (agent-message-agent-chain message)]
+        [elements (agent-chain-elements chain)])
+   (check-equal? (length elements) 6)
+   (check-true (agent-chain? (agent-element-agent (third elements))))))
+
+(test-case
+ "Multiple messages with various content types"
+ (define input "User >>> Assistant\n\nQuestion with [link](https://example.com) and {{@variable}}\n\nAssistant >>> User\n\nResponse with ![image](https://example.com/image.jpg) and {{!shell $echo 'Hello'}}\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 2)
+ (let* ([message1 (first (llm-md-file-messages ast))]
+        [content1 (agent-message-content message1)]
+        [message2 (second (llm-md-file-messages ast))]
+        [content2 (agent-message-content message2)])
+   (check-true (link? (third content1)))
+   (check-true (llm-md-command? (fifth content1)))
+   (check-true (image? (third content2)))
+   (check-true (llm-md-command? (fifth content2)))))
+
+(test-case
+ "Context section with TOML-like syntax"
+ (define input "context >>>\nkey1 = \"value1\"\nkey2 = 42\n\nUser >>> Assistant\n\nUse the context.\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 2)
+ (check-true (context-message? (first (llm-md-file-messages ast))))
+ (check-true (agent-message? (second (llm-md-file-messages ast)))))
+
+(test-case
+ "Complex message with control statements and arithmetic"
+ (define input "Assistant >>> User\n\n{{@x = 5}}\n{{@y = 3}}\n{{@result = @x + @y}}\nThe result is {{@result}}.\n{{@return @result}}\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 1)
+ (let* ([message (first (llm-md-file-messages ast))]
+        [content (agent-message-content message)])
+   (check-equal? (length content) 8)
+   (check-true (llm-md-command? (first content)))
+   (check-true (llm-md-command? (seventh content)))
+   (check-true (return-statement? (llm-md-command-content (seventh content))))))
+
+;; New Tests for Additional AST Structures
+
+(test-case
+ "Agent label"
+ (define input "labeled:User >>> Assistant\n\nHello\n")
+ (define ast (parse-input input))
+ (let* ([message (first (llm-md-file-messages ast))]
+        [chain (agent-message-agent-chain message)]
+        [elements (agent-chain-elements chain)])
+   (check-true (agent-label? (agent-element-label (first elements))))
+   (check-equal? (agent-id-name (agent-identifier (agent-label-identifier (agent-element-label (first elements)))))
+                 "User")))
+
+(test-case
+ "Node reference"
+ (define input "User >>> @PreviousAssistant\n\nRefer to previous response\n")
+ (define ast (parse-input input))
+ (let* ([message (first (llm-md-file-messages ast))]
+        [chain (agent-message-agent-chain message)]
+        [elements (agent-chain-elements chain)])
+   (check-true (node-reference? (agent-element-agent (second elements))))
+   (check-equal? (agent-id-name (agent-identifier (node-reference-identifier (agent-element-agent (second elements)))))
+                 "PreviousAssistant")))
+
+(test-case
+ "Arithmetic expression"
+ (define input "User >>> Assistant\n\n{{@result = 5 + 3 * 2}}\n")
+ (define ast (parse-input input))
+ (let* ([message (first (llm-md-file-messages ast))]
+        [content (agent-message-content message)]
+        [command (first content)]
+        [var-op (llm-md-command-content command)])
+   (check-true (variable-operation? var-op))
+   (check-true (arithmetic-expression? (variable-operation-value var-op)))))
+
+;; Error Cases
+
+(test-case
+ "Invalid agent chain"
+ (check-exn
+  exn:fail:llm-md?
+  (lambda () (parse-input "InvalidAgent >>> Assistant\n\nThis should fail.\n"))))
+
+(test-case
+ "Mismatched command brackets"
+ (check-exn
+  exn:fail:llm-md?
+  (lambda () (parse-input "User >>> Assistant\n\nThis {{should fail.\n"))))
+
+(test-case
+ "Invalid operation"
+ (check-exn
+  exn:fail:llm-md?
+  (lambda () (parse-input "User >>>> Assistant\n\nThis should fail.\n"))))

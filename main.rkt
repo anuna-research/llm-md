@@ -14,7 +14,12 @@
 ;; @note For testing purposes.
 
 (define test-input
-  "context >>>")
+  #<<|
+context >>>
+
+some = 't'
+|
+  )
 
 (define-values (parse-result start-pos end-pos)
   (parse-llm-md (open-input-string test-input)))
