@@ -25,7 +25,7 @@
    VARIABLE-START PENDING-RESPONSE
    COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
    TERMINATOR SHELL-COMMAND-SEPARATOR
-   COLON WHITESPACE
+   COLON
    STRING-DELIMITER
    ASSIGNMENT-OPERATOR
    RETURN-KEYWORD BREAK-KEYWORD CONTINUE-KEYWORD
@@ -64,8 +64,8 @@
     (token-NEWLINE)]
 
    ;; Ignore other whitespace
-   [(:+ (:or #\space #\tab)) (token-WHITESPACE)]
-
+   [whitespace ((llm-md-lexer) input-port)]
+   
    ;; Operations
    [">>=" (token-FAN-OUT)]
    [">>>" (token-SEQUENTIAL-FLOW)]

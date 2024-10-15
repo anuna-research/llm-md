@@ -141,7 +141,6 @@ Stack: ~a"
 
     (optional-whitespace
      [() '()]
-     [(WHITESPACE) '()]
      [(NEWLINE) '()]
      [(DOUBLE-NEWLINE) '()])
 
