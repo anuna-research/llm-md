@@ -168,16 +168,22 @@
            '(TEXT SEQUENTIAL-FLOW TEXT SEQUENTIAL-FLOW LEFT-PAREN
                   TEXT SEQUENTIAL-FLOW TEXT RIGHT-PAREN))
 
+     (hash 'description "Agent Chain with variable"
+           'input "User >>> @file"
+           'expected-types
+           '(TEXT SEQUENTIAL-FLOW VARIABLE-NAME)
+           'expected-values '("User " #f "file"))
+
      (hash 'description "Message Content"
            'input "Hello, @name! [Click here](https://example.com)"
            'expected-types '(TEXT VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI)
            'expected-values '("Hello, " "name" "!" #f "Click here" #f "https://example.com)"))
 
      (hash 'description "Commands and Variables"
-           'input "{{!!shell $ls}} @variable_name"
-           'expected-types '(COMMAND-START FORCE-MODIFIER TEXT SHELL-COMMAND-SEPARATOR TEXT
+           'input "{{!! @shell $ ls}} @variable_name"
+           'expected-types '(COMMAND-START FORCE-MODIFIER VARIABLE-NAME SHELL-COMMAND-SEPARATOR TEXT
                                            COMMAND-END VARIABLE-NAME)
-           'expected-values '(#f #f "shell " #f "ls" #f "variable_name"))
+           'expected-values '(#f #f "shell" #f " ls" #f "variable_name"))
 
      (hash 'description "Comments and Escaped Text"
            'input ";; This is a comment\n```escaped text```"
