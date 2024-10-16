@@ -143,6 +143,11 @@
     [(string=? s "false") #f]
     [else (error "Invalid boolean string")]))
 
+;; Functions to check for EOF tokens
+(define (token-EOF? tok)
+  (and (position-token? tok)
+       (eq? (token-name (position-token-token tok)) 'EOF)))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tests
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -157,24 +162,18 @@
            [lexer (llm-md-lexer)])
       (let loop ([tok (lexer ip)] [acc '()] [count 0])
         (cond
-          [(equal? (position-token-token tok) (token-EOF)) (reverse acc)]
+          [(token-EOF? tok) (reverse acc)]
           [(> count 1000)
            (error 'lex-string "Possible infinite loop detected. Processed 1000 tokens without reaching EOF.")]
           [else
            (printf "Lexed token: ~a\n" (position-token-token tok))  ; Debug print
            (loop (lexer ip) (cons tok acc) (add1 count))]))))
 
-  (define (token-type tok)
-    (let ([tkn (position-token-token tok)])
-      (if (token? tkn)
-          (token-name tkn)
-          'unknown)))
+  (define (get-token-type tok)
+    (token-name (position-token-token tok)))
 
-  (define (token-value tok)
-    (let ([tkn (position-token-token tok)])
-      (if (token? tkn)
-          (token-value tkn)
-          #f)))
+  (define (get-token-value tok)
+    (token-value (position-token-token tok)))
 
   ;; Define test cases as data
   (define lexer-test-cases
@@ -212,6 +211,7 @@
 
      (hash 'description "Boolean and Number Values"
            'input "true false 123 3.14"
+           'expected-types '(BOOLEAN-VALUE BOOLEAN-VALUE NUMBER-VALUE NUMBER-VALUE)
            'expected-values '(#t #f 123 3.14))
 
      (hash 'description "Mixed Content"
@@ -223,25 +223,20 @@
                                      #f #f "name" "=" #f "Alice" #f #f #f))))
 
   ;; Function to create a test case for each lexer test
-  (define (make-lexer-test-case test-case)
+  (define (make-lexer-test-case test-case-data)
     (test-case
-     (hash-ref test-case 'description)
-     (let* ([input (hash-ref test-case 'input)]
-            [expected-types (hash-ref test-case 'expected-types #f)]
-            [expected-values (hash-ref test-case 'expected-values #f)]
+     (hash-ref test-case-data 'description)
+     (let* ([input (hash-ref test-case-data 'input)]
+            [expected-types (hash-ref test-case-data 'expected-types #f)]
+            [expected-values (hash-ref test-case-data 'expected-values #f)]
             [tokens (lex-string input)])
-       (printf "Test case: ~a\n" (hash-ref test-case 'description))
-       (printf "Input: ~s\n" input)
-       (printf "Lexed tokens: ~s\n" (map position-token-token tokens))
-       (printf "Expected types: ~s\n" expected-types)
-       (printf "Expected values: ~s\n" expected-values)
        (when expected-types
          (check-equal?
-          (map token-type tokens)
+          (map get-token-type tokens)
           expected-types))
        (when expected-values
          (check-equal?
-          (map token-value tokens)
+          (map get-token-value tokens)
           expected-values)))))
 
   ;; Create and run the test suite
