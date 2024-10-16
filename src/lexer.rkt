@@ -28,18 +28,17 @@
 
 (define-tokens value-tokens
   (TEXT URI VARIABLE-NAME SHELL-NAME
-        STRING-VALUE NUMBER-VALUE BOOLEAN-VALUE CONTEXT-SECTION ARITHMETIC-OPERATOR ASSIGNMENT-OPERATOR))
+        STRING-VALUE CONTEXT-SECTION ARITHMETIC-OPERATOR ASSIGNMENT-OPERATOR))
 
 (define-lex-abbrevs
   [newline-char (:or #\newline #\return)]
   [digit (:/ "0" "9")]
   [identifier-char (union lower-case upper-case digit (:or #\_ #\-))]
-  [special-char (:or #\( #\) #\[ #\] #\{ #\} #\; #\` #\@ #\! #\$ #\_ #\+ #\- #\* #\/ #\= #\" #\. #\# #\\ #\>)]
+  [special-char (:or #\( #\) #\[ #\] #\{ #\} #\; #\` #\@ #\! #\$ #\_ #\+ #\* #\/ #\= #\" #\. #\# #\\ #\>)]
   [non-special-char (~ special-char)]
   [non-whitespace-char (~ whitespace)]
-  [whitespace-char whitespace]
-  [newline (:or #\newline (:: #\return #\newline))]
-  [any-whitespace-char (union whitespace-char newline-char)]
+  [whitespace-char (:or #\space #\tab)]  ; Updated to exclude newlines
+  [any-whitespace-char (:or whitespace-char newline-char)]
   [uri-unreserved (:or (:/ "a" "z") (:/ "A" "Z") (:/ "0" "9") #\- #\. #\_ #\~)]
   [uri-sub-delims (:or #\! #\$ #\& #\' #\( #\) #\* #\+ #\, #\; #\=)]
   [uri-gen-delims (:or #\: #\/ #\? #\# #\[ #\] #\@)]
@@ -48,8 +47,8 @@
 
   [uri-scheme (:: (:/ "a" "z") (:* (:or (:/ "a" "z") (:/ "0" "9") #\+ #\- #\.)))]
   [uri-userinfo (:* (:or uri-unreserved (:+ any-char) uri-sub-delims #\:))]
-  [uri-host (:or (:seq "[" (:* (complement (:: "]"))) "]") ; Simplified IP-literal
-                 (:+ (:or uri-unreserved (:+ any-char) uri-sub-delims)))] ; Simplified reg-name
+  [uri-host (:or (:seq "[" (:* (complement (:: "]"))) "]")
+                 (:+ (:or uri-unreserved (:+ any-char) uri-sub-delims)))]
   [uri-port (:* (:/ "0" "9"))]
   [uri-authority (:: (:? (:: uri-userinfo "@")) uri-host (:? (:: ":" uri-port)))]
 
@@ -73,13 +72,17 @@
 (define (llm-md-lexer)
   (lexer-src-pos
    [(eof) (token-EOF)]
-   
+
+   ;; Match double newlines for DOUBLE-NEWLINE token
    [(:: (:* whitespace-char) newline-char (:* whitespace-char) newline-char (:* whitespace-char))
     (token-DOUBLE-NEWLINE)]
+   
+   ;; Match single newline for NEWLINE token
    [(:: (:* whitespace-char) newline-char (:* whitespace-char))
     (token-NEWLINE)]
-   
-   [(:+ whitespace) (return-without-pos ((llm-md-lexer) input-port))]
+
+   ;; Consume spaces and tabs (excluding newlines)
+   [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]
 
    [">>=" (token-FAN-OUT)]
    [">>>" (token-SEQUENTIAL-FLOW)]
@@ -110,31 +113,19 @@
 
    [(:or "=" "+=" "-=" "*=" "/=") (token-ASSIGNMENT-OPERATOR lexeme)]
 
-   [(:or "+" "-" "*" "/") (token-ARITHMETIC-OPERATOR lexeme)]
-
    ["@return" (token-RETURN-KEYWORD)]
    ["@break" (token-BREAK-KEYWORD)]
    ["@continue" (token-CONTINUE-KEYWORD)]
 
-   [(:or "true" "false") (token-BOOLEAN-VALUE (string->boolean lexeme))]
-
-   [(:: (:+ digit) "." (:+ digit)) (token-NUMBER-VALUE (string->number lexeme))]
-   [(:+ digit) (token-NUMBER-VALUE (string->number lexeme))]
-
    [uri (token-URI lexeme)]
 
    [(:+ (:~ (:or special-char newline-char))) (token-TEXT lexeme)]
-
+      
    [special-char (token-TEXT lexeme)]
    
    [any-char (token-TEXT lexeme)]
-   ))
 
-(define (string->boolean s)
-  (cond
-    [(string=? s "true") #t]
-    [(string=? s "false") #f]
-    [else (error "Invalid boolean string")]))
+   ))
 
 (define (token-EOF? tok)
   (and (position-token? tok)
@@ -164,8 +155,8 @@
     (list
      (hash 'description "Agent Identifiers (now TEXT)"
            'input "User Assistant AI-Model"
-           'expected-types '(TEXT TEXT TEXT)
-           'expected-values '("User" "Assistant" "AI-Model"))
+           'expected-types '(TEXT)
+           'expected-values '("User Assistant AI-Model"))
 
      (hash 'description "Operations"
            'input ">>> >>= =>>"
@@ -192,11 +183,6 @@
            'input ";; This is a comment\n```escaped text```"
            'expected-types '(COMMENT-START TEXT NEWLINE ESCAPED-TEXT TEXT ESCAPED-TEXT)
            'expected-values '(#f " This is a comment" #f #f "escaped text" #f))
-
-     (hash 'description "Boolean and Number Values"
-           'input "true false 123 3.14"
-           'expected-types '(BOOLEAN-VALUE BOOLEAN-VALUE NUMBER-VALUE NUMBER-VALUE)
-           'expected-values '(#t #f 123 3.14))
 
      (hash 'description "Mixed Content"
            'input "User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
