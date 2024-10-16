@@ -39,51 +39,52 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-lex-abbrevs
-  [newline (:or #\newline (:: #\return #\newline))]
-  [any-whitespace (:or newline whitespace)]
+  [newline-char (:or #\newline #\return)]
   [digit (:/ "0" "9")]
-  [identifier-char (:or lower-case upper-case digit #\_ #\-)]
-  [uri-char (:~ (:or #\space #\tab #\newline #\return #\vtab))]
-  [special-char
-   (:or #\space #\tab #\newline #\return #\vtab
-        #\(
-        #\)
-        #\[
-        #\]
-        #\{
-        #\}
-        #\;
-        #\`
-        #\@
-        #\!
-        #\$
-        #\_
-        #\+
-        #\-
-        #\*
-        #\/
-        #\=
-        #\"
-        #\.
-        #\#
-        #\\
-        #\>)]
-  [not-special-char (:~ special-char)])
+  [identifier-char (union lower-case upper-case digit (:or #\_ #\-))]
+  [special-char (:or
+                 #\(
+                 #\)
+                 #\[
+                 #\]
+                 #\{
+                 #\}
+                 #\;
+                 #\`
+                 #\@
+                 #\!
+                 #\$
+                 #\_
+                 #\+
+                 #\-
+                 #\*
+                 #\/
+                 #\=
+                 #\"
+                 #\.
+                 #\#
+                 #\\
+                 #\>)]
+  [non-special-char (~ special-char)]
+  [non-whitespace-char (~ whitespace)]
+  [whitespace-char whitespace]
+  [newline (:or #\newline (:: #\return #\newline))]
+  [any-whitespace-char (union whitespace-char newline-char)])
 
 (define (llm-md-lexer)
   (lexer-src-pos
    [(eof) (token-EOF)]
-
+  
    ;; Significant newlines
-   [(:: (:* any-whitespace) newline (:* any-whitespace) newline (:* any-whitespace))
+   [(:: (:* whitespace-char) newline-char (:* whitespace-char) newline-char (:* whitespace-char))
     (token-DOUBLE-NEWLINE)]
-   [(:: (:* any-whitespace) newline (:* any-whitespace))
+   [(:: (:* whitespace-char) newline-char (:* whitespace-char))
     (token-NEWLINE)]
-
+   
    ;; Ignore other whitespace
    [(:+ whitespace) (return-without-pos ((llm-md-lexer) input-port))]
 
-   ;; Operations
+      ;; Operations
    [">>=" (token-FAN-OUT)]
    [">>>" (token-SEQUENTIAL-FLOW)]
    ["=>>" (token-FAN-IN)]
@@ -92,13 +93,10 @@
    ["(" (token-LEFT-PAREN)]
    [")" (token-RIGHT-PAREN)]
 
-   ;; Colon (for agent labels)
-   [":" (token-COLON)]
-
    ;; Links and Images
+   ["![" (token-IMAGE-START)]
    ["[" (token-LINK-START)]
    ["](" (token-LINK-END)]
-   ["![" (token-IMAGE-START)]
 
    ;; Commands
    ["{{" (token-COMMAND-START)]
@@ -106,6 +104,7 @@
    ["!!" (token-FORCE-MODIFIER)]
 
    ;; Variables and Pending Response
+   [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
    ["@" (token-VARIABLE-START)]
    ["??" (token-PENDING-RESPONSE)]
 
@@ -120,25 +119,7 @@
 
    ;; String Delimiter
    ["\"" (token-STRING-DELIMITER)]
-
-   ;; Agent Identifier
-   [(:+ identifier-char) (token-AGENT-IDENTIFIER lexeme)]
-
-   ;; Variable Name and Shell Name
-   [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
-
-   ;; Boolean Values
-   [(:or "true" "false") (token-BOOLEAN-VALUE (string->boolean lexeme))]
-
-   ;; Number Values
-   [(:or (:+ digit) (:: (:+ digit) "." (:+ digit)))
-    (token-NUMBER-VALUE (string->number lexeme))]
-
-   [(:or "true" "false")
-    (token-BOOLEAN-VALUE (string=? lexeme "true"))]
-
-   ;; URI (match strings starting with http:// or https://)
-   [(:: (:or "http://" "https://") (:+ uri-char)) (token-URI lexeme)]
+   [":" (token-COLON)]
 
    ;; Assignment operators
    [(:or "=" "+=" "-=" "*=" "/=") (token-ASSIGNMENT-OPERATOR lexeme)]
@@ -151,8 +132,27 @@
    ["@break" (token-BREAK-KEYWORD)]
    ["@continue" (token-CONTINUE-KEYWORD)]
 
-   ;; Any other character sequences
-   [(:+ (:~ whitespace)) (token-TEXT lexeme)]
+   ;; Boolean Values
+   [(:or "true" "false") (token-BOOLEAN-VALUE (string->boolean lexeme))]
+
+   ;; Number Values
+   [(:: (:+ digit) "." (:+ digit)) (token-NUMBER-VALUE (string->number lexeme))]
+   [(:+ digit) (token-NUMBER-VALUE (string->number lexeme))]
+
+   ;; Agent Identifier (needs to come after keywords like "true"/"false")
+   [(:+ identifier-char) (token-AGENT-IDENTIFIER lexeme)]
+
+   ;; URI (match strings starting with http:// or https://)
+   [(:: (:or "http://" "https://") (:+ (:~ whitespace))) (token-URI lexeme)]
+
+   ;; Any other non-whitespace, non-special character sequences
+   [(:+ (:~ (union whitespace-char special-char newline-char))) (token-TEXT lexeme)]
+
+   ;; Single special characters as TEXT tokens
+   [special-char (token-TEXT lexeme)]
+   
+   ;; Catch any remaining characters (including special chars)
+   [any-char (token-TEXT lexeme)]
    
    ))
 
