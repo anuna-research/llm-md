@@ -91,8 +91,7 @@
    (error
     (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
       (define error-msg
-        (format "Parse error near '~a' (token type: ~a) at position ~a
-Stack: ~a"
+        (format "Parse error near '~a' (token type: ~a) at position ~a \n\n Stack: ~a"
                 tok-value
                 tok-name
                 start-pos
@@ -129,6 +128,21 @@ Stack: ~a"
 
     (message
      [(agent-message) $1]
+     [(context-message) $1])
+
+    (context-message
+     [(CONTEXT-AGENT DOUBLE-NEWLINE context-content)
+      (context-message $3)])
+
+    (CONTEXT-AGENT
+     [(TEXT)
+      (if (string=? (string-trim $1) "context")
+          'context
+          (error 'parse-llm-md "Invalid agent for context-message"))])
+
+    (context-content
+     [(TEXT) $1]
+     ;; rules to parse the content of the context message
      )
 
     (agent-message
@@ -139,16 +153,6 @@ Stack: ~a"
      [(agent-chain)
       (agent-message $1 '())])
 
-    (optional-whitespace
-     [() '()]
-     [(NEWLINE) '()]
-     [(DOUBLE-NEWLINE) '()])
-
-    (optional-message-content
-     [() '()]
-     [(message-content) $1])
-
-    ;; Agent Chain
     (agent-chain
      [(agent-element) (agent-chain (list $1))]
      [(agent-chain operation agent-element)
@@ -156,98 +160,47 @@ Stack: ~a"
                            (list (struct-copy agent-element $3 [operation $2]))))])
 
     (agent-element
-     [(agent)
-      (agent-element $1 #f #f)]
-     [(agent-label agent)
-      (agent-element $2 #f $1)]
+     [(TEXT)
+      (agent-element (agent (agent-id (string-trim $1))) #f #f)]  ;; TODO fix 
      [(LEFT-PAREN agent-chain RIGHT-PAREN)
       (agent-element $2 #f #f)]
-     [(node-reference)
-      (agent-element $1 #f #f)])
+     [(VARIABLE-NAME)
+      (agent-element (node-reference (agent-id $1)) #f #f)])
 
-    ;; Optional Operation
-    (optional-operation
-     [() #f]
-     [(operation) $1])
-
-    ;; Operation
     (operation
      [(FAN-OUT) (operation 'fan-out)]
      [(SEQUENTIAL-FLOW) (operation 'sequential)]
      [(FAN-IN) (operation 'fan-in)])
 
-    ;; Agent Label (optional)
-    (agent-label-opt
-     [() '()]
-     [(agent-label) $1])
-
-    ;; Agent Label
-    (agent-label
-     [(AGENT-IDENTIFIER COLON) (agent-label (agent-id $1))])
-
-    ;; Agent.
-    (agent
-     [(agent-identifier) (agent $1)]
-     [(terminator) $1])
-
-    ;; Node Reference
-    (node-reference
-     [(VARIABLE-START agent-identifier) (node-reference $2)])
-
-    ;; Agent Identifier.
-    (agent-identifier
-     [(AGENT-IDENTIFIER) (agent-id $1)])
-
-    ;; Terminator.
-    (terminator
-     [(TERMINATOR) (terminator)])
-
-    ;; Message Content.
     (message-content
      [(message-content-item) (list $1)]
      [(message-content-item message-content) (cons $1 $2)])
 
-
-    ;; Message Content Item.
     (message-content-item
      [(TEXT) (text-content $1)]
      [(link) $1]
      [(image) $1]
      [(llm-md-command) $1]
      [(comment) $1]
-     [(escaped-text) $1]
+     [(ESCAPED-TEXT TEXT ESCAPED-TEXT) (escaped-text $2)]
      [(NEWLINE) (newline-content)])
 
-    ;; Link.
     (link
-     [(LINK-START TEXT LINK-END uri optional-title RIGHT-PAREN)
-      (link $2 $4 $5)])
+     [(LINK-START TEXT LINK-END URI)
+      (link $2 $4 #f)])
 
-    ;; Image.
     (image
-     [(IMAGE-START TEXT LINK-END uri optional-title RIGHT-PAREN)
-      (image $2 $4 $5)])
+     [(IMAGE-START TEXT LINK-END URI)
+      (image $2 $4 #f)])
 
-    ;; Optional Title.
-    (optional-title
-     [(TEXT) (extract-value $1)]
-     [() #f])
-
-    ;; LLM-MD Command.
     (llm-md-command
      [(COMMAND-START force-modifier? command-content COMMAND-END)
       (llm-md-command $2 $3)])
 
-    ;; Force Modifier.
     (force-modifier?
      [(FORCE-MODIFIER) #t]
      [() #f])
 
-    ;; uri
-    (uri
-     [(TEXT) (extract-value $1)])
-
-    ;; Command Content.
     (command-content
      [(variable-operation) $1]
      [(control-statement) $1]
@@ -256,43 +209,6 @@ Stack: ~a"
      [(comment) $1]
      [(TEXT) (text-content $1)])
 
-    ;; Shell Command.
-    (shell-command
-     [(shell-definition SHELL-COMMAND-SEPARATOR shell-command-content)
-      (shell-command $1 $3)])
-
-    ;; Shell Definition.
-    (shell-definition
-     [(VARIABLE-START shell-name) $2]
-     [() (void)])
-
-    ;; Shell Name.
-    (shell-name
-     [(TEXT) (extract-value $1)])
-
-    ;; Shell Command Content.
-    (shell-command-content
-     [(command-text-items) (string-append* $1)])
-
-    ;; Command Text Items.
-    (command-text-items
-     [(command-text-item) (list $1)]
-     [(command-text-items command-text-item) (append $1 (list $2))])
-
-    ;; Command Text Item.
-    (command-text-item
-     [(TEXT) (extract-value $1)]
-     [(PENDING-RESPONSE) (pending-response)]
-     [(llm-md-command) $1])
-
-    ;; Variable Value.
-    (variable-value
-     [(string-value) $1]
-     [(number-value) $1]
-     [(boolean-value) $1]
-     [(PENDING-RESPONSE) (pending-response)]
-     [(llm-md-command) $1])
-
     (variable-operation
      [(VARIABLE-NAME)
       (variable-operation $1 #f)]
@@ -300,51 +216,22 @@ Stack: ~a"
       (variable-operation $1 $3)])
 
     (expression
-     [(value) $1]
-     [(variable) $1]
-     [(expression ARITHMETIC-OPERATOR expression) (arithmetic-expression $1 $2 $3)]
+     [(TEXT) (text-content $1)]
+     [(VARIABLE-NAME) (variable $1)]
      [(PENDING-RESPONSE) (pending-response)]
      [(llm-md-command) $1])
 
-    (value
-     [(NUMBER-VALUE) $1]
-     [(BOOLEAN-VALUE) $1]
-     [(STRING-VALUE) $1])
+    (shell-command
+     [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR TEXT)
+      (shell-command $1 $3)])
 
-    (variable
-     [(VARIABLE-NAME) (variable $1)])
-
-    ;; Optional expression
-    (expression-opt
-     [() #f]
-     [(expression) $1])
-
-    ;; Control statement
     (control-statement
-     [(RETURN-KEYWORD expression-opt) (return-statement $2)]
+     [(RETURN-KEYWORD expression) (return-statement $2)]
      [(BREAK-KEYWORD) (break-statement)]
      [(CONTINUE-KEYWORD) (continue-statement)])
 
-    ;; String Value.
-    (string-value
-     [(TEXT) (extract-value $1)])
-
-    ;; Number Value.
-    (number-value
-     [(NUMBER-VALUE) $1])
-
-    ;; Boolean Value.
-    (boolean-value
-     [(BOOLEAN-VALUE) $1])
-
-    ;; Comment.
     (comment
      [(COMMENT-START TEXT NEWLINE) (comment $2)])
-
-    ;; Escaped Text.
-    (escaped-text
-     [(ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)
-      (escaped-text $2)])
 
     )))
 

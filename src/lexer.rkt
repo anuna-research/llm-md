@@ -27,14 +27,13 @@
            EOF))
 
 (define-tokens value-tokens
-  (TEXT URI VARIABLE-NAME SHELL-NAME
-        STRING-VALUE CONTEXT-SECTION ARITHMETIC-OPERATOR ASSIGNMENT-OPERATOR))
+  (TEXT URI VARIABLE-NAME ASSIGNMENT-OPERATOR))
 
 (define-lex-abbrevs
   [newline-char (:or #\newline #\return)]
   [digit (:/ "0" "9")]
   [identifier-char (union lower-case upper-case digit (:or #\_ #\-))]
-  [special-char (:or #\( #\) #\[ #\] #\{ #\} #\; #\` #\@ #\! #\$ #\_ #\+ #\* #\/ #\= #\" #\. #\# #\\ #\>)]
+  [special-char (:or #\( #\) #\[ #\] #\{ #\} #\; #\` #\@ #\$ #\_ #\+ #\* #\/ #\= #\" #\. #\# #\\ #\>)]
   [non-special-char (~ special-char)]
   [non-whitespace-char (~ whitespace)]
   [whitespace-char (:or #\space #\tab)]  ; Updated to exclude newlines
@@ -120,9 +119,7 @@
    [uri (token-URI lexeme)]
 
    [(:+ (:~ (:or special-char newline-char))) (token-TEXT lexeme)]
-      
-   [special-char (token-TEXT lexeme)]
-   
+
    [any-char (token-TEXT lexeme)]
 
    ))

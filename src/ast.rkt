@@ -26,9 +26,19 @@
 ;; Message
 ;; Represents a message in the LLM-MD file.
 
-(struct message (content) #:transparent)
-(struct agent-message (agent-chain content) #:transparent)
-(struct context-message (text-content) #:transparent)
+;; Define message as a base struct with no fields
+(struct message ()
+  #:transparent)
+
+;; Agent Message inherits from message
+(struct agent-message message
+  (agent-chain content)
+  #:transparent)
+
+;; Context Message inherits from message
+(struct context-message message
+  (text-content)
+  #:transparent)
 
 ;; Agent Chain
 ;; Represents a chain of agents.

@@ -27,7 +27,7 @@
                  "User")
    (check-equal? (agent-id-name (agent-identifier (agent-element-agent (second elements))))
                  "Assistant")
-   (check-equal? (operation-type (agent-element-operation (first elements)))
+   (check-equal? (operation-type (agent-element-operation (second elements)))
                  'sequential))
  (check-equal? (text-content-text (first (agent-message-content (first (llm-md-file-messages ast)))))
                "Hello, world!"))
@@ -42,8 +42,8 @@
  (let* ([message (first (llm-md-file-messages ast))]
         [chain (agent-message-agent-chain message)]
         [elements (agent-chain-elements chain)])
-   (check-equal? (length elements) 3)
-   (check-equal? (operation-type (agent-element-operation (first elements)))
+   (check-equal? (length elements) 2)
+   (check-equal? (operation-type (agent-element-operation (second elements)))
                  'fan-out)))
 
 (test-case
