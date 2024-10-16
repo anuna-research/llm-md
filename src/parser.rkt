@@ -154,18 +154,20 @@
       (agent-message $1 '())])
 
     (agent-chain
-     [(agent-element) (agent-chain (list $1))]
-     [(agent-chain operation agent-element)
+     [(agent-elements) (agent-chain $1)]
+     [(agent-chain operation agent-elements)
       (agent-chain (append (agent-chain-elements $1)
-                           (list (struct-copy agent-element $3 [operation $2]))))])
+                           (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3)))])
+
+    (agent-elements
+     [(agent-element) $1]
+     [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
 
     (agent-element
      [(TEXT)
-      (agent-element (agent (agent-id (string-trim $1))) #f #f)]  ;; TODO fix 
-     [(LEFT-PAREN agent-chain RIGHT-PAREN)
-      (agent-element $2 #f #f)]
+      (map (lambda (a) (agent-element (agent (agent-id a)) #f #f)) (extract-agents $1))]
      [(VARIABLE-NAME)
-      (agent-element (node-reference (agent-id $1)) #f #f)])
+      (list (agent-element (node-reference (agent-id $1)) #f #f))])
 
     (operation
      [(FAN-OUT) (operation 'fan-out)]
@@ -247,9 +249,13 @@
 ;; Helper function to extract the agent from an agent-chain or agent-element
 (define (agent-chain-agent chain)
   (cond
-    [(agent-chain? chain) (first (agent-chain-elements chain))]
+    [(agent-chain? chain) (first (flatten (agent-chain-elements chain)))]
     [(agent-element? chain) (agent-element-agent chain)]
     [else (error 'agent-chain-agent "Invalid agent chain")]))
+
+(define (extract-agents text)
+  (define agent-regex #rx"[a-zA-Z][a-zA-Z0-9_-]*")
+  (regexp-match* agent-regex (string-trim text)))
 
 ;; Helper function to create a list of strings.
 (define (string-append* lst)

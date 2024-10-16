@@ -34,7 +34,7 @@
 
 (test-case
  "Simple fan-out operation"
- (define input "User >>= Assistant1, Assistant2\n\nPlease help me.\n")
+ (define input "User >>= Assistant1 Assistant2\n\nPlease help me.\n")
  (define ast (parse-input input))
  (check-true (llm-md-file? ast))
  (check-equal? (length (llm-md-file-messages ast)) 1)
@@ -43,13 +43,18 @@
         [chain (agent-message-agent-chain message)]
         [elements (agent-chain-elements chain)])
    (check-equal? (length elements) 2)
+   (check-equal? (length (agent-element-agent (second elements))) 2)
+   (check-equal? (map (compose agent-id-name agent-identifier)
+                      (agent-element-agent (second elements)))
+                 '("Assistant1" "Assistant2"))
    (check-equal? (operation-type (agent-element-operation (second elements)))
                  'fan-out)))
 
 (test-case
  "Simple fan-in operation"
- (define input "Assistant1, Assistant2 =>> User\n\nHere's our combined response.\n")
+ (define input "Assistant1  Assistant2 =>> User\n\nHere's our combined response.\n")
  (define ast (parse-input input))
+ (printf "fan-in ast ~a \n\n" ast)
  (check-true (llm-md-file? ast))
  (check-equal? (length (llm-md-file-messages ast)) 1)
  (check-true (agent-message? (first (llm-md-file-messages ast))))

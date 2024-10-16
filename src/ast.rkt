@@ -44,9 +44,9 @@
 ;; Represents a chain of agents.
 
 (struct agent-chain
-  ([elements #:mutable])                     ; List of agent elements
+  ([elements #:mutable])
   #:guard (lambda (elements name)
-            (unless (and (list? elements) (andmap agent-element? elements))
+            (unless (and (list? elements) (andmap agent-element? (flatten elements)))
               (error 'agent-chain "elements must be a list of agent elements"))
             elements)
   #:transparent)
@@ -98,7 +98,6 @@
 
 ;; Operation
 ;; Represents an operation between agents.
-
 (struct operation
   ([type])
   #:guard (lambda (type name)

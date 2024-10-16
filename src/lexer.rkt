@@ -33,11 +33,22 @@
   [newline-char (:or #\newline #\return)]
   [digit (:/ "0" "9")]
   [identifier-char (union lower-case upper-case digit (:or #\_ #\-))]
-  [special-char (:or #\( #\) #\[ #\] #\{ #\} #\; #\` #\@ #\$ #\_ #\+ #\* #\/ #\= #\" #\. #\# #\\ #\>)]
+  [command-start "{{"]
+  [command-end "}}"]
+  [force-modifier "!!"]
+  [pending-response "??"]
+  [comment-start ";;"]
+  [escaped-text-delim "```"]
+  [special-char (:or #\! #\( #\) #\[ #\] #\{ #\} #\; #\` #\@ #\$ #\_ #\+ #\* #\/ #\= #\" #\. #\# #\\ #\>)]
   [non-special-char (~ special-char)]
   [non-whitespace-char (~ whitespace)]
   [whitespace-char (:or #\space #\tab)]  ; Updated to exclude newlines
   [any-whitespace-char (:or whitespace-char newline-char)]
+  [special-sequence (:or "{{" "}}" "!!" "??" ";;" "```")]
+  ;; [special-sequence (:or command-start command-end force-modifier pending-response comment-start escaped-text-delim)]
+  [text-char (:~ (:or special-char newline-char))]
+  [safe-text (:+ (:& text-char (complement (:: special-sequence (:* any-char)))))]
+  
   [uri-unreserved (:or (:/ "a" "z") (:/ "A" "Z") (:/ "0" "9") #\- #\. #\_ #\~)]
   [uri-sub-delims (:or #\! #\$ #\& #\' #\( #\) #\* #\+ #\, #\; #\=)]
   [uri-gen-delims (:or #\: #\/ #\? #\# #\[ #\] #\@)]
@@ -94,15 +105,16 @@
    ["[" (token-LINK-START)]
    ["](" (token-LINK-END)]
 
-   ["{{" (token-COMMAND-START)]
-   ["}}" (token-COMMAND-END)]
-   ["!!" (token-FORCE-MODIFIER)]
+   [force-modifier (token-FORCE-MODIFIER)]
+   
+   [command-start (token-COMMAND-START)]
+   [command-end (token-COMMAND-END)]
+
+   [pending-response (token-PENDING-RESPONSE)]
+   [comment-start (token-COMMENT-START)]
+   [escaped-text-delim (token-ESCAPED-TEXT)]
 
    [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
-   ["??" (token-PENDING-RESPONSE)]
-
-   [";;" (token-COMMENT-START)]
-   ["```" (token-ESCAPED-TEXT)]
 
    ["_" (token-TERMINATOR)]
    ["$" (token-SHELL-COMMAND-SEPARATOR)]
@@ -118,8 +130,8 @@
 
    [uri (token-URI lexeme)]
 
-   [(:+ (:~ (:or special-char newline-char))) (token-TEXT lexeme)]
-
+   [safe-text (token-TEXT lexeme)]
+   
    [any-char (token-TEXT lexeme)]
 
    ))
@@ -202,6 +214,7 @@
             [expected-types (hash-ref test-case-data 'expected-types #f)]
             [expected-values (hash-ref test-case-data 'expected-values #f)]
             [tokens (lex-string input)])
+
        (when expected-types
          (check-equal?
           (map get-token-type tokens)
