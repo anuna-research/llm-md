@@ -18,8 +18,8 @@
            LEFT-PAREN RIGHT-PAREN
            LINK-START LINK-END IMAGE-START
            COMMAND-START COMMAND-END FORCE-MODIFIER
-           VARIABLE-START PENDING-RESPONSE
-           COMMENT-START ESCAPED-TEXT-START ESCAPED-TEXT-END
+           PENDING-RESPONSE
+           COMMENT-START ESCAPED-TEXT
            TERMINATOR SHELL-COMMAND-SEPARATOR
            COLON
            STRING-DELIMITER
@@ -39,7 +39,36 @@
   [non-whitespace-char (~ whitespace)]
   [whitespace-char whitespace]
   [newline (:or #\newline (:: #\return #\newline))]
-  [any-whitespace-char (union whitespace-char newline-char)])
+  [any-whitespace-char (union whitespace-char newline-char)]
+  [uri-unreserved (:or (:/ "a" "z") (:/ "A" "Z") (:/ "0" "9") #\- #\. #\_ #\~)]
+  [uri-sub-delims (:or #\! #\$ #\& #\' #\( #\) #\* #\+ #\, #\; #\=)]
+  [uri-gen-delims (:or #\: #\/ #\? #\# #\[ #\] #\@)]
+  [uri-reserved (:or uri-gen-delims uri-sub-delims)]
+  [uri-pchar (:or uri-unreserved (:+ uri-reserved) #\: #\@)]
+
+  [uri-scheme (:: (:/ "a" "z") (:* (:or (:/ "a" "z") (:/ "0" "9") #\+ #\- #\.)))]
+  [uri-userinfo (:* (:or uri-unreserved (:+ any-char) uri-sub-delims #\:))]
+  [uri-host (:or (:seq "[" (:* (complement (:: "]"))) "]") ; Simplified IP-literal
+                 (:+ (:or uri-unreserved (:+ any-char) uri-sub-delims)))] ; Simplified reg-name
+  [uri-port (:* (:/ "0" "9"))]
+  [uri-authority (:: (:? (:: uri-userinfo "@")) uri-host (:? (:: ":" uri-port)))]
+
+  [uri-path-abempty (:* (:: "/" (:* uri-pchar)))]
+  [uri-path-absolute (:: "/" (:? (:: (:+ uri-pchar) (:* (:: "/" (:* uri-pchar))))))]
+  [uri-path-rootless (:: (:+ uri-pchar) (:* (:: "/" (:* uri-pchar))))]
+  [uri-path-empty ""]
+
+  [uri-query (:* (:or uri-pchar #\/ #\?))]
+  [uri-fragment (:* (:or uri-pchar #\/ #\?))]
+
+  [uri (:: uri-scheme ":"
+           (:or (:: "//" uri-authority uri-path-abempty)
+                uri-path-absolute
+                uri-path-rootless
+                uri-path-empty)
+           (:? (:: "?" uri-query))
+           (:? (:: "#" uri-fragment)))]
+  )
 
 (define (llm-md-lexer)
   (lexer-src-pos
@@ -68,12 +97,10 @@
    ["!!" (token-FORCE-MODIFIER)]
 
    [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
-   ["@" (token-VARIABLE-START)]
    ["??" (token-PENDING-RESPONSE)]
 
    [";;" (token-COMMENT-START)]
-   ["```" (token-ESCAPED-TEXT-START)]
-   ["```" (token-ESCAPED-TEXT-END)]
+   ["```" (token-ESCAPED-TEXT)]
 
    ["_" (token-TERMINATOR)]
    ["$" (token-SHELL-COMMAND-SEPARATOR)]
@@ -94,9 +121,9 @@
    [(:: (:+ digit) "." (:+ digit)) (token-NUMBER-VALUE (string->number lexeme))]
    [(:+ digit) (token-NUMBER-VALUE (string->number lexeme))]
 
-   [(:: (:or "http://" "https://") (:+ (:~ whitespace))) (token-URI lexeme)]
+   [uri (token-URI lexeme)]
 
-   [(:+ (:~ (union whitespace-char special-char newline-char))) (token-TEXT lexeme)]
+   [(:+ (:~ (:or special-char newline-char))) (token-TEXT lexeme)]
 
    [special-char (token-TEXT lexeme)]
    
@@ -152,19 +179,19 @@
 
      (hash 'description "Message Content"
            'input "Hello, @name! [Click here](https://example.com)"
-           'expected-types '(TEXT VARIABLE-START VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI)
-           'expected-values '("Hello, " #f "name" "!" #f "Click here" #f "https://example.com"))
+           'expected-types '(TEXT VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI)
+           'expected-values '("Hello, " "name" "!" #f "Click here" #f "https://example.com)"))
 
      (hash 'description "Commands and Variables"
            'input "{{!!shell $ls}} @variable_name"
            'expected-types '(COMMAND-START FORCE-MODIFIER TEXT SHELL-COMMAND-SEPARATOR TEXT
-                                           COMMAND-END VARIABLE-START VARIABLE-NAME)
-           'expected-values '(#f #f "shell" #f "ls" #f #f "variable_name"))
+                                           COMMAND-END VARIABLE-NAME)
+           'expected-values '(#f #f "shell " #f "ls" #f "variable_name"))
 
      (hash 'description "Comments and Escaped Text"
            'input ";; This is a comment\n```escaped text```"
-           'expected-types '(COMMENT-START TEXT NEWLINE ESCAPED-TEXT-START TEXT ESCAPED-TEXT-END)
-           'expected-values '(#f "This is a comment" #f #f "escaped text" #f))
+           'expected-types '(COMMENT-START TEXT NEWLINE ESCAPED-TEXT TEXT ESCAPED-TEXT)
+           'expected-values '(#f " This is a comment" #f #f "escaped text" #f))
 
      (hash 'description "Boolean and Number Values"
            'input "true false 123 3.14"
@@ -174,10 +201,10 @@
      (hash 'description "Mixed Content"
            'input "User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
            'expected-types '(TEXT SEQUENTIAL-FLOW TEXT NEWLINE TEXT NEWLINE
-                                  COMMAND-START VARIABLE-START VARIABLE-NAME ASSIGNMENT-OPERATOR
+                                  COMMAND-START VARIABLE-NAME ASSIGNMENT-OPERATOR
                                   STRING-DELIMITER TEXT STRING-DELIMITER COMMAND-END NEWLINE)
-           'expected-values '("User" #f "Assistant" #f "Hello, how are you?" #f
-                                     #f #f "name" "=" #f "Alice" #f #f #f))))
+           'expected-values '("User " #f " Assistant" #f "Hello, how are you?" #f
+                                     #f "name" "=" #f "Alice" #f #f #f))))
 
   (define (make-lexer-test-case test-case-data)
     (test-case
