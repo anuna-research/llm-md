@@ -27,26 +27,48 @@
            TERMINATOR SHELL-COMMAND-SEPARATOR
            COLON
            STRING-DELIMITER
-           ASSIGNMENT-OPERATOR
            RETURN-KEYWORD BREAK-KEYWORD CONTINUE-KEYWORD
            EOF))
 
 (define-tokens value-tokens
   (AGENT-IDENTIFIER TEXT URI VARIABLE-NAME SHELL-NAME
-                    STRING-VALUE NUMBER-VALUE BOOLEAN-VALUE CONTEXT-SECTION ARITHMETIC-OPERATOR))
+                    STRING-VALUE NUMBER-VALUE BOOLEAN-VALUE CONTEXT-SECTION ARITHMETIC-OPERATOR ASSIGNMENT-OPERATOR))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Lexer Definition
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define-lex-abbrevs
-
   [newline (:or #\newline (:: #\return #\newline))]
-  [uri-char (:~ (:or #\space #\tab #\newline #\return #\vtab #\) #\"))]
   [any-whitespace (:or newline whitespace)]
-  ;; [identifier-char   (:or letter digit #\_ #\-)]
-  [identifier-char   (:or lower-case upper-case digit #\_ #\-)]
-  [digit (:/ "0" "9")])
+  [digit (:/ "0" "9")]
+  [identifier-char (:or lower-case upper-case digit #\_ #\-)]
+  [uri-char (:~ (:or #\space #\tab #\newline #\return #\vtab))]
+  [special-char
+   (:or #\space #\tab #\newline #\return #\vtab
+        #\(
+        #\)
+        #\[
+        #\]
+        #\{
+        #\}
+        #\;
+        #\`
+        #\@
+        #\!
+        #\$
+        #\_
+        #\+
+        #\-
+        #\*
+        #\/
+        #\=
+        #\"
+        #\.
+        #\#
+        #\\
+        #\>)]
+  [not-special-char (:~ special-char)])
 
 (define (llm-md-lexer)
   (lexer-src-pos
@@ -100,8 +122,7 @@
    ["\"" (token-STRING-DELIMITER)]
 
    ;; Agent Identifier
-   [(:+ identifier-char)
-    (token-AGENT-IDENTIFIER lexeme)]
+   [(:+ identifier-char) (token-AGENT-IDENTIFIER lexeme)]
 
    ;; Variable Name and Shell Name
    [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
@@ -116,9 +137,8 @@
    [(:or "true" "false")
     (token-BOOLEAN-VALUE (string=? lexeme "true"))]
 
-   ;; URI (simplified, should be refined to match RFC 3986)
-   [(:: (:+ uri-char) (:* (:or "." "/" ":" uri-char)))
-    (token-URI lexeme)]
+   ;; URI (match strings starting with http:// or https://)
+   [(:: (:or "http://" "https://") (:+ uri-char)) (token-URI lexeme)]
 
    ;; Assignment operators
    [(:or "=" "+=" "-=" "*=" "/=") (token-ASSIGNMENT-OPERATOR lexeme)]
@@ -131,8 +151,8 @@
    ["@break" (token-BREAK-KEYWORD)]
    ["@continue" (token-CONTINUE-KEYWORD)]
 
-   [(:+ (:or lower-case upper-case digit punctuation))       ; Adjusted to be less greedy
-    (token-TEXT lexeme)]
+   ;; Any other character sequences
+   [(:+ (:~ whitespace)) (token-TEXT lexeme)]
    
    ))
 
