@@ -47,7 +47,8 @@
   [special-sequence (:or "{{" "}}" "!!" "??" ";;" "```")]
   ;; [special-sequence (:or command-start command-end force-modifier pending-response comment-start escaped-text-delim)]
   [text-char (:~ (:or special-char newline-char))]
-  [safe-text (:+ (:& text-char (complement (:: special-sequence (:* any-char)))))]
+  [safe-text (:+ (:& text-char (complement (:: (:* text-char) (:or special-sequence "!!") (:* text-char)))))]
+
   
   [uri-unreserved (:or (:/ "a" "z") (:/ "A" "Z") (:/ "0" "9") #\- #\. #\_ #\~)]
   [uri-sub-delims (:or #\! #\$ #\& #\' #\( #\) #\* #\+ #\, #\; #\=)]
