@@ -178,20 +178,20 @@
      [(message-content-item message-content) (cons $1 $2)])
 
     (message-content-item
-     [(TEXT) (text-content $1)]
-     [(link) $1]
-     [(image) $1]
      [(llm-md-command) $1]
      [(comment) $1]
      [(ESCAPED-TEXT TEXT ESCAPED-TEXT) (escaped-text $2)]
-     [(NEWLINE) (newline-content)])
+     [(NEWLINE) (newline-content)]
+     [(TEXT) (text-content $1)]
+     [(link) $1]
+     [(image) $1])
 
     (link
-     [(LINK-START TEXT LINK-END URI)
+     [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
       (link $2 $4 #f)])
 
     (image
-     [(IMAGE-START TEXT LINK-END URI)
+     [(IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
       (image $2 $4 #f)])
 
     (llm-md-command

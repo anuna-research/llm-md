@@ -72,6 +72,7 @@
  "Message with link and image"
  (define input "User >>> Assistant\n\nCheck out this [link](https://example.com) and ![image](https://example.com/image.jpg)\n")
  (define ast (parse-input input))
+ (printf "link and image ast ~a \n\n\n" ast)
  (check-true (llm-md-file? ast))
  (check-equal? (length (llm-md-file-messages ast)) 1)
  (let* ([message (first (llm-md-file-messages ast))]
