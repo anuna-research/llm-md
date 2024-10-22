@@ -53,7 +53,6 @@
 ;;          exact-nonnegative-integer?
 ;;          exact-nonnegative-integer?]
 ;;         Returns the parsed AST and start/end positions.
-
 (define (parse-llm-md input-port)
   ;; Ensure that line counting is enabled on the input port.
   (port-count-lines! input-port)

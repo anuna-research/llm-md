@@ -45,7 +45,6 @@
   [whitespace-char (:or #\space #\tab)]  ; Updated to exclude newlines
   [any-whitespace-char (:or whitespace-char newline-char)]
   [special-sequence (:or "{{" "}}" "!!" "??" ";;" "```")]
-  ;; [special-sequence (:or command-start command-end force-modifier pending-response comment-start escaped-text-delim)]
   [text-char (:~ (:or special-char newline-char))]
   [safe-text (:+ (:& text-char (complement (:: (:* text-char) (:or special-sequence "!!") (:* text-char)))))]
 
@@ -77,7 +76,8 @@
                 uri-path-rootless
                 uri-path-empty)
            (:? (:: "?" uri-query))
-           (:? (:: "#" uri-fragment)))]
+           (:? (:: "#" uri-fragment))
+           (:~ #\)))] ;; Omit ")" from end of URI as this conflicts with markdown
   )
 
 (define (llm-md-lexer)
@@ -99,6 +99,9 @@
    [">>>" (token-SEQUENTIAL-FLOW)]
    ["=>>" (token-FAN-IN)]
 
+   [uri (token-URI lexeme)]
+      
+   
    ["(" (token-LEFT-PAREN)]
    [")" (token-RIGHT-PAREN)]
 
@@ -129,7 +132,6 @@
    ["@break" (token-BREAK-KEYWORD)]
    ["@continue" (token-CONTINUE-KEYWORD)]
 
-   [uri (token-URI lexeme)]
 
    [safe-text (token-TEXT lexeme)]
    
@@ -184,10 +186,16 @@
            '(TEXT SEQUENTIAL-FLOW VARIABLE-NAME)
            'expected-values '("User " #f "file"))
 
+       (hash 'description "Image link"
+             'input "![something](https://www.anuna.io/)"
+             'expected-types
+             '(IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
+             'expected-values '(#f "something" #f "https://www.anuna.io/" #f))
+
      (hash 'description "Message Content"
            'input "Hello, @name! [Click here](https://example.com)"
-           'expected-types '(TEXT VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI)
-           'expected-values '("Hello, " "name" "!" #f "Click here" #f "https://example.com)"))
+           'expected-types '(TEXT VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI RIGHT-PAREN)
+           'expected-values '("Hello, " "name" "!" #f "Click here" #f "https://example.com" #f))
 
      (hash 'description "Commands and Variables"
            'input "{{!! @shell $ ls}} @variable_name"
@@ -215,6 +223,8 @@
             [expected-types (hash-ref test-case-data 'expected-types #f)]
             [expected-values (hash-ref test-case-data 'expected-values #f)]
             [tokens (lex-string input)])
+
+       (printf "lexer ~a tokens ~a \n\n\n"  (hash-ref test-case-data 'description) tokens)
 
        (when expected-types
          (check-equal?
