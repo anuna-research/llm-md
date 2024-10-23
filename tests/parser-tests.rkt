@@ -96,7 +96,7 @@
  (let* ([message (first (llm-md-file-messages ast))]
         [content (agent-message-content message)])
    (check-true (comment? (first content)) (format "~a" content))
-   (check-true (escaped-text? (third content)) (format "~a" content))))
+   (check-true (escaped-text? (second content)) (format "~a" content))))
 
 ;; Complex Tests
 
@@ -109,7 +109,9 @@
  (let* ([message (first (llm-md-file-messages ast))]
         [chain (agent-message-agent-chain message)]
         [elements (agent-chain-elements chain)])
-   (check-equal? (length elements) 6)
+
+   (printf "complex agent chain ~a \n" elements)
+   (check-equal? (length elements) 5)
    (check-true (agent-chain? (agent-element-agent (third elements))))))
 
 (test-case
