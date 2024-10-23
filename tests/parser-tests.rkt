@@ -99,7 +99,6 @@
    (check-true (escaped-text? (second content)) (format "~a" content))))
 
 ;; Complex Tests
-
 (test-case
  "Complex agent chain with multiple operations"
  (define input "User >>> Assistant1 >>= (Researcher >>> Analyst) =>> Assistant2 >>> User\n\nComplex query here.\n")

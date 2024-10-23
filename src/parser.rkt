@@ -122,7 +122,7 @@
 
     (messages
      [() '()]
-     [(message messages) (cons $1 $2)]
+     [(message DOUBLE-NEWLINE messages) (cons $1 $3)]  ; Add explicit DOUBLE-NEWLINE
      [(message) (list $1)])
 
     (message
@@ -147,10 +147,11 @@
     (agent-message
      [(agent-chain DOUBLE-NEWLINE message-content)
       (agent-message $1 $3)]
-     [(agent-chain NEWLINE)
-      (agent-message $1 '())]
+     [(agent-chain NEWLINE message-content)  ; Allow single newline
+      (agent-message $1 $3)]
      [(agent-chain)
       (agent-message $1 '())])
+
 
     (agent-chain
      [(agent-elements) (agent-chain $1)]
@@ -175,7 +176,9 @@
 
     (message-content
      [(message-content-item) (list $1)]
-     [(message-content-item message-content) (cons $1 $2)])
+     [(message-content-item message-content) (cons $1 $2)]
+     [(NEWLINE message-content) $2]  ; Handle intermediate newlines
+     [(NEWLINE) '()])  ; Handle trailing newline
 
     (link
      [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
