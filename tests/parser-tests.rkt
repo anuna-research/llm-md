@@ -95,8 +95,8 @@
  (check-equal? (length (llm-md-file-messages ast)) 1)
  (let* ([message (first (llm-md-file-messages ast))]
         [content (agent-message-content message)])
-   (check-true (comment? (first content)))
-   (check-true (escaped-text? (third content)))))
+   (check-true (comment? (first content)) (format "~a" content))
+   (check-true (escaped-text? (third content)) (format "~a" content))))
 
 ;; Complex Tests
 
