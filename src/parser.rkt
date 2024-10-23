@@ -230,7 +230,11 @@
      [(llm-md-command) $1])
 
     (shell-command
+     [(SHELL-COMMAND-SEPARATOR TEXT)
+      (shell-command #f $2)]
      [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR TEXT)
+      (shell-command $1 $3)]
+     [(TEXT SHELL-COMMAND-SEPARATOR TEXT)  ; Add this rule
       (shell-command $1 $3)])
 
     (control-statement

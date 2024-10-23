@@ -115,7 +115,7 @@
 
 (test-case
  "Multiple messages with various content types"
- (define input "User >>> Assistant\n\nQuestion with [link](https://example.com) and {{@variable}}\n\nAssistant >>> User\n\nResponse with ![image](https://example.com/image.jpg) and {{!shell $echo 'Hello'}}\n")
+ (define input "User >>> Assistant\n\nQuestion with [link](https://example.com) and {{@variable}}\n\nAssistant >>> User\n\nResponse with ![image](https://example.com/image.jpg) and {{@shell $echo 'Hello'}}\n")
  (define ast (parse-input input))
  (check-true (llm-md-file? ast))
  (check-equal? (length (llm-md-file-messages ast)) 2)
@@ -123,10 +123,10 @@
         [content1 (agent-message-content message1)]
         [message2 (second (llm-md-file-messages ast))]
         [content2 (agent-message-content message2)])
-   (check-true (link? (third content1)))
-   (check-true (llm-md-command? (fifth content1)))
-   (check-true (image? (third content2)))
-   (check-true (llm-md-command? (fifth content2)))))
+   (check-true (link? (second content1)) (format "~a" (second content1)))
+   (check-true (llm-md-command? (fourth content1)) (format "~a" (fourth content1)))
+   (check-true (image? (second content2)) (format "~a" (second content2)))
+   (check-true (llm-md-command? (fourth content2)))(format "~a" (fourth content2))))
 
 (test-case
  "Context section with TOML-like syntax"
