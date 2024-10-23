@@ -177,22 +177,26 @@
      [(message-content-item) (list $1)]
      [(message-content-item message-content) (cons $1 $2)])
 
-    (message-content-item
-     [(llm-md-command) $1]
-     [(comment) $1]
-     [(ESCAPED-TEXT TEXT ESCAPED-TEXT) (escaped-text $2)]
-     [(NEWLINE) (newline-content)]
-     [(TEXT) (text-content $1)]
-     [(link) $1]
-     [(image) $1])
-
     (link
      [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
-      (link $2 $4 #f)])
+      (link $2 $4 #f)]
+     [(LINK-START TEXT LINK-END URI TEXT RIGHT-PAREN)
+      (link $2 $4 $5)])
 
     (image
      [(IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
-      (image $2 $4 #f)])
+      (image $2 $4 #f)]
+     [(IMAGE-START TEXT LINK-END URI TEXT RIGHT-PAREN)
+      (image $2 $4 $5)])
+
+    (message-content-item
+     [(TEXT) (text-content $1)]
+     [(link) $1]
+     [(image) $1]
+     [(llm-md-command) $1]
+     [(comment) $1]
+     [(ESCAPED-TEXT TEXT ESCAPED-TEXT) (escaped-text $2)]
+     [(NEWLINE) (newline-content)])
 
     (llm-md-command
      [(COMMAND-START force-modifier? command-content COMMAND-END)

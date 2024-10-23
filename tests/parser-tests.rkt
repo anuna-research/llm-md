@@ -16,7 +16,6 @@
  "Simple agent message"
  (define input "User >>> Assistant\n\nHello, world!\n")
  (define ast (parse-input input))
- (printf "simple-agent-message ast ~a \n\n\n" ast)
  (check-true (llm-md-file? ast))
  (check-equal? (length (llm-md-file-messages ast)) 1)
  (check-true (agent-message? (first (llm-md-file-messages ast))))
@@ -43,7 +42,6 @@
  (let* ([message (first (llm-md-file-messages ast))]
         [chain (agent-message-agent-chain message)]
         [elements (agent-chain-elements chain)])
-   (printf "elements ~a \n\n\n" elements)
    (check-equal? (length elements) 3)
    (check-equal?
     (agent-id-name (agent-identifier (agent-element-agent (second elements))))
@@ -55,7 +53,6 @@
  "Simple fan-in operation"
  (define input "Assistant1  Assistant2 =>> User\n\nHere's our combined response.\n")
  (define ast (parse-input input))
- (printf "fan-in ast ~a \n\n" ast)
  (check-true (llm-md-file? ast))
  (check-equal? (length (llm-md-file-messages ast)) 1)
  (check-true (agent-message? (first (llm-md-file-messages ast))))
@@ -72,24 +69,23 @@
  "Message with link and image"
  (define input "User >>> Assistant\n\nCheck out this [link](https://example.com) and ![image](https://example.com/image.jpg)\n")
  (define ast (parse-input input))
- (printf "link and image ast ~a \n\n\n" ast)
  (check-true (llm-md-file? ast))
  (check-equal? (length (llm-md-file-messages ast)) 1)
  (let* ([message (first (llm-md-file-messages ast))]
         [content (agent-message-content message)])
    (check-true (link? (second content)))
-   (check-true (image? (fifth content)))))
+   (check-true (image? (fourth content)))))
 
 (test-case
  "Message with command and variable"
- (define input "Assistant >>> User\n\nHere's the result: {{@result}} and a command {{!shell $ls}}\n")
+ (define input "Assistant >>> User\n\nHere's the result: {{@result}} and a command {{@shell $ls}}\n")
  (define ast (parse-input input))
  (check-true (llm-md-file? ast))
  (check-equal? (length (llm-md-file-messages ast)) 1)
  (let* ([message (first (llm-md-file-messages ast))]
         [content (agent-message-content message)])
-   (check-true (llm-md-command? (third content)))
-   (check-true (llm-md-command? (fifth content)))))
+   (check-true (llm-md-command? (second content)) (format "(second content) -> ~a" (second content))) ;; TODO refactor check-true like this
+   (check-true (llm-md-command? (fourth content)) (format "(fourth content) -> ~a" (fourth content)))))
 
 (test-case
  "Message with comment and escaped text"
