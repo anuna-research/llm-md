@@ -50,10 +50,10 @@
 
   
   [uri-unreserved (:or (:/ "a" "z") (:/ "A" "Z") (:/ "0" "9") #\- #\. #\_ #\~)]
-  [uri-sub-delims (:or #\! #\$ #\& #\' #\( #\) #\* #\+ #\, #\; #\=)]
+  [uri-sub-delims (:or #\! #\$ #\& #\' #\( #\* #\+ #\, #\; #\=)]
   [uri-gen-delims (:or #\: #\/ #\? #\# #\[ #\] #\@)]
   [uri-reserved (:or uri-gen-delims uri-sub-delims)]
-  [uri-pchar (:or uri-unreserved (:+ uri-reserved) #\: #\@)]
+  [uri-pchar (:or uri-unreserved uri-sub-delims #\: #\@)]  ; Simplified
 
   [uri-scheme (:: (:/ "a" "z") (:* (:or (:/ "a" "z") (:/ "0" "9") #\+ #\- #\.)))]
   [uri-userinfo (:* (:or uri-unreserved (:+ any-char) uri-sub-delims #\:))]
@@ -71,13 +71,12 @@
   [uri-fragment (:* (:or uri-pchar #\/ #\?))]
 
   [uri (:: uri-scheme ":"
-           (:or (:: "//" uri-authority uri-path-abempty)
+           (:or (:: "//"
+                    (:* (:: (:~ #\)) ))  ; Match anything except closing paren
+                    (:* uri-pchar))
                 uri-path-absolute
                 uri-path-rootless
-                uri-path-empty)
-           (:? (:: "?" uri-query))
-           (:? (:: "#" uri-fragment))
-           (:~ #\)))] ;; Omit ")" from end of URI as this conflicts with markdown
+                uri-path-empty))]
   )
 
 (define (llm-md-lexer)
@@ -98,17 +97,15 @@
    [">>=" (token-FAN-OUT)]
    [">>>" (token-SEQUENTIAL-FLOW)]
    ["=>>" (token-FAN-IN)]
-
-   [uri (token-URI lexeme)]
-      
    
    ["(" (token-LEFT-PAREN)]
-   [")" (token-RIGHT-PAREN)]
 
    ["![" (token-IMAGE-START)]
    ["[" (token-LINK-START)]
-   ["](" (token-LINK-END)]
-
+   ["](" (token-LINK-END)]   
+   [uri (token-URI lexeme)]
+   [")" (token-RIGHT-PAREN)]
+   
    [force-modifier (token-FORCE-MODIFIER)]
    
    [command-start (token-COMMAND-START)]
@@ -186,12 +183,31 @@
            '(TEXT SEQUENTIAL-FLOW VARIABLE-NAME)
            'expected-values '("User " #f "file"))
 
-       (hash 'description "Image link"
-             'input "![something](https://www.anuna.io/)"
-             'expected-types
-             '(IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
-             'expected-values '(#f "something" #f "https://www.anuna.io/" #f))
+     (hash 'description "Image link"
+           'input "![something](https://www.anuna.io/)"
+           'expected-types
+           '(IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
+           'expected-values '(#f "something" #f "https://www.anuna.io/" #f))
 
+     (hash 'description "Link and image"
+           'input "Check out this [link](https://example.com) and ![image](https://example.com/image.jpg)"
+           'expected-types
+           '(TEXT LINK-START TEXT LINK-END URI RIGHT-PAREN TEXT IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
+           'expected-values '("Check out this "
+                              #f "link" #f "https://example.com" #f " and " #f "image" #f "https://example.com/image.jpg" #f))
+
+     (hash 'description "Link with query params"
+           'input "[link](https://example.com?q=1)"
+           'expected-types
+           '(LINK-START TEXT LINK-END URI RIGHT-PAREN)
+           'expected-values '(#f "link" #f "https://example.com?q=1" #f))
+
+     (hash 'description "Link with fragment"
+           'input "[link](http://www.example.org/foo.html#bar)"
+           'expected-types
+           '(LINK-START TEXT LINK-END URI RIGHT-PAREN)
+           'expected-values '(#f "link" #f "http://www.example.org/foo.html#bar" #f))
+     
      (hash 'description "Message Content"
            'input "Hello, @name! [Click here](https://example.com)"
            'expected-types '(TEXT VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI RIGHT-PAREN)
