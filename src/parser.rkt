@@ -83,9 +83,9 @@
     (precs
      (nonassoc NEWLINE)
      (nonassoc DOUBLE-NEWLINE)
-     (nonassoc FAN-IN)
-     (nonassoc SEQUENTIAL-FLOW)
-     (nonassoc FAN-OUT))
+     (right FAN-IN)
+     (right SEQUENTIAL-FLOW)
+     (right FAN-OUT))
     
    (debug "parser-debug.txt")
    (src-pos)
@@ -221,7 +221,7 @@
      [(PENDING-RESPONSE) (pending-response)]
      [(comment) $1]
      [(assignment) $1]
-     [(VARIABLE-NAME) (variable $1)]  ; Add this rule
+     [(VARIABLE-NAME) (variable $1)]
      [(TEXT) (text-content $1)])
 
     (assignment
@@ -229,8 +229,6 @@
       (assignment (variable $1) '= $3)])
 
     (variable-operation
-     [(VARIABLE-NAME)
-      (variable-operation $1 #f)]
      [(VARIABLE-NAME expression)
       (variable-operation $1 $2)]
      [(VARIABLE-NAME EQUALS expression)
