@@ -186,6 +186,7 @@
 
     (message-content-item
      [(TEXT) (text-content $1)]
+     [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)] 
      [(link) $1]
      [(image) $1]
      [(llm-md-command) $1]
@@ -212,8 +213,8 @@
     (variable-operation
      [(VARIABLE-NAME)
       (variable-operation $1 #f)]
-     [(VARIABLE-NAME ASSIGNMENT-OPERATOR expression)
-      (variable-operation $1 $3)])
+     [(VARIABLE-NAME expression)
+      (variable-operation $1 $2)])
 
     (expression
      [(TEXT) (text-content $1)]

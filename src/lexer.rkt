@@ -27,7 +27,7 @@
            EOF))
 
 (define-tokens value-tokens
-  (TEXT URI VARIABLE-NAME ASSIGNMENT-OPERATOR))
+  (TEXT URI VARIABLE-NAME))
 
 (define-lex-abbrevs
   [newline-char (:or #\newline #\return)]
@@ -122,8 +122,6 @@
 
    ["\"" (token-STRING-DELIMITER)]
    [":" (token-COLON)]
-
-   [(:or "=" "+=" "-=" "*=" "/=") (token-ASSIGNMENT-OPERATOR lexeme)]
 
    ["@return" (token-RETURN-KEYWORD)]
    ["@break" (token-BREAK-KEYWORD)]
@@ -227,7 +225,7 @@
      (hash 'description "Mixed Content"
            'input "User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
            'expected-types '(TEXT SEQUENTIAL-FLOW TEXT NEWLINE TEXT NEWLINE
-                                  COMMAND-START VARIABLE-NAME ASSIGNMENT-OPERATOR
+                                  COMMAND-START VARIABLE-NAME TEXT
                                   STRING-DELIMITER TEXT STRING-DELIMITER COMMAND-END NEWLINE)
            'expected-values '("User " #f " Assistant" #f "Hello, how are you?" #f
                                      #f "name" "=" #f "Alice" #f #f #f))))

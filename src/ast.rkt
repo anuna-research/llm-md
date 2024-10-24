@@ -159,6 +159,16 @@
             text)
   #:transparent)
 
+;; String Text
+;; Represents quoted text in the message content.
+(struct string-text
+  ([text])
+  #:guard (lambda (text name)
+            (unless (string? text)
+              (error 'string-text "text must be a string"))
+            text)
+  #:transparent)
+
 ;; Link
 ;; Represents a link in the message content.
 
@@ -320,6 +330,7 @@
 (define (message-content-item? x)
   "Checks if x is a valid message content item."
   (or (text-content? x)
+      (string-text? x)
       (link? x)
       (image? x)
       (llm-md-command? x)
