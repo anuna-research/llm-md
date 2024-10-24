@@ -101,8 +101,10 @@
  (check-equal? (length (llm-md-file-messages ast)) 1)
  (let* ([message (first (llm-md-file-messages ast))]
         [content (agent-message-content message)])
-   (check-true (llm-md-command? (second content)) (format "(second content) -> ~a" (second content))) ;; TODO refactor check-true like this
-   (check-true (llm-md-command? (fourth content)) (format "(fourth content) -> ~a" (fourth content)))))
+   (check-true (llm-md-command? (second content)))
+   (check-true (variable? (llm-md-command-content (second content))))
+   (check-true (llm-md-command? (fourth content)))
+   (check-true (shell-command? (llm-md-command-content (fourth content))))))
 
 (test-case
  "Message with comment and escaped text"
@@ -138,10 +140,12 @@
         [content1 (agent-message-content message1)]
         [message2 (second (llm-md-file-messages ast))]
         [content2 (agent-message-content message2)])
-   (check-true (link? (second content1)) (format "~a" (second content1)))
-   (check-true (llm-md-command? (fourth content1)) (format "~a" (fourth content1)))
-   (check-true (image? (second content2)) (format "~a" (second content2)))
-   (check-true (llm-md-command? (fourth content2)))(format "~a" (fourth content2))))
+   (check-true (link? (second content1)))
+   (check-true (llm-md-command? (fourth content1)))
+   (check-true (variable? (llm-md-command-content (fourth content1))))
+   (check-true (image? (second content2)))
+   (check-true (llm-md-command? (fourth content2)))
+   (check-true (shell-command? (llm-md-command-content (fourth content2))))))
 
 (test-case
  "Context section with TOML-like syntax"
@@ -164,9 +168,24 @@
  (let* ([message (first (llm-md-file-messages ast))]
         [content (agent-message-content message)])
    (check-equal? (length content) 8)
+   
+   ;; Check first command (@x = 5)
    (check-true (llm-md-command? (first content)))
+   (let ([first-command (llm-md-command-content (first content))])
+     (check-true (assignment? first-command))
+     (check-true (variable? (assignment-variable first-command)))
+     (check-true (text-content? (assignment-value first-command))))
+   
+   ;; Check variable reference (@result)
+   (let ([result-ref (sixth content)])
+     (check-true (llm-md-command? result-ref))
+     (check-true (variable? (llm-md-command-content result-ref))))
+   
+   ;; Check return statement
    (check-true (llm-md-command? (seventh content)))
-   (check-true (return-statement? (llm-md-command-content (seventh content))))))
+   (let ([return-cmd (llm-md-command-content (seventh content))])
+     (check-true (return-statement? return-cmd))
+     (check-true (variable? (return-statement-expression return-cmd))))))
 
 ;; New Tests for Additional AST Structures
 
@@ -174,12 +193,30 @@
  "Agent label"
  (define input "labeled:User >>> Assistant\n\nHello\n")
  (define ast (parse-input input))
+ (printf "agent label elements ~a \n\n" 
+         (agent-chain-elements (agent-message-agent-chain (first (llm-md-file-messages ast)))))
  (let* ([message (first (llm-md-file-messages ast))]
         [chain (agent-message-agent-chain message)]
         [elements (agent-chain-elements chain)])
-   (check-true (agent-label? (agent-element-label (first elements))))
-   (check-equal? (agent-id-name (agent-identifier (agent-label-identifier (agent-element-label (first elements)))))
-                 "User")))
+   (check-equal? (length elements) 2)  ; Should only be 2 elements: labeled User and Assistant
+   (let ([first-element (first elements)])
+     (check-true (agent-element? first-element))
+     (check-true (agent-label? (agent-element-label first-element)))
+     (check-equal? 
+      (agent-label-name    ; Use agent-label-name instead of agent-label-identifier
+       (agent-element-label first-element))
+      "labeled")
+     (check-equal?
+      (agent-id-name
+       (agent-identifier
+        (agent-element-agent first-element)))
+      "User"))
+   (let ([second-element (second elements)])
+     (check-equal?
+      (agent-id-name
+       (agent-identifier
+        (agent-element-agent second-element)))
+      "Assistant"))))
 
 (test-case
  "Node reference"

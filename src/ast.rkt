@@ -213,7 +213,8 @@
             (unless (boolean? force-modifier?)
               (error 'llm-md-command "force-modifier? must be a boolean"))
             (unless (command-content? content)
-              (error 'llm-md-command "content must be a command-content"))
+              (error 'llm-md-command 
+                    (format "content must be a command-content, got: ~a" content)))
             (values force-modifier? content))
   #:transparent)
 
@@ -241,12 +242,16 @@
             (unless (string? name)
               (error 'variable-operation "name must be a string"))
             (unless (or (string? value)
-                        (number? value)
-                        (boolean? value)
-                        (pending-response? value)
-                        (llm-md-command? value)
-                        (not value))
-              (error 'variable-operation "value must be a valid variable value"))
+                       (number? value)
+                       (boolean? value)
+                       (pending-response? value)
+                       (llm-md-command? value)
+                       (arithmetic-expression? value)
+                       (variable? value)  ; Add this line
+                       (text-content? value)  ; Add this line
+                       (not value))
+              (error 'variable-operation 
+                    (format "value must be a valid variable value, got: ~a" value)))
             (values name value))
   #:transparent)
 
@@ -286,7 +291,11 @@
 
 ;; Agent Label
 (struct agent-label
-  ([identifier])
+  ([name])  ; Just a string, not an agent-id
+  #:guard (lambda (name struct-name)
+            (unless (string? name)
+              (error 'agent-label "name must be a string"))
+            name)
   #:transparent)
 
 ;; Node Reference
@@ -355,7 +364,9 @@
       (continue-statement? x)
       (pending-response? x)
       (comment? x)
-      (text-content? x)))
+      (text-content? x)
+      (variable? x)  
+      (arithmetic-expression? x)))
 
 (define (expression? x)
   (or (variable? x)

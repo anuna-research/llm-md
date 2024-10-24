@@ -124,7 +124,7 @@
      [() '()]
      [(message DOUBLE-NEWLINE messages) (cons $1 $3)]  ; Add explicit DOUBLE-NEWLINE
      [(message) (list $1)])
-  
+
     (message
      [(agent-chain DOUBLE-NEWLINE message-content)
       (agent-message $1 $3)]
@@ -134,43 +134,55 @@
       (agent-message $1 '())])
 
 
-   (agent-chain
+    (agent-chain
      [(agent-elements) (agent-chain $1)]
      [(agent-chain operation agent-elements)
       (agent-chain (append (agent-chain-elements $1)
                            (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3)))])
 
 
-   (agent-elements
-    [(agent-element) $1]
-    [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
+    (agent-elements
+     [(agent-element) $1]
+     [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
 
-   (agent-element
-    [(TEXT)
-     (map (lambda (a) (agent-element (agent (agent-id a)) #f #f)) (extract-agents $1))]
-    [(VARIABLE-NAME)
-     (list (agent-element (node-reference (agent-id $1)) #f #f))]
-    [() ; Add this rule for empty agent
-     (list (agent-element (agent (agent-id "")) #f #f))])
+    (agent-element
+     [(TEXT)
+      (map (lambda (a)
+             (agent-element
+              (agent (agent-id (car a)))     ; Agent name
+              #f
+              (if (cdr a)                    ; Label
+                  (agent-label (cdr a))      ; Just pass the string directly
+                  #f)))
+           (extract-agents $1))]
+     [(VARIABLE-NAME)
+      (list (agent-element (node-reference (agent-id $1)) #f #f))]
+     [() ; Rule for empty agent
+      (list (agent-element (agent (agent-id "")) #f #f))])
 
-   (labeled-agent
-    [(TEXT COLON TEXT)
-     (let ([label (string-trim $1)]
-           [agent-name (string-trim $3)])
-       (agent-element (agent (agent-id agent-name))
-                      #f
-                      (agent-label (agent-id label))))])
-
-   (operation
-    [(FAN-OUT) (operation 'fan-out)]
-    [(SEQUENTIAL-FLOW) (operation 'sequential)]
+    (operation
+     [(FAN-OUT) (operation 'fan-out)]
+     [(SEQUENTIAL-FLOW) (operation 'sequential)]
      [(FAN-IN) (operation 'fan-in)])
 
     (message-content
+     [(key-value-pairs) $1]  ; Add this rule for context section
      [(message-content-item) (list $1)]
      [(message-content-item message-content) (cons $1 $2)]
-     [(NEWLINE message-content) $2]  ; Handle intermediate newlines
-     [(NEWLINE) '()])  ; Handle trailing newline
+     [(NEWLINE message-content) $2]
+     [(NEWLINE) '()])
+
+    (key-value-pairs
+     [(key-value) (list $1)]
+     [(key-value NEWLINE key-value-pairs) (cons $1 $3)])
+
+    (key-value
+     [(TEXT EQUALS value) (cons $1 $3)])
+
+    (value
+     [(TEXT) $1]
+     [(STRING-DELIMITER TEXT STRING-DELIMITER) $2]
+     [(VARIABLE-NAME) $1])
 
     (link
      [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
@@ -186,7 +198,7 @@
 
     (message-content-item
      [(TEXT) (text-content $1)]
-     [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)] 
+     [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
      [(link) $1]
      [(image) $1]
      [(llm-md-command) $1]
@@ -208,19 +220,34 @@
      [(shell-command) $1]
      [(PENDING-RESPONSE) (pending-response)]
      [(comment) $1]
+     [(assignment) $1]
+     [(VARIABLE-NAME) (variable $1)]  ; Add this rule
      [(TEXT) (text-content $1)])
+
+    (assignment
+     [(VARIABLE-NAME EQUALS expression)
+      (assignment (variable $1) '= $3)])
 
     (variable-operation
      [(VARIABLE-NAME)
       (variable-operation $1 #f)]
      [(VARIABLE-NAME expression)
-      (variable-operation $1 $2)])
+      (variable-operation $1 $2)]
+     [(VARIABLE-NAME EQUALS expression)  ; Add this rule
+      (variable-operation $1 $3)])
 
     (expression
      [(TEXT) (text-content $1)]
      [(VARIABLE-NAME) (variable $1)]
+     [(arithmetic-expression) $1]
      [(PENDING-RESPONSE) (pending-response)]
      [(llm-md-command) $1])
+
+    (arithmetic-expression
+     [(expression ARITHMETIC-OP expression)
+      (arithmetic-expression $1 $2 $3)]
+     [(VARIABLE-NAME) (variable $1)]  ; Add this rule
+     [(TEXT) (text-content $1)])
 
     (shell-command
      [(SHELL-COMMAND-SEPARATOR TEXT)
@@ -258,7 +285,13 @@
 
 (define (extract-agents text)
   (define agent-regex #rx"[a-zA-Z][a-zA-Z0-9_-]*")
-  (regexp-match* agent-regex (string-trim text)))
+  (if (regexp-match? #rx":" text)
+      (let* ([parts (string-split text ":")]
+             [label (string-trim (first parts))]
+             [agent-name (string-trim (second parts))])
+        (list (cons agent-name label)))  ; Swap: agent-name first, label second
+      (map (lambda (a) (cons a #f))      ; Agent name first, no label
+           (regexp-match* agent-regex (string-trim text)))))
 
 ;; Helper function to create a list of strings.
 (define (string-append* lst)

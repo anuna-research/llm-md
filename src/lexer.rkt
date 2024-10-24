@@ -24,12 +24,14 @@
            COLON
            STRING-DELIMITER
            RETURN-KEYWORD BREAK-KEYWORD CONTINUE-KEYWORD
+           EQUALS
            EOF))
 
 (define-tokens value-tokens
-  (TEXT URI VARIABLE-NAME))
+  (TEXT URI VARIABLE-NAME ARITHMETIC-OP))
 
 (define-lex-abbrevs
+  [arithmetic-op (:or "+" "-" "*" "/")]
   [newline-char (:or #\newline #\return)]
   [digit (:/ "0" "9")]
   [identifier-char (union lower-case upper-case digit (:or #\_ #\-))]
@@ -122,6 +124,9 @@
 
    ["\"" (token-STRING-DELIMITER)]
    [":" (token-COLON)]
+   ["=" (token-EQUALS)]
+
+   [arithmetic-op (token-ARITHMETIC-OP lexeme)]
 
    ["@return" (token-RETURN-KEYWORD)]
    ["@break" (token-BREAK-KEYWORD)]
@@ -225,10 +230,10 @@
      (hash 'description "Mixed Content"
            'input "User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
            'expected-types '(TEXT SEQUENTIAL-FLOW TEXT NEWLINE TEXT NEWLINE
-                                  COMMAND-START VARIABLE-NAME TEXT
+                                  COMMAND-START VARIABLE-NAME EQUALS
                                   STRING-DELIMITER TEXT STRING-DELIMITER COMMAND-END NEWLINE)
            'expected-values '("User " #f " Assistant" #f "Hello, how are you?" #f
-                                     #f "name" "=" #f "Alice" #f #f #f))))
+                                     #f "name" #f #f "Alice" #f #f #f))))
 
   (define (make-lexer-test-case test-case-data)
     (test-case
