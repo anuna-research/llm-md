@@ -24,6 +24,7 @@
            COLON
            STRING-DELIMITER
            RETURN-KEYWORD BREAK-KEYWORD CONTINUE-KEYWORD
+           PLUS MINUS TIMES DIVIDE
            EQUALS
            EOF))
 
@@ -31,7 +32,8 @@
   (TEXT URI VARIABLE-NAME ARITHMETIC-OP))
 
 (define-lex-abbrevs
-  [arithmetic-op (:or "+" "-" "*" "/")]
+  [multiply-op (:or "*" "/")]
+  [add-op (:or "+" "-")]
   [newline-char (:or #\newline #\return)]
   [digit (:/ "0" "9")]
   [identifier-char (union lower-case upper-case digit (:or #\_ #\-))]
@@ -129,8 +131,13 @@
    ["\"" (token-STRING-DELIMITER)]
    [":" (token-COLON)]
    ["=" (token-EQUALS)]
+   ["+" (token-PLUS)]
+   ["-" (token-MINUS)]
+   ["*" (token-TIMES)]
+   ["/" (token-DIVIDE)]
 
-   [arithmetic-op (token-ARITHMETIC-OP lexeme)]
+   [multiply-op (token-ARITHMETIC-OP lexeme)]
+   [add-op (token-ARITHMETIC-OP lexeme)]
 
    [safe-text (token-TEXT lexeme)]
    

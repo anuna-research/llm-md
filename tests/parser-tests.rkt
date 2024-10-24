@@ -268,6 +268,9 @@
    
    (let ([expr (assignment-value assignment)])
      (check-true (arithmetic-expression? expr))
+     
+     ; The expression should be structured as: 5 + (3 * 2)
+     (check-true (arithmetic-expression? expr))
      (check-true (text-content? (arithmetic-expression-left expr)))
      (check-equal? (text-content-text (arithmetic-expression-left expr)) " 5 ")
      (check-equal? (arithmetic-expression-operator expr) "+")

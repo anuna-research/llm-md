@@ -80,13 +80,17 @@
    (tokens value-tokens syntax-tokens)
 
    ;; Define operator precedence and associativity
-    (precs
-     (nonassoc NEWLINE)
-     (nonassoc DOUBLE-NEWLINE)
-     (right FAN-IN)
-     (right SEQUENTIAL-FLOW)
-     (right FAN-OUT))
-    
+   (precs
+    (nonassoc NEWLINE)
+    (nonassoc DOUBLE-NEWLINE)
+    (nonassoc COMMAND-END)
+    (right EQUALS)
+    (left PLUS MINUS)      ; Define separate tokens for operators
+    (left TIMES DIVIDE)    ; Higher precedence
+    (right FAN-IN)
+    (right SEQUENTIAL-FLOW)
+    (right FAN-OUT))
+
    (debug "parser-debug.txt")
    (src-pos)
 
@@ -235,15 +239,21 @@
       (assignment (variable $1) '= $3)])
 
     (expression
+     [(arithmetic-expression) $1]
      [(TEXT) (text-content $1)]
      [(VARIABLE-NAME) (variable $1)]
-     [(arithmetic-expression) $1]
      [(PENDING-RESPONSE) (pending-response)]
      [(llm-md-command) $1])
 
     (arithmetic-expression
-     [(arithmetic-expression ARITHMETIC-OP arithmetic-expression)
-      (arithmetic-expression $1 $2 $3)]
+     [(arithmetic-expression PLUS arithmetic-expression)
+      (arithmetic-expression $1 "+" $3)]
+     [(arithmetic-expression MINUS arithmetic-expression)
+      (arithmetic-expression $1 "-" $3)]
+     [(arithmetic-expression TIMES arithmetic-expression)
+      (arithmetic-expression $1 "*" $3)]
+     [(arithmetic-expression DIVIDE arithmetic-expression)
+      (arithmetic-expression $1 "/" $3)]
      [(TEXT) (text-content $1)]
      [(VARIABLE-NAME) (variable $1)])
 
