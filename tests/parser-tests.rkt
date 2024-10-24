@@ -168,19 +168,6 @@
  (let* ([message (first (llm-md-file-messages ast))]
         [content (agent-message-content message)])
    
-   (printf "Content structure:\n")
-   (for ([item content]
-         [i (in-naturals)])
-     (printf "Item ~a: ~a\n" i item))
-
-   ;; Check all assignments in order
-   (for/list ([cmd content]
-              #:when (and (llm-md-command? cmd)
-                         (assignment? (llm-md-command-content cmd))))
-     (let* ([assign (llm-md-command-content cmd)]
-            [var-name (variable-name (assignment-variable assign))])
-       (printf "Found assignment for variable: ~a\n" var-name)))
-
    ;; Now let's check each command individually without assuming positions
    (define (find-assignment var-name)
      (for/first ([cmd content]
