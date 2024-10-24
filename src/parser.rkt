@@ -124,27 +124,8 @@
      [() '()]
      [(message DOUBLE-NEWLINE messages) (cons $1 $3)]  ; Add explicit DOUBLE-NEWLINE
      [(message) (list $1)])
-
+  
     (message
-     [(agent-message) $1]
-     [(context-message) $1])
-
-    (context-message
-     [(CONTEXT-AGENT DOUBLE-NEWLINE context-content)
-      (context-message $3)])
-
-    (CONTEXT-AGENT
-     [(TEXT)
-      (if (string=? (string-trim $1) "context")
-          'context
-          (error 'parse-llm-md "Invalid agent for context-message"))])
-
-    (context-content
-     [(TEXT) $1]
-     ;; rules to parse the content of the context message
-     )
-
-    (agent-message
      [(agent-chain DOUBLE-NEWLINE message-content)
       (agent-message $1 $3)]
      [(agent-chain NEWLINE message-content)  ; Allow single newline
@@ -153,25 +134,36 @@
       (agent-message $1 '())])
 
 
-    (agent-chain
+   (agent-chain
      [(agent-elements) (agent-chain $1)]
      [(agent-chain operation agent-elements)
       (agent-chain (append (agent-chain-elements $1)
                            (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3)))])
 
-    (agent-elements
-     [(agent-element) $1]
-     [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
 
-    (agent-element
-     [(TEXT)
-      (map (lambda (a) (agent-element (agent (agent-id a)) #f #f)) (extract-agents $1))]
-     [(VARIABLE-NAME)
-      (list (agent-element (node-reference (agent-id $1)) #f #f))])
+   (agent-elements
+    [(agent-element) $1]
+    [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
 
-    (operation
-     [(FAN-OUT) (operation 'fan-out)]
-     [(SEQUENTIAL-FLOW) (operation 'sequential)]
+   (agent-element
+    [(TEXT)
+     (map (lambda (a) (agent-element (agent (agent-id a)) #f #f)) (extract-agents $1))]
+    [(VARIABLE-NAME)
+     (list (agent-element (node-reference (agent-id $1)) #f #f))]
+    [() ; Add this rule for empty agent
+     (list (agent-element (agent (agent-id "")) #f #f))])
+
+   (labeled-agent
+    [(TEXT COLON TEXT)
+     (let ([label (string-trim $1)]
+           [agent-name (string-trim $3)])
+       (agent-element (agent (agent-id agent-name))
+                      #f
+                      (agent-label (agent-id label))))])
+
+   (operation
+    [(FAN-OUT) (operation 'fan-out)]
+    [(SEQUENTIAL-FLOW) (operation 'sequential)]
      [(FAN-IN) (operation 'fan-in)])
 
     (message-content
@@ -270,21 +262,3 @@
 ;; Helper function to create a list of strings.
 (define (string-append* lst)
   (apply string-append lst))
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Unit Tests
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-(module+ test
-  (require rackunit)
-  ;; Test input.
-  (define test-input
-    "User >>> Assistant\n\nHello, world!\n")
-  ;; Parse the input.
-  (define-values (ast start-pos end-pos)
-    (parse-llm-md (open-input-string test-input)))
-  ;; Assertions.
-  (check-true (llm-md-file? ast))
-  (check-equal? start-pos 0)
-  ;; Additional tests can be added here.
-  )

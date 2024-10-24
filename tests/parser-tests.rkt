@@ -63,8 +63,25 @@
    (check-equal? (operation-type (agent-element-operation (third elements)))
                  'fan-in)))
 
-;; Intermediate Tests
+(test-case
+ "Empty agent"
+ (define input "agent >>>\n\nHello\n")
+ (define ast (parse-input input))
+ (check-true (llm-md-file? ast))
+ (let* ([message (first (llm-md-file-messages ast))]
+        [chain (agent-message-agent-chain message)]
+        [elements (agent-chain-elements chain)])
+   (check-equal? (length elements) 2)
+   (check-equal? (agent-id-name
+                  (agent-identifier
+                   (agent-element-agent (first elements))))
+                 "agent")
+   (check-equal? (agent-id-name
+                  (agent-identifier
+                   (agent-element-agent (second elements))))
+                 "")))
 
+;; Intermediate Tests
 (test-case
  "Message with link and image"
  (define input "User >>> Assistant\n\nCheck out this [link](https://example.com) and ![image](https://example.com/image.jpg)\n")
@@ -108,8 +125,6 @@
  (let* ([message (first (llm-md-file-messages ast))]
         [chain (agent-message-agent-chain message)]
         [elements (agent-chain-elements chain)])
-
-   (printf "complex agent chain ~a \n" elements)
    (check-equal? (length elements) 5)
    (check-true (agent-chain? (agent-element-agent (third elements))))))
 
@@ -134,7 +149,10 @@
  (define ast (parse-input input))
  (check-true (llm-md-file? ast))
  (check-equal? (length (llm-md-file-messages ast)) 2)
- (check-true (context-message? (first (llm-md-file-messages ast))))
+ (let ([first-msg (first (llm-md-file-messages ast))])
+   (check-equal?
+    (agent-id-name (agent-identifier (agent-element-agent (first (agent-chain-elements (agent-message-agent-chain first-msg))))))
+    "context"))
  (check-true (agent-message? (second (llm-md-file-messages ast)))))
 
 (test-case
