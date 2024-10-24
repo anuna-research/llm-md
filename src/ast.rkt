@@ -310,9 +310,23 @@
 
 ;; Arithmetic Expression
 (struct arithmetic-expression
-  ([left]
+  ([left]   ; Can be text-content, variable, or another arithmetic-expression
    [operator]
-   [right])
+   [right]) ; Can be text-content, variable, or another arithmetic-expression
+  #:guard (lambda (left operator right name)
+            (unless (or (text-content? left)
+                       (variable? left)
+                       (arithmetic-expression? left))
+              (error 'arithmetic-expression
+                     "left operand must be text, variable, or arithmetic expression"))
+            (unless (string? operator)
+              (error 'arithmetic-expression "operator must be a string"))
+            (unless (or (text-content? right)
+                       (variable? right)
+                       (arithmetic-expression? right))
+              (error 'arithmetic-expression
+                     "right operand must be text, variable, or arithmetic expression"))
+            (values left operator right))
   #:transparent)
 
 ;; Assignment

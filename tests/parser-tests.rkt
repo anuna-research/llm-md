@@ -206,7 +206,7 @@
          (check-true (variable? (arithmetic-expression-right arith))))))
 
    ;; Check return statement
-   (let ([return-cmd (last content)])
+   (let ([return-cmd (list-ref content (sub1 (sub1(length content))))])
      (check-true (llm-md-command? return-cmd))
      (let ([ret-stmt (llm-md-command-content return-cmd)])
        (check-true (return-statement? ret-stmt))
@@ -243,7 +243,7 @@
 
 (test-case
  "Node reference"
- (define input "User >>> @PreviousAssistant\n\nRefer to previous response\n")
+ (define input "user >>> @PreviousAssistant\n\nRefer to previous response\n")
  (define ast (parse-input input))
  (let* ([message (first (llm-md-file-messages ast))]
         [chain (agent-message-agent-chain message)]

@@ -80,11 +80,14 @@
    (tokens value-tokens syntax-tokens)
 
    ;; Define operator precedence and associativity
-   (precs
-    (left FAN-IN)
-    (left SEQUENTIAL-FLOW)
-    (left FAN-OUT))
-
+    (precs
+     (nonassoc NEWLINE)
+     (nonassoc DOUBLE-NEWLINE)
+     (nonassoc FAN-IN)
+     (nonassoc SEQUENTIAL-FLOW)
+     (nonassoc FAN-OUT))
+    
+   (debug "parser-debug.txt")
    (src-pos)
 
    (error
@@ -133,13 +136,11 @@
      [(agent-chain)
       (agent-message $1 '())])
 
-
     (agent-chain
      [(agent-elements) (agent-chain $1)]
      [(agent-chain operation agent-elements)
       (agent-chain (append (agent-chain-elements $1)
                            (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3)))])
-
 
     (agent-elements
      [(agent-element) $1]
@@ -166,12 +167,23 @@
      [(FAN-IN) (operation 'fan-in)])
 
     (message-content
-     [(key-value-pairs) $1]  ; Add this rule for context section
-     [(message-content-item) (list $1)]
-     [(message-content-item message-content) (cons $1 $2)]
-     [(NEWLINE message-content) $2]
-     [(NEWLINE) '()])
+     [(content-items) $1])
 
+    (content-items
+     [() '()]
+     [(content-item content-items) (cons $1 $2)])
+
+    (content-item
+     [(TEXT) (text-content $1)]
+     [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+     [(link) $1]
+     [(image) $1]
+     [(llm-md-command) $1]
+     [(comment) $1]
+     [(ESCAPED-TEXT TEXT ESCAPED-TEXT) (escaped-text $2)]
+     [(NEWLINE) (newline-content)]
+     [(key-value-pairs) $1])
+ 
     (key-value-pairs
      [(key-value) (list $1)]
      [(key-value NEWLINE key-value-pairs) (cons $1 $3)])
@@ -195,16 +207,6 @@
       (image $2 $4 #f)]
      [(IMAGE-START TEXT LINK-END URI TEXT RIGHT-PAREN)
       (image $2 $4 $5)])
-
-    (message-content-item
-     [(TEXT) (text-content $1)]
-     [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
-     [(link) $1]
-     [(image) $1]
-     [(llm-md-command) $1]
-     [(comment) $1]
-     [(ESCAPED-TEXT TEXT ESCAPED-TEXT) (escaped-text $2)]
-     [(NEWLINE) (newline-content)])
 
     (llm-md-command
      [(COMMAND-START force-modifier? command-content COMMAND-END)
@@ -233,8 +235,8 @@
       (variable-operation $1 #f)]
      [(VARIABLE-NAME expression)
       (variable-operation $1 $2)]
-     [(VARIABLE-NAME EQUALS expression)  ; Add this rule
-      (variable-operation $1 $3)])
+     [(VARIABLE-NAME EQUALS expression)
+      (assignment (variable $1) '= $3)])
 
     (expression
      [(TEXT) (text-content $1)]
@@ -244,10 +246,10 @@
      [(llm-md-command) $1])
 
     (arithmetic-expression
-     [(expression ARITHMETIC-OP expression)
+     [(arithmetic-expression ARITHMETIC-OP arithmetic-expression)
       (arithmetic-expression $1 $2 $3)]
-     [(VARIABLE-NAME) (variable $1)]  ; Add this rule
-     [(TEXT) (text-content $1)])
+     [(TEXT) (text-content $1)]
+     [(VARIABLE-NAME) (variable $1)])
 
     (shell-command
      [(SHELL-COMMAND-SEPARATOR TEXT)
