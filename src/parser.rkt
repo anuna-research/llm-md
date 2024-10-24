@@ -120,11 +120,9 @@
    (grammar
     ;; LLM-MD File.
     (llm-md-file
-     [(messages) (llm-md-file $1)]
-     [() (llm-md-file '())])
+     [(messages) (llm-md-file $1)])
 
     (messages
-     [() '()]
      [(message DOUBLE-NEWLINE messages) (cons $1 $3)]  ; Add explicit DOUBLE-NEWLINE
      [(message) (list $1)])
 
