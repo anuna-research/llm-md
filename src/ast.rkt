@@ -347,11 +347,12 @@
       (escaped-text? x)
       (newline-content? x)))
 
-;; @brief Predicate for agent types (agents or terminators).
+;; @brief Predicate for agent types (agents, terminators or node-ref).
 (define (agent-type? x)
   (or (agent? x)
       (terminator? x)
-      (agent-chain? x)))
+      (agent-chain? x)
+      (node-reference? x)))
 
 ;; @brief Predicate for command content.
 (define (command-content? x)

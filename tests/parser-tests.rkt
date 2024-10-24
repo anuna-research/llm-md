@@ -249,8 +249,9 @@
         [chain (agent-message-agent-chain message)]
         [elements (agent-chain-elements chain)])
    (check-true (node-reference? (agent-element-agent (second elements))))
-   (check-equal? (agent-id-name (agent-identifier (node-reference-identifier (agent-element-agent (second elements)))))
-                 "PreviousAssistant")))
+   (check-equal? 
+    (agent-id-name (node-reference-identifier (agent-element-agent (second elements))))
+    "PreviousAssistant")))
 
 (test-case
  "Arithmetic expression"
