@@ -116,6 +116,10 @@
    [pending-response (token-PENDING-RESPONSE)]
    [comment-start (token-COMMENT-START)]
    [escaped-text-delim (token-ESCAPED-TEXT)]
+   
+   ["@return" (token-RETURN-KEYWORD)]
+   ["@break" (token-BREAK-KEYWORD)]
+   ["@continue" (token-CONTINUE-KEYWORD)]
 
    [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
 
@@ -127,11 +131,6 @@
    ["=" (token-EQUALS)]
 
    [arithmetic-op (token-ARITHMETIC-OP lexeme)]
-
-   ["@return" (token-RETURN-KEYWORD)]
-   ["@break" (token-BREAK-KEYWORD)]
-   ["@continue" (token-CONTINUE-KEYWORD)]
-
 
    [safe-text (token-TEXT lexeme)]
    

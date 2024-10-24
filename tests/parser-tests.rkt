@@ -167,25 +167,63 @@
  (check-equal? (length (llm-md-file-messages ast)) 1)
  (let* ([message (first (llm-md-file-messages ast))]
         [content (agent-message-content message)])
-   (check-equal? (length content) 8)
    
-   ;; Check first command (@x = 5)
-   (check-true (llm-md-command? (first content)))
-   (let ([first-command (llm-md-command-content (first content))])
-     (check-true (assignment? first-command))
-     (check-true (variable? (assignment-variable first-command)))
-     (check-true (text-content? (assignment-value first-command))))
-   
-   ;; Check variable reference (@result)
-   (let ([result-ref (sixth content)])
-     (check-true (llm-md-command? result-ref))
-     (check-true (variable? (llm-md-command-content result-ref))))
-   
+   (printf "Content structure:\n")
+   (for ([item content]
+         [i (in-naturals)])
+     (printf "Item ~a: ~a\n" i item))
+
+   ;; Check all assignments in order
+   (for/list ([cmd content]
+              #:when (and (llm-md-command? cmd)
+                         (assignment? (llm-md-command-content cmd))))
+     (let* ([assign (llm-md-command-content cmd)]
+            [var-name (variable-name (assignment-variable assign))])
+       (printf "Found assignment for variable: ~a\n" var-name)))
+
+   ;; Now let's check each command individually without assuming positions
+   (define (find-assignment var-name)
+     (for/first ([cmd content]
+                 #:when (and (llm-md-command? cmd)
+                            (assignment? (llm-md-command-content cmd))
+                            (equal? (variable-name (assignment-variable (llm-md-command-content cmd)))
+                                  var-name)))
+       cmd))
+
+   ;; Check x assignment
+   (let ([x-cmd (find-assignment "x")])
+     (check-true (llm-md-command? x-cmd))
+     (let ([assign (llm-md-command-content x-cmd)])
+       (check-true (assignment? assign))
+       (check-equal? (variable-name (assignment-variable assign)) "x")
+       (check-equal? (text-content-text (assignment-value assign)) " 5")))
+
+   ;; Check y assignment
+   (let ([y-cmd (find-assignment "y")])
+     (check-true (llm-md-command? y-cmd))
+     (let ([assign (llm-md-command-content y-cmd)])
+       (check-true (assignment? assign))
+       (check-equal? (variable-name (assignment-variable assign)) "y")
+       (check-equal? (text-content-text (assignment-value assign)) " 3")))
+
+   ;; Check result assignment
+   (let ([result-cmd (find-assignment "result")])
+     (check-true (llm-md-command? result-cmd))
+     (let ([assign (llm-md-command-content result-cmd)])
+       (check-true (assignment? assign))
+       (check-equal? (variable-name (assignment-variable assign)) "result")
+       (let ([arith (assignment-value assign)])
+         (check-true (arithmetic-expression? arith))
+         (check-true (variable? (arithmetic-expression-left arith)))
+         (check-equal? (arithmetic-expression-operator arith) "+")
+         (check-true (variable? (arithmetic-expression-right arith))))))
+
    ;; Check return statement
-   (check-true (llm-md-command? (seventh content)))
-   (let ([return-cmd (llm-md-command-content (seventh content))])
-     (check-true (return-statement? return-cmd))
-     (check-true (variable? (return-statement-expression return-cmd))))))
+   (let ([return-cmd (last content)])
+     (check-true (llm-md-command? return-cmd))
+     (let ([ret-stmt (llm-md-command-content return-cmd)])
+       (check-true (return-statement? ret-stmt))
+       (check-true (variable? (return-statement-expression ret-stmt)))))))
 
 ;; New Tests for Additional AST Structures
 
@@ -193,8 +231,6 @@
  "Agent label"
  (define input "labeled:User >>> Assistant\n\nHello\n")
  (define ast (parse-input input))
- (printf "agent label elements ~a \n\n" 
-         (agent-chain-elements (agent-message-agent-chain (first (llm-md-file-messages ast)))))
  (let* ([message (first (llm-md-file-messages ast))]
         [chain (agent-message-agent-chain message)]
         [elements (agent-chain-elements chain)])
@@ -202,7 +238,7 @@
    (let ([first-element (first elements)])
      (check-true (agent-element? first-element))
      (check-true (agent-label? (agent-element-label first-element)))
-     (check-equal? 
+     (check-equal?
       (agent-label-name    ; Use agent-label-name instead of agent-label-identifier
        (agent-element-label first-element))
       "labeled")

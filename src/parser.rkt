@@ -215,8 +215,8 @@
      [() #f])
 
     (command-content
-     [(variable-operation) $1]
      [(control-statement) $1]
+     [(variable-operation) $1]
      [(shell-command) $1]
      [(PENDING-RESPONSE) (pending-response)]
      [(comment) $1]
