@@ -260,9 +260,25 @@
  (let* ([message (first (llm-md-file-messages ast))]
         [content (agent-message-content message)]
         [command (first content)]
-        [var-op (llm-md-command-content command)])
-   (check-true (variable-operation? var-op))
-   (check-true (arithmetic-expression? (variable-operation-value var-op)))))
+        [assignment (llm-md-command-content command)])
+   
+   (check-true (llm-md-command? command))
+   (check-true (assignment? assignment))
+   (check-equal? (variable-name (assignment-variable assignment)) "result")
+   
+   (let ([expr (assignment-value assignment)])
+     (check-true (arithmetic-expression? expr))
+     (check-true (text-content? (arithmetic-expression-left expr)))
+     (check-equal? (text-content-text (arithmetic-expression-left expr)) " 5 ")
+     (check-equal? (arithmetic-expression-operator expr) "+")
+     
+     (let ([right-expr (arithmetic-expression-right expr)])
+       (check-true (arithmetic-expression? right-expr))
+       (check-true (text-content? (arithmetic-expression-left right-expr)))
+       (check-equal? (text-content-text (arithmetic-expression-left right-expr)) " 3 ")
+       (check-equal? (arithmetic-expression-operator right-expr) "*")
+       (check-true (text-content? (arithmetic-expression-right right-expr)))
+       (check-equal? (text-content-text (arithmetic-expression-right right-expr)) " 2")))))
 
 ;; Error Cases
 
@@ -270,7 +286,7 @@
  "Invalid agent chain"
  (check-exn
   exn:fail:llm-md?
-  (lambda () (parse-input "InvalidAgent >>> Assistant\n\nThis should fail.\n"))))
+  (lambda () (parse-input "User>>Assistant\n\nThis should fail.\n"))))
 
 (test-case
  "Mismatched command brackets"
