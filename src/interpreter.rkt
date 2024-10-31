@@ -1,60 +1,84 @@
 #lang racket
 
+;; @title LLM-MD Interpreter
+;; @description An interpreter for the LLM-MD language that processes abstract syntax trees
+;; and executes commands, manages variables, and handles agent interactions.
+;; @author Hugo O'Connor, Anuna Research
+
 (require "ast.rkt"
          racket/contract
          racket/match)
 
+;; Provide the main interface functions with contracts
 (provide
  (contract-out
   [interpret-llm-md (-> llm-md-file? any/c)]
   [interpret-message (-> message? any/c)]
   [interpret-agent-chain (-> agent-chain? any/c)]))
 
-;; Environment to store variables and their values
-(struct environment
-  ([bindings (hash/c string? any/c)]
-   [parent (or/c environment? #f)])
-  #:mutable
-  #:transparent)
-
-;; Create a new empty environment
+;; @function make-environment
+;; @description Creates a new environment with optional parent
+;; @param parent Optional parent environment
+;; @return A new environment instance
 (define (make-environment [parent #f])
   (environment (make-hash) parent))
 
-;; Look up a variable in the environment
+;; @function lookup-variable
+;; @description Looks up a variable in the environment chain
+;; @param name The variable name to look up
+;; @param env The environment to start the lookup from
+;; @return The variable's value or #f if not found
 (define (lookup-variable name env)
   (cond
     [(hash-ref (environment-bindings env) name #f) => values]
     [(environment-parent env) (lookup-variable name (environment-parent env))]
     [else #f]))
 
-;; Set a variable in the environment
+;; @function set-variable!
+;; @description Sets a variable's value in the current environment
+;; @param name The variable name
+;; @param value The value to set
+;; @param env The target environment
 (define (set-variable! name value env)
   (hash-set! (environment-bindings env) name value))
 
-;; Main interpreter function
+;; @function interpret-llm-md
+;; @description Main interpreter function for LLM-MD files
+;; @param ast The AST of the LLM-MD file
+;; @return The result of interpretation
 (define (interpret-llm-md ast)
   (define global-env (make-environment))
-  (for ([msg (llm-md-file-messages ast)])
+  (for/list ([msg (llm-md-file-messages ast)])
     (interpret-message msg global-env)))
 
-;; Interpret a single message
+;; @function interpret-message
+;; @description Interprets a single message in the LLM-MD file
+;; @param msg The message to interpret
+;; @param env The current environment
+;; @return The result of message interpretation
 (define (interpret-message msg [env (make-environment)])
   (match msg
     [(agent-message chain content)
      (let ([agent-result (interpret-agent-chain chain env)])
-       (for ([item content])
-         (interpret-content-item item env))
-       agent-result)]
+       (for/list ([item content])
+         (interpret-content-item item env)))]
     [(context-message text)
      (interpret-content-item text env)]))
 
-;; Interpret an agent chain
+;; @function interpret-agent-chain
+;; @description Interprets an agent chain and its operations
+;; @param chain The agent chain to interpret
+;; @param env The current environment
+;; @return The result of chain interpretation
 (define (interpret-agent-chain chain [env (make-environment)])
   (for/list ([element (agent-chain-elements chain)])
     (interpret-agent-element element env)))
 
-;; Interpret an agent element
+;; @function interpret-agent-element
+;; @description Interprets a single agent element in a chain
+;; @param element The agent element to interpret
+;; @param env The current environment
+;; @return The result of agent element interpretation
 (define (interpret-agent-element element env)
   (match element
     [(agent-element agent operation label)
@@ -65,27 +89,41 @@
          (interpret-label label env))
        agent-result)]))
 
-;; Interpret an agent
+;; @function interpret-agent
+;; @description Interprets an agent reference or definition
+;; @param agent The agent to interpret
+;; @param env The current environment
+;; @return The agent's identifier or reference value
 (define (interpret-agent agent env)
   (match agent
     [(agent id) (agent-id-name id)]
     [(node-reference id) (lookup-variable (agent-id-name id) env)]
     [_ (error 'interpret-agent "Invalid agent type")]))
 
-;; Interpret an operation
+;; @function interpret-operation
+;; @description Interprets an operation type
+;; @param op The operation to interpret
+;; @param env The current environment
+;; @return The operation symbol
 (define (interpret-operation op env)
   (match op
     [(operation 'fan-out) 'fan-out]
     [(operation 'sequential) 'sequential]
     [(operation 'fan-in) 'fan-in]))
 
-;; Interpret content items
+;; @function interpret-content-item
+;; @description Interprets a content item in a message
+;; @param item The content item to interpret
+;; @param env The current environment
+;; @return The interpreted content
 (define (interpret-content-item item env)
   (match item
     [(text-content text) text]
     [(string-text text) text]
-    [(link text url title) (list 'link text url title)]
-    [(image alt url title) (list 'image alt url title)]
+    [(link text url title)
+     `(link (@ (text ,text) (url ,url) ,@(if title `((title ,title)) '())))]
+    [(image alt url title)
+     `(image (@ (alt ,alt) (url ,url) ,@(if title `((title ,title)) '())))]
     [(llm-md-command force? content)
      (interpret-command content force? env)]
     [(comment text) (void)]  ; Comments are ignored during interpretation
@@ -94,14 +132,20 @@
     [(? pair?) (map (λ (x) (interpret-content-item x env)) item)]
     [_ (error 'interpret-content-item "Invalid content item")]))
 
-;; Interpret commands
+
+;; @function interpret-command
+;; @description Interprets an LLM-MD command
+;; @param cmd The command to interpret
+;; @param force? Whether to force execution of shell commands
+;; @param env The current environment
+;; @return The result of command execution
 (define (interpret-command cmd force? env)
   (match cmd
     [(shell-command shell command)
      (when force?
        (system (if shell
-                   (format "~a ~a" shell command)
-                   command)))]
+                   `(shell (@ (type ,shell) (command ,command)))
+                   `(shell (@ (command ,command))))))]
     [(variable-operation name value)
      (set-variable! name (interpret-expression value env) env)]
     [(assignment var op value)
@@ -116,7 +160,11 @@
     [(variable name) (lookup-variable name env)]
     [(text-content text) text]))
 
-;; Interpret expressions
+;; @function interpret-expression
+;; @description Interprets an expression in the LLM-MD language
+;; @param expr The expression to interpret
+;; @param env The current environment
+;; @return The evaluated expression result
 (define (interpret-expression expr env)
   (match expr
     [(arithmetic-expression left op right)
@@ -126,13 +174,18 @@
     [(variable name)
      (lookup-variable name env)]
     [(text-content text)
-     (string->number text)]
+     (or (string->number text) text)]
     [(pending-response) 'pending]
     [(llm-md-command force? content)
      (interpret-command content force? env)]
     [_ expr]))
 
-;; Apply arithmetic operators
+;; @function apply-operator
+;; @description Applies an arithmetic operator to two operands
+;; @param op The operator as a string
+;; @param left The left operand
+;; @param right The right operand
+;; @return The result of the operation
 (define (apply-operator op left right)
   (define op-func
     (match op
@@ -140,10 +193,14 @@
       ["-" -]
       ["*" *]
       ["/" /]
-      [_ (error 'apply-operator "Unknown operator")]))
+      ["." string-append]  ; String concatenation
+      [_ (error 'apply-operator "Unknown operator: ~a" op)]))
   (op-func left right))
 
-;; Helper functions for variable handling
+;; @function variable-name
+;; @description Extracts the name from a variable structure
+;; @param var The variable structure
+;; @return The variable name as a string
 (define (variable-name var)
   (match var
     [(variable name) name]
@@ -268,7 +325,10 @@
              (if title (format " \"~a\"" title) ""))]
     [_ (format "~a" content)]))
 
-;; Error handling wrapper (continued)
+;; @function with-error-handling
+;; @description Executes code with error handling
+;; @param thunk The function to execute
+;; @return The result of thunk or raises an error
 (define (with-error-handling thunk)
   (with-handlers
       ([exn:fail? (λ (e)
@@ -286,12 +346,24 @@
 (define interpreter-logger
   (make-logger 'llm-md-interpreter (current-logger)))
 
+;; @function log-debug
+;; @description Logs a debug message
+;; @param msg The message format string
+;; @param args The message format arguments
 (define (log-debug msg . args)
   (log-message interpreter-logger 'debug msg #f args))
 
+;; @function log-info
+;; @description Logs an info message
+;; @param msg The message format string
+;; @param args The message format arguments
 (define (log-info msg . args)
   (log-message interpreter-logger 'info msg #f args))
 
+;; @function log-error
+;; @description Logs an error message
+;; @param msg The message format string
+;; @param args The message format arguments
 (define (log-error msg . args)
   (log-message interpreter-logger 'error msg #f args))
 
@@ -299,32 +371,54 @@
 ;; Extended Interpreter Features
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Handle agent state management
+;; @struct agent-state
+;; @description Represents the state of an agent
+;; @field id Agent identifier
+;; @field context Agent's context hash
+;; @field history List of agent's historical actions
 (struct agent-state
   ([id string?]
    [context hash?]
-   [history list?])
+   [history list?]
+   [last-access number?])  ; Added for cleanup purposes
   #:mutable
   #:transparent)
 
+;; @function make-agent-state
+;; @description Creates a new agent state
+;; @param id The agent identifier
+;; @return A new agent state instance
 (define (make-agent-state id)
-  (agent-state id (make-hash) '()))
+  (agent-state id (make-hash) '() (current-seconds)))
 
-(define agent-states (make-hash))
+;; Global state management
+(define agent-states (make-weak-hash))
 
-;; Get or create agent state
+;; @function get-agent-state
+;; @description Retrieves or creates an agent state
+;; @param agent-id The agent identifier
+;; @return The agent state instance
 (define (get-agent-state agent-id)
   (hash-ref! agent-states agent-id
              (λ () (make-agent-state agent-id))))
 
-;; Update agent context
+;; @function update-agent-context!
+;; @description Updates an agent's context
+;; @param agent-id The agent identifier
+;; @param key Context key
+;; @param value Context value
 (define (update-agent-context! agent-id key value)
   (define state (get-agent-state agent-id))
+  (touch-agent-state! state)
   (hash-set! (agent-state-context state) key value))
 
-;; Add to agent history
+;; @function add-to-agent-history!
+;; @description Adds an entry to an agent's history
+;; @param agent-id The agent identifier
+;; @param entry The history entry to add
 (define (add-to-agent-history! agent-id entry)
   (define state (get-agent-state agent-id))
+  (touch-agent-state! state)
   (set-agent-state-history!
    state
    (cons entry (agent-state-history state))))
@@ -408,7 +502,12 @@
 ;; Flow Control and Execution Context
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Execution context to track the current state
+;; @struct execution-context
+;; @description Represents the current execution context
+;; @field current-agent The currently executing agent
+;; @field flow-type The current flow control type
+;; @field parent-context The parent execution context
+;; @field variables The current variable environment
 (struct execution-context
   ([current-agent string?]
    [flow-type symbol?]
@@ -417,6 +516,11 @@
   #:mutable
   #:transparent)
 
+;; @function make-execution-context
+;; @description Creates a new execution context
+;; @param agent-id The current agent identifier
+;; @param parent Optional parent context
+;; @return A new execution context
 (define (make-execution-context agent-id [parent #f])
   (execution-context
    agent-id
@@ -425,7 +529,11 @@
    (make-environment
     (and parent (execution-context-variables parent)))))
 
-;; Flow control handlers
+;; @function handle-fan-out
+;; @description Handles fan-out operation for parallel processing
+;; @param chain The agent chain to process
+;; @param context The current execution context
+;; @return List of results from parallel execution
 (define (handle-fan-out chain context)
   (log-debug "Handling fan-out operation")
   (define results
@@ -440,6 +548,11 @@
   (log-debug "Fan-out results: ~a" results)
   results)
 
+;; @function handle-fan-in
+;; @description Handles fan-in operation for combining results
+;; @param chain The agent chain to process
+;; @param context The current execution context
+;; @return Combined results from parallel execution
 (define (handle-fan-in chain context)
   (log-debug "Handling fan-in operation")
   (define results
@@ -454,6 +567,11 @@
   (log-debug "Fan-in results: ~a" results)
   (combine-fan-in-results results))
 
+;; @function handle-sequential
+;; @description Handles sequential operation processing
+;; @param chain The agent chain to process
+;; @param context The current execution context
+;; @return Results from sequential execution
 (define (handle-sequential chain context)
   (log-debug "Handling sequential operation")
   (for/fold ([result '()]
@@ -469,7 +587,10 @@
     (interpret-agent-element element
                              (execution-context-variables new-context))))
 
-;; Helper function to combine fan-in results
+;; @function combine-fan-in-results
+;; @description Combines results from fan-in operations
+;; @param results List of results to combine
+;; @return Combined result
 (define (combine-fan-in-results results)
   (cond
     [(empty? results) '()]
@@ -964,13 +1085,20 @@ Usage Example:
   ;; Cache for compiled expressions
   (define expression-cache (make-hash))
 
-  ;; Optimize variable lookup with caching
+  ;; @function optimized-lookup-variable
+  ;; @description Looks up a variable with caching
+  ;; @param name The variable name
+  ;; @param env The environment
+  ;; @return The variable value
   (define (optimized-lookup-variable name env)
     (hash-ref! variable-cache
                (cons name env)
                (λ () (lookup-variable name env))))
 
-  ;; Optimize expression evaluation with caching (continued)
+  ;; @function optimize-expression
+  ;; @description Optimizes an expression for repeated evaluation
+  ;; @param expr The expression to optimize
+  ;; @return The optimized expression
   (define (optimize-expression expr)
     (hash-ref! expression-cache
                expr
@@ -980,8 +1108,7 @@ Usage Example:
                     (let ([opt-left (optimize-expression left)]
                           [opt-right (optimize-expression right)])
                       (arithmetic-expression opt-left op opt-right))]
-                   [(variable name)
-                    expr]
+                   [(variable name) expr]
                    [(text-content text)
                     (if (string->number text)
                         (text-content text)
@@ -992,11 +1119,16 @@ Usage Example:
   ;; Cache Management
   ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+  ;; @function clear-caches!
+  ;; @description Clears all interpreter caches
   (define (clear-caches!)
     (hash-clear! variable-cache)
-    (hash-clear! expression-cache)
-    (hash-clear! execution-times))
+    (hash-clear! expression-cache))
 
+  ;; @function with-clean-caches
+  ;; @description Executes code with fresh caches
+  ;; @param thunk The function to execute
+  ;; @return The result of thunk
   (define (with-clean-caches thunk)
     (dynamic-wind
      clear-caches!
@@ -1010,14 +1142,17 @@ Usage Example:
   ;; Weak hash for storing agent states
   (define agent-states (make-weak-hash))
 
-  ;; Clear unused agent states
+  ;; @function cleanup-agent-states!
+  ;; @description Removes old agent states from memory
   (define (cleanup-agent-states!)
     (let ([current-time (current-seconds)])
       (for ([(id state) (in-hash agent-states)])
         (when (> (- current-time (agent-state-last-access state)) 3600)
           (hash-remove! agent-states id)))))
 
-  ;; Update agent state access time
+  ;; @function touch-agent-state!
+  ;; @description Updates the last access time of an agent state
+  ;; @param state The agent state to update
   (define (touch-agent-state! state)
     (set-agent-state-last-access! state (current-seconds)))
 
@@ -1097,15 +1232,19 @@ Usage Example:
   ;; Cleanup and Shutdown
   ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-  (define (shutdown-interpreter!)
-    (clear-caches!)
-    (cleanup-agent-states!)
-    (log-info "Interpreter shutdown complete"))
-
+  ;; @function initialize-interpreter!
+  ;; @description Initializes the interpreter
   (define (initialize-interpreter!)
     (clear-caches!)
     (cleanup-agent-states!)
     (log-info "Interpreter initialized"))
+
+  ;; @function shutdown-interpreter!
+  ;; @description Performs cleanup when shutting down the interpreter
+  (define (shutdown-interpreter!)
+    (clear-caches!)
+    (cleanup-agent-states!)
+    (log-info "Interpreter shutdown complete"))
 
   ;; Register cleanup procedure
   (when (equal? (system-type 'vm) 'racket)
