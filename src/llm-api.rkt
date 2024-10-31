@@ -2,82 +2,134 @@
 
 (require json
          net/url
-         net/http-client)
+         net/http-client
+         racket/contract
+         racket/match
+         "llm-providers.rkt")
 
-(provide process-conversation
-         send-to-llm)
+(provide 
+ (contract-out
+  [struct conversation ([messages (listof hash?)]
+                       [system-message string?])]
+  [make-conversation (-> (listof hash?) string? conversation?)]
+  [send-prompt (-> (or/c string? llm-urn?) ; provider or URN
+                   conversation? ; conversation data
+                   string? ; optional model override
+                   any/c)])) ; provider-specific response
 
-;; LLM Provider Configurations
-(define provider-configs
-  (hash 'anthropic
-        (hash 'endpoint "https://api.anthropic.com/v1/messages"
-              'api-key-env "ANTHROPIC_API_KEY"
-              'headers (lambda (api-key)
-                        (list "Content-Type: application/json"
-                              (format "x-api-key: ~a" api-key)
-                              "anthropic-version: 2023-06-01"))
-              'format-request (lambda (messages system-message)
-                               (hash 'model "claude-3-opus-20240229"
-                                     'max_tokens 4096
-                                     'system system-message
-                                     'messages messages))
-              'parse-response (lambda (response)
-                               (hash-ref (car (hash-ref response 'content)) 'text)))
-        
-        'openai
-        (hash 'endpoint "https://api.openai.com/v1/chat/completions"
-              'api-key-env "OPENAI_API_KEY"
-              'headers (lambda (api-key)
-                        (list "Content-Type: application/json"
-                              (format "Authorization: Bearer ~a" api-key)))
-              'format-request (lambda (messages system-message)
-                               (hash 'model "gpt-4"
-                                     'messages (cons (hash 'role "system"
-                                                         'content system-message)
-                                                   messages)))
-              'parse-response (lambda (response)
-                               (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content))))
+;; @brief Represents a conversation with an LLM
+;; @field messages List of message hashes with role and content
+;; @field system-message System prompt for the conversation
+(struct conversation (messages system-message) #:transparent)
 
-;; @brief Maps interpreter output to LLM API format
-;; @param conversation-data Output from the interpreter
-;; @return [values messages system-message] Formatted messages and system message
-(define (process-conversation conversation-data)
-  (define messages
-    (for/list ([msg (hash-ref conversation-data 'messages)])
-      (hash 'role (hash-ref msg 'role)
-            'content (hash-ref msg 'content))))
+;; @brief Creates a conversation struct with validation
+;; @param messages List of message hashes
+;; @param system-message System prompt string
+;; @returns conversation struct
+;; @example (make-conversation (list (hash 'role "user" 'content "Hi")) "Be helpful")
+(define/contract (make-conversation messages system-message)
+  (-> (listof hash?) string? conversation?)
   
-  (define system-message
-    (hash-ref conversation-data 'system-message ""))
+  ; Validate message format
+  (for ([msg messages])
+    (unless (and (hash-has-key? msg 'role)
+                 (hash-has-key? msg 'content))
+      (raise-argument-error 'make-conversation
+                           "message hash with 'role and 'content keys"
+                           msg)))
   
-  (values messages system-message))
+  (conversation messages system-message))
 
-;; @brief Sends formatted messages to the specified LLM provider
-;; @param formatted-data [values messages system-message]
-;; @param provider-name Symbol identifying the LLM provider ('anthropic or 'openai)
-;; @return Response from the LLM
-(define (send-to-llm formatted-data provider-name)
-  (define provider-config (hash-ref provider-configs provider-name))
-  (define api-key (getenv (hash-ref provider-config 'api-key-env)))
+;; @brief Sends a prompt to an LLM provider
+;; @param provider-or-urn Provider symbol or LLM URN
+;; @param conv Conversation struct
+;; @param [model-override] Optional model override string
+;; @returns Provider-specific response
+;; @example (send-prompt 'openai my-conversation "gpt-4")
+(define/contract (send-prompt provider-or-urn conv [model-override #f])
+  (->* ((or/c symbol? llm-urn?) conversation?)
+       (string?)
+       any/c)
+  
+  ; Get provider info
+  (define-values (provider model)
+    (if (llm-urn? provider-or-urn)
+        (values (llm-urn-provider provider-or-urn)
+                (or model-override (llm-urn-model provider-or-urn)))
+        (values provider-or-urn model-override)))
+  
+  ; Get provider configuration
+  (define config (get-provider-config provider))
+  
+  ; Validate provider and model
+  (validate-urn (llm-urn provider (or model "")))
+  
+  ; Get API key from environment
+  (define api-key 
+    (getenv (provider-config-api-key-env config)))
   
   (unless api-key
-    (error 'send-to-llm "API key not found in environment: ~a" 
-           (hash-ref provider-config 'api-key-env)))
-  
-  (define-values (messages system-message) formatted-data)
-  
+    (raise-user-error 'send-prompt
+                      "API key not found in environment: ~a"
+                      (provider-config-api-key-env config)))
+
+  ; Format request data
   (define request-body
     (jsexpr->string
-     ((hash-ref provider-config 'format-request) messages system-message)))
-  
+     ((provider-config-format-fn config)
+      (conversation-messages conv)
+      (conversation-system-message conv)
+      model)))
+
+  ; Make HTTP request
   (define-values (status headers in)
-    (http-sendrecv (url-host (string->url (hash-ref provider-config 'endpoint)))
-                   (url-path (string->url (hash-ref provider-config 'endpoint)))
-                   #:ssl? #t
-                   #:method "POST"
-                   #:headers ((hash-ref provider-config 'headers) api-key)
-                   #:data request-body))
-  
+    (http-sendrecv 
+     (url-host (string->url (provider-config-endpoint config)))
+     (url-path (string->url (provider-config-endpoint config)))
+     #:ssl? #t
+     #:method "POST"
+     #:headers ((provider-config-headers-fn config) api-key)
+     #:data request-body))
+
+  ; Handle response
   (define response-body (port->string in))
   
-  (if (equal? (substring (bytes->string/utf
+  (cond
+    [(equal? (substring (number->string status) 0 1) "2")
+     ; Success - parse response using provider's parser
+     ((provider-config-parse-fn config)
+      (string->jsexpr response-body))]
+    [else
+     ; Error - return error message
+     (raise-user-error 'send-prompt
+                       "API request failed: ~a"
+                       response-body)]))
+
+(module+ test
+  (require rackunit)
+  
+  (test-case "conversation creation"
+    (define msgs 
+      (list (hash 'role "user" 
+                  'content "Hello")))
+    
+    (define conv 
+      (make-conversation msgs "Be helpful"))
+    
+    (check-equal? (conversation-messages conv) msgs)
+    (check-equal? (conversation-system-message conv) "Be helpful"))
+  
+  (test-case "invalid message format"
+    (check-exn
+     exn:fail?
+     (λ () 
+       (make-conversation
+        (list (hash 'invalid "key"))
+        "test"))))
+  
+  (test-case "missing API key"
+    (check-exn
+     exn:fail?
+     (λ ()
+       (send-prompt 'openai
+                   (make-conversation '() "test"))))))
