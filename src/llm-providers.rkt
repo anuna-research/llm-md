@@ -1,0 +1,377 @@
+#lang racket
+
+(require racket/contract
+         racket/match
+         racket/string)
+
+(provide 
+ (contract-out
+  [struct llm-urn ([provider symbol?]
+                   [model string?])]
+  [struct provider-config ([endpoint string?]
+                          [api-key-env string?]
+                          [headers-fn (-> string? (listof string?))]
+                          [format-fn (-> (listof hash?) string? string? hash?)]
+                          [parse-fn (-> hash? any/c)])]
+  [parse-llm-urn (-> string? llm-urn?)]
+  [get-provider-config (-> (or/c llm-urn? symbol?) provider-config?)]
+  [get-available-models (-> symbol? (listof string?))]
+  [validate-urn (-> llm-urn? void?)]))
+
+;; @brief Represents a Language Model URN
+;; @field provider The provider symbol (e.g., 'openai)
+;; @field model The model identifier string
+(struct llm-urn (provider model) #:transparent)
+
+;; @brief Configuration for an LLM provider
+;; @field endpoint API endpoint URL
+;; @field api-key-env Environment variable name containing API key
+;; @field headers-fn Function to generate request headers
+;; @field format-fn Function to format request payload
+;; @field parse-fn Function to parse provider response
+(struct provider-config (endpoint api-key-env headers-fn format-fn parse-fn) 
+  #:transparent)
+
+;; @brief Creates a provider configuration 
+;; @param endpoint The API endpoint URL
+;; @param api-key-env Environment variable name for API key 
+;; @param headers-fn Function generating request headers
+;; @param format-request-fn Function formatting request body
+;; @param parse-response-fn Function parsing provider response
+;; @returns A provider configuration struct
+(define (make-provider-config endpoint api-key-env headers-fn format-request-fn parse-response-fn)
+  (provider-config endpoint api-key-env headers-fn format-request-fn parse-response-fn))
+
+(define provider-models
+  (hash 
+   'openai '("gpt-4" "gpt-4-turbo-preview" "gpt-3.5-turbo")
+   'azure-openai '("gpt-4" "gpt-35-turbo" "gpt-4-turbo")
+   'anyscale '("mistral-7b-instruct" "llama-2-70b-chat" "codellama-34b-instruct")
+   'google '("gemini-pro" "gemini-pro-vision" "chat-bison")
+   'anthropic '("claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229")
+   'cohere '("command" "command-light" "command-nightly")
+   'together '("mistral-8x7b-instruct-v0.1" "llama-2-70b-chat" "yi-34b-chat")
+   'perplexity '("mixtral-8x7b-instruct" "codellama-34b-instruct" "sonar-small-chat")
+   'mistral '("mistral-tiny" "mistral-small" "mistral-medium" "mistral-large")
+   'nomic '("nomic-embed-text-v1" "nomic-embed-text-v1.5")
+   'ai21 '("j2-ultra" "j2-mid" "j2-light")
+   'stability '("stable-diffusion-xl-1024-v1-0" "stable-diffusion-xl-1024-v1-1")
+   'deepinfra '("meta-llama/Llama-2-70b-chat-hf" 
+                "mistralai/Mixtral-8x7B-Instruct-v0.1" 
+                "codellama/CodeLlama-34b-Instruct-hf")
+   'ollama '("llama2" "mistral" "codellama" "neural-chat" "gemma")
+   'novita '("gpt-4" "gpt-3.5-turbo")))
+
+;; Provider configurations
+(define provider-configs
+  (hash
+   'openai
+   (provider-config
+    "https://api.openai.com/v1/chat/completions"
+    "OPENAI_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "gpt-4")
+            'messages (cons (hash 'role "system"
+                                'content system-message)
+                          messages)))
+    (λ (response)
+      (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+
+   'azure-openai
+   (provider-config
+    (format "https://~a.openai.azure.com/openai/deployments/~a/chat/completions?api-version=~a"
+            (getenv "AZURE_OPENAI_RESOURCE")
+            (getenv "AZURE_OPENAI_DEPLOYMENT")
+            (getenv "AZURE_OPENAI_API_VERSION"))
+    "AZURE_OPENAI_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "api-key: ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'messages (cons (hash 'role "system"
+                                'content system-message)
+                          messages)))
+    (λ (response)
+      (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+
+   'anyscale
+   (provider-config
+    "https://api.anyscale.com/v1/chat/completions"
+    "ANYSCALE_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "mistral-7b-instruct")
+            'messages (cons (hash 'role "system"
+                                'content system-message)
+                          messages)))
+    (λ (response)
+      (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+
+   'google
+   (provider-config
+    "https://generativelanguage.googleapis.com/v1/models/gemini-pro:generateContent"
+    "GOOGLE_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "x-goog-api-key: ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'contents
+            (map (λ (msg)
+                   (hash 'role (if (equal? (hash-ref msg 'role) "user")
+                                 "user"
+                                 "model")
+                         'parts (list (hash 'text (hash-ref msg 'content)))))
+                 messages)
+            'generationConfig (hash 'temperature 0.7)))
+    (λ (response)
+      (hash-ref (hash-ref (car (hash-ref response 'candidates))
+                         'content)
+                'parts)))
+
+   'anthropic
+   (provider-config
+    "https://api.anthropic.com/v1/messages"
+    "ANTHROPIC_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "x-api-key: ~a" api-key)
+            "anthropic-version: 2023-06-01"))
+    (λ (messages system-message model)
+      (hash 'model (or model "claude-3-opus-20240229")
+            'max_tokens 4096
+            'system system-message
+            'messages messages))
+    (λ (response)
+      (hash-ref (car (hash-ref response 'content)) 'text)))
+
+   'cohere
+   (provider-config
+    "https://api.cohere.ai/v1/chat"
+    "COHERE_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "command")
+            'message system-message
+            'chat_history messages))
+    (λ (response)
+      (hash-ref response 'text)))
+
+   'together
+   (provider-config
+    "https://api.together.xyz/v1/chat/completions"
+    "TOGETHER_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "mistral-8x7b-instruct-v0.1")
+            'messages (cons (hash 'role "system"
+                                'content system-message)
+                          messages)))
+    (λ (response)
+      (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+
+   'perplexity
+   (provider-config
+    "https://api.perplexity.ai/chat/completions"
+    "PERPLEXITY_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "mixtral-8x7b-instruct")
+            'messages (cons (hash 'role "system"
+                                'content system-message)
+                          messages)))
+    (λ (response)
+      (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+
+   'mistral
+   (provider-config
+    "https://api.mistral.ai/v1/chat/completions"
+    "MISTRAL_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "mistral-medium")
+            'messages (cons (hash 'role "system"
+                                'content system-message)
+                          messages)))
+    (λ (response)
+      (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+
+   'nomic
+   (provider-config
+    "https://api.nomic.ai/v1/embeddings"
+    "NOMIC_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "nomic-embed-text-v1")
+            'texts (map (λ (msg) (hash-ref msg 'content)) messages)))
+    (λ (response)
+      (hash-ref response 'embeddings)))
+
+   'ai21
+   (provider-config
+    "https://api.ai21.com/studio/v1/complete"
+    "AI21_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "j2-ultra")
+            'prompt (string-join 
+                    (map (λ (msg) (hash-ref msg 'content)) 
+                         messages))))
+    (λ (response)
+      (hash-ref (car (hash-ref response 'completions)) 'data 'text)))
+
+   'stability
+   (provider-config
+    "https://api.stability.ai/v1/generation"
+    "STABILITY_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "stable-diffusion-xl-1024-v1-0")
+            'text_prompts (map (λ (msg) 
+                               (hash 'text (hash-ref msg 'content)))
+                             messages)))
+    (λ (response)
+      (hash-ref (car (hash-ref response 'artifacts)) 'base64)))
+
+   'deepinfra
+   (provider-config
+    "https://api.deepinfra.com/v1/inference"
+    "DEEPINFRA_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "meta-llama/Llama-2-70b-chat-hf")
+            'input messages))
+    (λ (response)
+      (hash-ref response 'generated_text)))
+
+   'ollama
+   (provider-config
+    "http://localhost:11434/api/chat"
+    "OLLAMA_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"))
+    (λ (messages system-message model)
+      (hash 'model (or model "llama2")
+            'messages (cons (hash 'role "system"
+                                'content system-message)
+                          messages)))
+    (λ (response)
+      (hash-ref response 'message)))
+
+   'novita
+   (provider-config
+    "https://api.novita.ai/v1/chat/completions"
+    "NOVITA_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "gpt-4")
+            'messages (cons (hash 'role "system"
+                                'content system-message)
+                          messages)))
+    (λ (response)
+      (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))))
+
+;; Merge the provider configurations
+(set! provider-configs (hash-union provider-configs more-providers))
+
+;; @brief Get available models for a provider
+;; @param provider The provider symbol
+;; @returns List of supported model strings
+;; @example (get-available-models 'openai)
+(define/contract (get-available-models provider)
+  (-> symbol? (listof string?))
+  (hash-ref provider-models provider empty))
+
+;; @brief Check if a model is valid for a provider
+;; @param provider The provider symbol
+;; @param model The model string to validate
+;; @returns Boolean indicating validity
+(define/contract (valid-model? provider model)
+  (-> symbol? string? boolean?)
+  (member model (get-available-models provider)))
+
+;; @brief Parse a LLM URN string into a structured representation
+;; @param urn-string URN string in format "llm:provider:model"
+;; @returns llm-urn struct
+;; @example (parse-llm-urn "llm:openai:gpt-4")
+(define/contract (parse-llm-urn urn-string)
+  (-> string? llm-urn?)
+  (match (string-split urn-string ":")
+    [(list "llm" provider model) 
+     (llm-urn (string->symbol provider) model)]
+    [_ (raise-argument-error 'parse-llm-urn
+                            "URN in format 'llm:provider:model'"
+                            urn-string)]))
+
+;; @brief Get provider configuration
+;; @param urn LLM URN or provider symbol
+;; @returns Provider configuration struct
+;; @example (get-provider-config 'openai)
+(define/contract (get-provider-config urn)
+  (-> (or/c llm-urn? symbol?) provider-config?)
+  (define provider (if (llm-urn? urn)
+                      (llm-urn-provider urn)
+                      urn))
+  (hash-ref provider-configs provider))
+
+
+;; @brief Validate a LLM URN
+;; @param llm-urn The URN to validate
+;; @throws Argument error if provider or model is invalid
+(define/contract (validate-urn llm-urn)
+  (-> llm-urn? void?)
+  (define provider (llm-urn-provider llm-urn))
+  (define model (llm-urn-model llm-urn))
+  
+  (unless (hash-has-key? provider-configs provider)
+    (raise-argument-error 
+     'validate-urn
+     (format "supported provider (~a)"
+             (string-join 
+              (map symbol->string (hash-keys provider-configs)) 
+              ", "))
+     provider))
+  
+  (when (and model (not (valid-model? provider model)))
+    (raise-argument-error 
+     'validate-urn
+     (format "supported model for provider ~a (~a)"
+             provider
+             (string-join (get-available-models provider) ", "))
+     model)))
+
+(module+ test
+  (test-case "URN parsing"
+    (define urn (parse-llm-urn "llm:openai:gpt-4"))
+    (check-equal? (llm-urn-provider urn) 'openai)
+    (check-equal? (llm-urn-model urn) "gpt-4"))
+  
+  (test-case "Provider config retrieval"
+    (define config (get-provider-config 'openai))
+    (check-pred provider-config? config))
+  
+  (test-case "Model validation"
+    (check-true (valid-model? 'openai "gpt-4"))
+    (check-false (valid-model? 'openai "invalid-model"))))
