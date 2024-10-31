@@ -23,13 +23,28 @@
 ;; @field model The model identifier string
 (struct llm-urn (provider model) #:transparent)
 
+(define model-types
+  '(text-to-text       ; Traditional LLMs (input: text, output: text)
+    text-to-image      ; Image generation (input: text, output: image)
+    image-to-text      ; Image understanding (input: image, output: text)
+    text-to-speech     ; TTS (input: text, output: audio)
+    speech-to-text     ; STT (input: audio, output: text)
+    embedding          ; Text embeddings (input: text, output: vector)
+    multimodal))       ; Multiple input/output types
+
 ;; @brief Configuration for an LLM provider
 ;; @field endpoint API endpoint URL
 ;; @field api-key-env Environment variable name containing API key
 ;; @field headers-fn Function to generate request headers
 ;; @field format-fn Function to format request payload
 ;; @field parse-fn Function to parse provider response
-(struct provider-config (endpoint api-key-env headers-fn format-fn parse-fn) 
+;; @field model-types Supported model type
+(struct provider-config (endpoint 
+                        api-key-env 
+                        headers-fn 
+                        format-fn 
+                        parse-fn
+                        [model-types #:auto])
   #:transparent)
 
 ;; @brief Creates a provider configuration 
@@ -38,9 +53,21 @@
 ;; @param headers-fn Function generating request headers
 ;; @param format-request-fn Function formatting request body
 ;; @param parse-response-fn Function parsing provider response
+;; @param types Model capability
 ;; @returns A provider configuration struct
-(define (make-provider-config endpoint api-key-env headers-fn format-request-fn parse-response-fn)
-  (provider-config endpoint api-key-env headers-fn format-request-fn parse-response-fn))
+(define/contract (make-provider-config endpoint 
+                                     api-key-env 
+                                     headers-fn 
+                                     format-fn 
+                                     parse-fn
+                                     [model-types '(chat)])
+  (->* (string? string? 
+        (-> string? (listof string?))
+        (-> (listof hash?) string? string? hash?)
+        (-> hash? any/c))
+       ((listof symbol?))
+       provider-config?)
+  (provider-config endpoint api-key-env headers-fn format-fn parse-fn types))
 
 (define provider-models
   (hash 
@@ -60,7 +87,90 @@
                 "mistralai/Mixtral-8x7B-Instruct-v0.1" 
                 "codellama/CodeLlama-34b-Instruct-hf")
    'ollama '("llama2" "mistral" "codellama" "neural-chat" "gemma")
+   'lemonfox-ai '("llama-8b-chat" "llama-70b-chat" "mixtral-chat")
    'novita '("gpt-4" "gpt-3.5-turbo")))
+
+;; Model capabilities mapping
+(define model-capabilities
+  (hash
+   ;; OpenAI models
+   "gpt-4" '(text-to-text)
+   "gpt-4-turbo-preview" '(text-to-text)
+   "gpt-3.5-turbo" '(text-to-text)
+   
+   ;; Azure OpenAI models
+   "gpt-35-turbo" '(text-to-text)
+   "gpt-4-turbo" '(text-to-text)
+   
+   ;; Anyscale models
+   "mistral-7b-instruct" '(text-to-text)
+   "llama-2-70b-chat" '(text-to-text)
+   "codellama-34b-instruct" '(text-to-text)
+   
+   ;; Google models
+   "gemini-pro" '(text-to-text)
+   "gemini-pro-vision" '(text-to-text image-to-text multimodal)
+   "chat-bison" '(text-to-text)
+   
+   ;; Anthropic models
+   "claude-3-opus-20240229" '(text-to-text image-to-text multimodal)
+   "claude-3-sonnet-20240229" '(text-to-text image-to-text multimodal)
+   "claude-3-haiku-20240229" '(text-to-text)
+   
+   ;; Cohere models
+   "command" '(text-to-text)
+   "command-light" '(text-to-text)
+   "command-nightly" '(text-to-text)
+   
+   ;; Together models
+   "mistral-8x7b-instruct-v0.1" '(text-to-text)
+   "llama-2-70b-chat" '(text-to-text)
+   "yi-34b-chat" '(text-to-text)
+   
+   ;; Perplexity models
+   "mixtral-8x7b-instruct" '(text-to-text)
+   "codellama-34b-instruct" '(text-to-text)
+   "sonar-small-chat" '(text-to-text)
+   
+   ;; Mistral models
+   "mistral-tiny" '(text-to-text)
+   "mistral-small" '(text-to-text)
+   "mistral-medium" '(text-to-text)
+   "mistral-large" '(text-to-text)
+   
+   ;; Nomic models (embeddings)
+   "nomic-embed-text-v1" '(embedding)
+   "nomic-embed-text-v1.5" '(embedding)
+   
+   ;; AI21 models
+   "j2-ultra" '(text-to-text)
+   "j2-mid" '(text-to-text)
+   "j2-light" '(text-to-text)
+   
+   ;; Stability models (image generation)
+   "stable-diffusion-xl-1024-v1-0" '(text-to-image)
+   "stable-diffusion-xl-1024-v1-1" '(text-to-image)
+   
+   ;; DeepInfra models
+   "meta-llama/Llama-2-70b-chat-hf" '(text-to-text)
+   "mistralai/Mixtral-8x7B-Instruct-v0.1" '(text-to-text)
+   "codellama/CodeLlama-34b-Instruct-hf" '(text-to-text)
+   
+   ;; Ollama models
+   "llama2" '(text-to-text)
+   "mistral" '(text-to-text)
+   "codellama" '(text-to-text)
+   "neural-chat" '(text-to-text)
+   "gemma" '(text-to-text)
+   
+   ;; LemonFox AI models
+   "llama-8b-chat" '(text-to-text)
+   "llama-70b-chat" '(text-to-text)
+   "mixtral-chat" '(text-to-text)
+   
+   ;; Novita models (OpenAI compatible)
+   "gpt-4" '(text-to-text)
+   "gpt-3.5-turbo" '(text-to-text)))
 
 ;; Provider configurations
 (define provider-configs
@@ -277,6 +387,76 @@
                           messages)))
     (λ (response)
       (hash-ref response 'message)))
+    (hash
+    'moonshot
+    (provider-config
+     "https://api.moonshot.cn"
+     "MOONSHOT_API_KEY"  
+     (λ (api-key)
+       (list "Authorization" (format "Bearer ~a" api-key)))
+     (λ (messages system-message model)
+       (hash 'model (or model "moonshot-v1-8k") 
+             'messages (cons (hash 'role "system"
+                                 'content system-message)
+                             messages)))
+     (λ (response)
+       (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+
+    'siliconflow
+    (provider-config
+     "https://api.siliconflow.cn/v1"
+     "SILICONFLOW_API_KEY"
+     (λ (api-key)
+       (list "Authorization" (format "Bearer ~a" api-key)))
+     (λ (messages system-message model)
+       (hash 'model (or model "ByteDance/SDXL-Lightning")
+             'messages (cons (hash 'role "system"
+                                   'content system-message)
+                             messages)))
+     (λ (response)
+       (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+
+    'lemonfox-ai
+    (provider-config
+     "https://api.lemonfox.ai/v1"
+     "LEMONFOX_API_KEY"
+     (λ (api-key)
+       (list "Authorization" (format "Bearer ~a" api-key)))
+     (λ (messages system-message model)
+       (hash 'model (or model "zephyr-chat")
+             'messages (cons (hash 'role "system"
+                                   'content system-message)
+                             messages)))
+     (λ (response)
+       (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+
+    'deepbricks
+    (provider-config
+     "https://api.deepbricks.ai/v1"
+     "DEEPBRICKS_API_KEY"
+     (λ (api-key)
+       (list "Authorization" (format "Bearer ~a" api-key)))
+     (λ (messages system-message model)
+       (hash 'model (or model "gpt-4")
+             'messages (cons (hash 'role "system"
+                                   'content system-message)
+                             messages)))
+     (λ (response)
+       (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+
+    'voyage
+    (provider-config
+     "https://api.voyageai.com/v1"
+     "VOYAGE_API_KEY"
+     (λ (api-key)
+       (list "Authorization" (format "Bearer ~a" api-key)))
+     (λ (messages system-message model)
+       (hash 'model (or model "voyage-lite-01")
+             'messages (cons (hash 'role "system"
+                                 'content system-message)
+                           messages)))
+     (λ (response)
+       (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
 
    'novita
    (provider-config
@@ -293,9 +473,6 @@
     (λ (response)
       (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))))
 
-;; Merge the provider configurations
-(set! provider-configs (hash-union provider-configs more-providers))
-
 ;; @brief Get available models for a provider
 ;; @param provider The provider symbol
 ;; @returns List of supported model strings
@@ -311,6 +488,25 @@
 (define/contract (valid-model? provider model)
   (-> symbol? string? boolean?)
   (member model (get-available-models provider)))
+
+;; @brief Check if a model supports a specific type
+;; @param model The model identifier string
+;; @param type The type to check
+;; @returns Boolean indicating support
+(define/contract (model-supports-type? model type)
+  (-> string? symbol? boolean?)
+  (member type (get-model-types model)))
+
+;; @brief Get all models supporting a specific type for a provider
+;; @param provider The provider symbol
+;; @param type The desired model type
+;; @returns List of model strings supporting the type
+(define/contract (get-models-by-type provider type)
+  (-> symbol? symbol? (listof string?))
+  (filter 
+   (λ (model)
+     (model-supports-type? model type))
+   (get-available-models provider)))  
 
 ;; @brief Parse a LLM URN string into a structured representation
 ;; @param urn-string URN string in format "llm:provider:model"
