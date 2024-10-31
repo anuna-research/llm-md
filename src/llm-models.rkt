@@ -1,6 +1,6 @@
 #lang racket
 
-(require "llm-types.rkt"
+(require "llm-types.rkt"         
          racket/contract
          racket/string)
 
@@ -10,7 +10,6 @@
   [model-pricing-table (hash/c string? model-pricing?)]
   [provider-models (hash/c symbol? (listof string?))]
   [model-capabilities (hash/c string? model-metadata?)]
-  [provider-configs (hash/c symbol? provider-config?)]
   [model-families (hash/c symbol? (listof string?))]))
 
 ;; @title LLM Models Configuration
@@ -94,41 +93,6 @@
     #f
     "3.0")))
 
-;; @section Provider Configurations
-;; Defines API configurations and handlers for each provider
-(define provider-configs
-  (hash
-   'openai
-   (provider-config
-    "https://api.openai.com/v1/chat/completions"
-    "OPENAI_API_KEY"
-    (λ (api-key)
-      (list "Content-Type: application/json"
-            (format "Authorization: Bearer ~a" api-key)))
-    (λ (messages system-message model)
-      (hash 'model (or model "gpt-4")
-            'messages (cons (hash 'role "system"
-                                'content system-message)
-                          messages)))
-    (λ (response)
-      (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
-
-   'anthropic
-   (provider-config
-    "https://api.anthropic.com/v1/messages"
-    "ANTHROPIC_API_KEY"
-    (λ (api-key)
-      (list "Content-Type: application/json"
-            (format "x-api-key: ~a" api-key)
-            "anthropic-version: 2023-06-01"))
-    (λ (messages system-message model)
-      (hash 'model (or model "claude-3-opus-20240229")
-            'max_tokens 4096
-            'system system-message
-            'messages messages))
-    (λ (response)
-      (hash-ref (car (hash-ref response 'content)) 'text)))))
-
 ;; @section Model Families
 ;; Groups related models into families
 (define model-families
@@ -164,20 +128,26 @@
 ;; Tests
 (module+ test
   (require rackunit)
-  
+
+  (define (member? value lst)
+    (cond
+      [(empty? lst) #f]
+      [(equal? (first lst) value) #t]
+      [else (member? value (rest lst))]))
+
   (test-case "Model Context Windows"
     (check-equal? (hash-ref model-context-windows "gpt-4") 8192)
     (check-equal? (hash-ref model-context-windows "claude-3-opus-20240229") 200000))
   
   (test-case "Model Pricing"
     (let ([gpt4-pricing (hash-ref model-pricing-table "gpt-4")])
-      (check-equal? (model-pricing-input gpt4-pricing) 0.03)
-      (check-equal? (model-pricing-output gpt4-pricing) 0.06)
+      (check-equal? (model-pricing-input-price gpt4-pricing) 0.03)
+      (check-equal? (model-pricing-output-price gpt4-pricing) 0.06)
       (check-equal? (model-pricing-currency gpt4-pricing) 'USD)))
   
   (test-case "Provider Models"
-    (check-true (member "gpt-4" (hash-ref provider-models 'openai)))
-    (check-true (member "claude-3-opus-20240229" (hash-ref provider-models 'anthropic))))
+    (check-true (member? "gpt-4" (hash-ref provider-models 'openai)))
+    (check-true (member? "claude-3-opus-20240229" (hash-ref provider-models 'anthropic))))
   
   (test-case "Model Capabilities"
     (let ([gpt4-metadata (hash-ref model-capabilities "gpt-4")])

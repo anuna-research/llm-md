@@ -13,8 +13,19 @@
   [model-types (listof symbol?)]
   [error-types (listof symbol?)]
   [provider-features (listof symbol?)]
-  
+
   ;; Structures
+  [struct provider-config ([endpoint string?]
+                           [api-key-env string?]
+                           [headers-fn (-> string? (listof string?))]
+                           [format-request-fn (-> (listof hash?) string? string? hash?)]
+                           [parse-response-fn (-> hash? any/c)]
+                           [supported-types (listof symbol?)]
+                           [api-version string?]
+                           [rate-limits provider-rate-limits?]
+                           [supports-streaming? boolean?]
+                           [token-counter (-> string? exact-nonnegative-integer?)]
+                           [features (listof symbol?)])]
   [struct llm-urn ([provider symbol?]
                    [model string?])]
   [struct provider-error ([type symbol?]
@@ -49,6 +60,33 @@
 
 ;; @section Type Definitions
 ;; @brief Defines supported model types and their purposes
+
+;; @struct provider-config
+;; @brief Configuration for a provider's API
+;; @field endpoint API endpoint URL
+;; @field api-key-env Environment variable name for API key
+;; @field headers-fn Function to generate request headers
+;; @field format-request-fn Function to format request payload
+;; @field parse-response-fn Function to parse provider response 
+;; @field supported-types Supported model types
+;; @field api-version API version string
+;; @field rate-limits Rate limiting configuration
+;; @field supports-streaming? Whether streaming is supported
+;; @field token-counter Function to count tokens
+;; @field features Supported features
+(struct provider-config
+  (endpoint
+   api-key-env
+   headers-fn
+   format-request-fn
+   parse-response-fn
+   supported-types
+   api-version
+   rate-limits
+   supports-streaming?
+   token-counter
+   features)
+  #:transparent)
 
 ;; @constant model-types
 ;; @brief List of supported model types
