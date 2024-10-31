@@ -1,19 +1,37 @@
 #lang racket
 
+;; @title LLM Providers Configuration
+;; @description Manages configurations and metadata for LLM service providers
+;; @author Hugo O'Connor
+;; @version 1.0
+
 (require "llm-types.rkt"
+         "llm-models.rkt"
          racket/contract)
 
 (provide 
  (contract-out
-  [provider-config? (-> any/c boolean?)]
-  [provider-rate-limits? (-> any/c boolean?)]
-  [provider-features? (-> any/c boolean?)]
+  [struct provider-rate-limits ([requests-per-minute exact-positive-integer?]
+                               [tokens-per-minute exact-positive-integer?]
+                               [max-parallel-requests exact-positive-integer?])]
+  [struct provider-config ([endpoint string?]
+                          [api-key-env string?]
+                          [headers-fn (-> string? (listof string?))]
+                          [format-request-fn (-> (listof hash?) string? string? hash?)]
+                          [parse-response-fn (-> hash? any/c)]
+                          [supported-types (listof symbol?)]
+                          [api-version string?]
+                          [rate-limits provider-rate-limits?]
+                          [supports-streaming boolean?]
+                          [token-counter (-> string? exact-nonnegative-integer?)]
+                          [features (listof symbol?)])]
   [get-provider-config (-> (or/c llm-urn? symbol?) provider-config?)]
   [get-provider-rate-limits (-> symbol? provider-rate-limits?)]
   [get-provider-features (-> symbol? (listof symbol?))]
   [get-available-models (-> symbol? (listof string?))]
   [valid-model? (-> symbol? string? boolean?)]))
 
+;; @section Rate Limits Structure
 ;; @brief Represents rate limits for a provider
 ;; @field requests-per-minute Maximum requests per minute
 ;; @field tokens-per-minute Maximum tokens per minute
@@ -24,6 +42,7 @@
    max-parallel-requests)
   #:transparent)
 
+;; @section Provider Configuration Structure
 ;; @brief Represents provider configuration
 ;; @field endpoint API endpoint URL
 ;; @field api-key-env Environment variable name for API key
@@ -50,12 +69,12 @@
    features)
   #:transparent)
 
-;; @brief Provider rate limits table
+;; @section Provider Tables
+;; Rate limits for each provider
 (define provider-rate-limits-table
-  (hash
-   'openai (provider-rate-limits 3500 250000 50)
-   'anthropic (provider-rate-limits 5000 300000 100)
-   'google (provider-rate-limits 3000 250000 50)))
+  (hash 'openai (provider-rate-limits 3500 250000 50)
+        'anthropic (provider-rate-limits 5000 300000 100)
+        'google (provider-rate-limits 3000 250000 50)))
 
 ;; @brief Provider features table
 (define provider-features-table
@@ -66,9 +85,11 @@
    'mistral '(streaming)
    'nomic '(embedding)))
 
+;; @function get-provider-config
 ;; @brief Get provider configuration
 ;; @param urn Provider symbol or LLM URN
 ;; @return Provider configuration struct
+;; @example (get-provider-config 'openai)
 (define/contract (get-provider-config urn)
   (-> (or/c llm-urn? symbol?) provider-config?)
   (define provider 
@@ -131,32 +152,55 @@
     (check-true (valid-model? 'openai "gpt-4"))
     (check-false (valid-model? 'openai "invalid-model"))))
 
-;; Provider configurations implementations would follow here
+;; @section Provider Configurations
 (define provider-configs
-  (hash 'openai
-        (provider-config
-         "https://api.openai.com/v1/chat/completions"
-         "OPENAI_API_KEY"
-         (λ (api-key)
-           (list "Content-Type: application/json"
-                 (format "Authorization: Bearer ~a" api-key)))
-         (λ (messages system-message model)
-           (hash 'model (or model "gpt-4")
-                 'messages (cons (hash 'role "system"
-                                     'content system-message)
-                               messages)))
-         (λ (response)
-           (hash-ref (hash-ref (car (hash-ref response 'choices)) 
-                              'message) 
-                    'content))
-         '(text-to-text multimodal)
-         "2024-01"
-         (hash-ref provider-rate-limits-table 'openai)
-         #t
-         token-counter
-         (hash-ref provider-features-table 'openai))
+  (hash
+   'openai
+   (provider-config
+    "https://api.openai.com/v1/chat/completions"
+    "OPENAI_API_KEY"
+    (λ (api-key)
+      (list "Content-Type: application/json"
+            (format "Authorization: Bearer ~a" api-key)))
+    (λ (messages system-message model)
+      (hash 'model (or model "gpt-4")
+            'messages (cons (hash 'role "system"
+                                'content system-message)
+                          messages)))
+    (λ (response)
+      (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content))
+    '(text-to-text multimodal)
+    "2024-01"
+    (hash-ref provider-rate-limits-table 'openai)
+    #t
+    (λ (text) (* (string-length text) 4)) ; Simplified token counter
+    (hash-ref provider-features-table 'openai))
         ;; Additional providers would be defined here
-        ))
+   ))
+
+
+(module+ test
+  (require rackunit)
+
+  (test-case "Provider rate limits"
+    (check-equal? 
+     (provider-rate-limits-requests-per-minute
+      (get-provider-rate-limits 'openai))
+     3500)
+    (check-equal?
+     (provider-rate-limits-tokens-per-minute
+      (get-provider-rate-limits 'anthropic))
+     300000))
+
+  (test-case "Provider features"
+    (check-true (member 'streaming (get-provider-features 'openai)))
+    (check-false (member 'streaming (get-provider-features 'nomic))))
+
+  (test-case "Configuration validation"
+    (define config (get-provider-config 'openai))
+    (check-pred provider-config? config)
+    (check-equal? (provider-config-api-version config) "2024-01")))
+
 
 ;; ;;;
 ;; (provide 
