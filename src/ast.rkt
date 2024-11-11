@@ -406,7 +406,7 @@
 
   ;; Add tests for new structures
   (test-case "Agent Label"
-             (define label (agent-label (agent-id "User")))
+             (define label (agent-label "User"))
              (check-true (agent-label? label)))
 
   (test-case "Node Reference"
@@ -418,7 +418,7 @@
              (check-true (variable-operation? var-op)))
 
   (test-case "Arithmetic Expression"
-             (define arith-expr (arithmetic-expression 5 '+ 3))
+             (define arith-expr (arithmetic-expression (text-content "5") "+" (text-content "3")))
              (check-true (arithmetic-expression? arith-expr)))
 
   (test-case "Assignment"
@@ -433,9 +433,10 @@
 
   ;; Update existing tests if needed
   (test-case "Updated Agent Element"
-             (define agent-elem (agent-element (agent-label (agent-id "User"))
+             (define agent-elem (agent-element 
                                                (agent (agent-id "Assistant"))
-                                               (operation 'sequential)))
+                                               (operation 'sequential)
+                                               (agent-label "User")))
              (check-true (agent-element? agent-elem)))
 
   ;; Example of creating an agent identifier
@@ -445,10 +446,9 @@
   ;; Example of creating a message content item
   (define content-item (text-content "Hello, world!"))
   ;; Example of creating an agent element
-  (define agent-elem (agent-element agent1 #f))
+  (define agent-elem (agent-element agent1 (operation 'sequential) #f))
   ;; Example of creating a message
-  (define msg (message (agent-chain (list agent-elem))
-                       (list content-item)))
+  (define msg (message))
 
   ;; Assertions
   (check-true (agent-id? agent1-id))
