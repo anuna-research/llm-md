@@ -6,15 +6,88 @@
 ;; @author Hugo O'Connor, Anuna Research
 
 (require "ast.rkt"
+         "parser.rkt"
          racket/contract
          racket/match)
 
-;; Provide the main interface functions with contracts
 (provide
+ with-profiling ; macro
  (contract-out
+  ;; Core structures
+  [struct agent-state
+    ([id string?]
+     [context hash?]
+     [history list?]
+     [last-access number?])]
+
+  [struct environment
+    ([bindings hash?]
+     [parent (or/c environment? #f)])]
+
+  [struct execution-context
+    ([current-agent string?]
+     [flow-type symbol?]
+     [parent-context (or/c execution-context? #f)]
+     [variables environment?])]
+
+  ;; Constructor functions
+  [make-environment (->* () ((or/c environment? #f)) environment?)]
+  [make-execution-context (->* (string?) ((or/c execution-context? #f)) execution-context?)]
+  [make-agent-state (-> string? agent-state?)]
+
+  ;; Core interpreter functions
   [interpret-llm-md (-> llm-md-file? any/c)]
   [interpret-message (-> message? any/c)]
-  [interpret-agent-chain (-> agent-chain? any/c)]))
+  [interpret-agent-chain (-> agent-chain? any/c)]
+
+  ;; Main interface functions
+  [interpret-file (->* (path-string?)
+                       (#:debug? boolean?
+                        #:profile? boolean?)
+                       any/c)]
+  [interpret-string (->* (string?)
+                         (#:debug? boolean?
+                          #:profile? boolean?)
+                         any/c)]
+
+  ;; Context management
+  [current-execution-context (parameter/c (or/c execution-context? #f))]
+
+  ;; Environment management
+  [lookup-variable (-> string? environment? any/c)]
+  [set-variable! (-> string? any/c environment? void?)]
+
+  ;; Debugging and profiling
+  [enable-debug-output? (parameter/c boolean?)]
+  [enable-profiling? (parameter/c boolean?)]
+  [print-profile-report (-> void?)]
+  [pretty-print-ast (-> llm-md-file? void?)]
+
+  ;; Utility functions
+  [with-error-handling (-> (-> any) any)]
+
+  ;; Cache management
+  [clear-caches! (-> void?)]
+  [with-clean-caches (-> (-> any) any)]
+
+  ;; Memory management
+  [cleanup-agent-states! (-> void?)]
+
+  ;; Optimized operations
+  [optimized-lookup-variable (-> string? environment? any/c)]
+  [optimize-expression (-> any/c any/c)]
+
+  ;; Initialization and shutdown
+  [initialize-interpreter! (-> void?)]
+  [shutdown-interpreter! (-> void?)]))
+
+;; @struct environment
+;; @description Represents a variable environment with parent chain
+(struct environment
+  (bindings    ; Hash table of variable bindings
+   parent)     ; Parent environment or #f
+  #:mutable
+  #:transparent)
 
 ;; @function make-environment
 ;; @description Creates a new environment with optional parent
@@ -74,6 +147,16 @@
   (for/list ([element (agent-chain-elements chain)])
     (interpret-agent-element element env)))
 
+;; @function interpret-label
+;; @description Interprets an agent label
+;; @param label The label to interpret
+;; @param env The current environment
+;; @return The label's string value
+(define (interpret-label label env)
+  (match label
+    [(agent-label name) name]
+    [_ (error 'interpret-label "Invalid label type")]))
+
 ;; @function interpret-agent-element
 ;; @description Interprets a single agent element in a chain
 ;; @param element The agent element to interpret
@@ -95,10 +178,13 @@
 ;; @param env The current environment
 ;; @return The agent's identifier or reference value
 (define (interpret-agent agent env)
-  (match agent
-    [(agent id) (agent-id-name id)]
-    [(node-reference id) (lookup-variable (agent-id-name id) env)]
-    [_ (error 'interpret-agent "Invalid agent type")]))
+  (cond
+    [(agent? agent)
+     (agent-id-name (agent-identifier agent))]
+    [(node-reference? agent)
+     (lookup-variable (agent-id-name (node-reference-identifier agent)) env)]
+    [else
+     (error 'interpret-agent (format "Invalid agent type: ~a" agent))]))
 
 ;; @function interpret-operation
 ;; @description Interprets an operation type
@@ -319,7 +405,7 @@
              (or title text)
              url)]
     [(image alt url title)
-     (format "![~a](~a)~a"
+     (format "! [~a](~a)~a"
              alt
              url
              (if title (format " \"~a\"" title) ""))]
@@ -377,10 +463,10 @@
 ;; @field context Agent's context hash
 ;; @field history List of agent's historical actions
 (struct agent-state
-  ([id string?]
-   [context hash?]
-   [history list?]
-   [last-access number?])  ; Added for cleanup purposes
+  (id       ; agent identifier
+   context  ; agent's context hash
+   history  ; list of agent's historical actions
+   last-access) ; last access timestamp
   #:mutable
   #:transparent)
 
@@ -425,16 +511,17 @@
 
 ;; Enhanced agent interpretation with state management
 (define (interpret-agent-with-state agent env)
-  (match agent
-    [(agent id)
-     (define agent-id (agent-id-name id))
-     (define state (get-agent-state agent-id))
-     (log-debug "Interpreting agent: ~a" agent-id)
-     (add-to-agent-history! agent-id 'activated)
-     agent-id]
-    [(node-reference id)
-     (lookup-variable (agent-id-name id) env)]
-    [_ (error 'interpret-agent "Invalid agent type")]))
+  (cond
+    [(agent? agent)
+     (let* ([id (agent-identifier agent)]
+            [agent-id (agent-id-name id)]
+            [state (get-agent-state agent-id)])
+       (log-debug "Interpreting agent: ~a" agent-id)
+       (add-to-agent-history! agent-id 'activated)
+       agent-id)]
+    [(node-reference? agent)
+     (lookup-variable (agent-id-name (node-reference-identifier agent)) env)]
+    [else (error 'interpret-agent "Invalid agent type")]))
 
 ;; Command execution with hooks
 (define-syntax-rule (with-command-hooks body ...)
@@ -509,12 +596,13 @@
 ;; @field parent-context The parent execution context
 ;; @field variables The current variable environment
 (struct execution-context
-  ([current-agent string?]
-   [flow-type symbol?]
-   [parent-context (or/c execution-context? #f)]
-   [variables environment?])
+  (current-agent    ; Currently executing agent
+   flow-type        ; Current flow control type
+   parent-context   ; Parent execution context
+   variables)       ; Current variable environment
   #:mutable
   #:transparent)
+
 
 ;; @function make-execution-context
 ;; @description Creates a new execution context
@@ -628,6 +716,22 @@
     [(context-message text)
      (log-debug "Interpreting context message")
      (interpret-content-item-with-context text context)]))
+
+;; @function interpret-agent-element-with-context
+;; @description Interprets an agent element with execution context
+;; @param element The agent element to interpret
+;; @param context The current execution context
+;; @return The result of agent element interpretation with context
+(define (interpret-agent-element-with-context element context)
+  (match element
+    [(agent-element agent operation label)
+     (let ([agent-result (interpret-agent-with-state agent
+                                                     (execution-context-variables context))])
+       (when operation
+         (interpret-operation operation (execution-context-variables context)))
+       (when label
+         (interpret-label label (execution-context-variables context)))
+       agent-result)]))
 
 (define (interpret-agent-chain-with-context chain context)
   (match (agent-chain-elements chain)
@@ -756,19 +860,23 @@
 (define (pretty-print-chain chain indent)
   (define indent-str (make-string indent #\space))
   (for ([element (agent-chain-elements chain)])
-    (match element
-      [(agent-element agent op label)
-       (printf "~aAgent: ~a\n" indent-str
-               (match agent
-                 [(agent id) (agent-id-name id)]
-                 [(node-reference id) (format "@~a" (agent-id-name id))]
-                 [_ "Unknown agent type"]))
-       (when op
-         (printf "~a  Operation: ~a\n" indent-str
-                 (operation-type op)))
-       (when label
-         (printf "~a  Label: ~a\n" indent-str
-                 (agent-label-name label)))])))
+    (when (agent-element? element)
+      (let ([agent-val (agent-element-agent element)]
+            [op (agent-element-operation element)]
+            [label (agent-element-label element)])
+        (printf "~aAgent: ~a\n" indent-str
+                (cond
+                  [(agent? agent-val)
+                   (agent-id-name (agent-identifier agent-val))]
+                  [(node-reference? agent-val)
+                   (format "@~a" (agent-id-name (node-reference-identifier agent-val)))]
+                  [else "Unknown agent type"]))
+        (when op
+          (printf "~a  Operation: ~a\n" indent-str
+                  (operation-type op)))
+        (when label
+          (printf "~a  Label: ~a\n" indent-str
+                  (agent-label-name label)))))))
 
 (define (pretty-print-content item indent)
   (define indent-str (make-string indent #\space))
@@ -782,7 +890,7 @@
              indent-str text url
              (if title (format " \"~a\"" title) ""))]
     [(image alt url title)
-     (printf "~aImage: ![~a](~a)~a\n"
+     (printf "~aImage: ! [~a](~a)~a\n"
              indent-str alt url
              (if title (format " \"~a\"" title) ""))]
     [(llm-md-command force? content)
@@ -837,17 +945,24 @@
 
 (define execution-times (make-hash))
 
-(define-syntax-rule (with-profiling name body ...)
-  (if (enable-profiling?)
-      (let ([start (current-inexact-milliseconds)])
-        (begin0
-          (begin body ...)
-          (let ([end (current-inexact-milliseconds)])
-            (hash-update! execution-times
-                          name
-                          (λ (old) (cons (- end start) old))
-                          '()))))
-      (begin body ...)))
+;; @function with-profiling
+;; @description Executes code with profiling if enabled
+;; @param name The name for profiling data
+;; @param body The code to execute and profile  
+;; @return The result of executing body
+(define-syntax with-profiling
+  (syntax-rules ()
+    [(_ name body ...)  ; Note the _ pattern for the macro name itself
+     (if (enable-profiling?)
+         (let ([start (current-inexact-milliseconds)])
+           (begin0
+             (begin body ...)
+             (let ([end (current-inexact-milliseconds)])
+               (hash-update! execution-times
+                           name  ; Remove quote since name should be a symbol
+                           (λ (old) (cons (- end start) old))
+                           '()))))
+         (begin body ...))]))
 
 (define (print-profile-report)
   (when (enable-profiling?)
@@ -941,60 +1056,12 @@ Hello!
                                   #:profile? #t)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Extended Exports
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-(provide
- (contract-out
-  [interpret-llm-md (-> llm-md-file? any/c)]
-  [interpret-message (-> message? any/c)]
-  [interpret-agent-chain (-> agent-chain? any/c)]
-
-  ;; Main interface functions
-  [interpret-file (->* (path-string?)
-                       (#:debug? boolean?
-                        #:profile? boolean?)
-                       any/c)]
-  [interpret-string (->* (string?)
-                         (#:debug? boolean?
-                          #:profile? boolean?)
-                         any/c)]
-
-  ;; Context management
-  [make-execution-context (->* (string?)
-                               ((or/c execution-context? #f))
-                               execution-context?)]
-  [current-execution-context (parameter/c (or/c execution-context? #f))]
-
-  ;; Environment management
-  [make-environment (->* ()
-                         ((or/c environment? #f))
-                         environment?)]
-  [lookup-variable (-> string? environment? any/c)]
-  [set-variable! (-> string? any/c environment? void?)]
-
-  ;; Debugging and profiling
-  [enable-debug-output? (parameter/c boolean?)]
-  [enable-profiling? (parameter/c boolean?)]
-  [print-profile-report (-> void?)]
-  [pretty-print-ast (-> llm-md-file? void?)]
-
-  ;; Utility functions
-  [with-error-handling (-> (-> any) any)]
-  [with-profiling (-> symbol? (-> any) any)]
-
-  ;; Structured types
-  [struct-out execution-context]
-  [struct-out environment]
-  [struct-out agent-state]))
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Documentation
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; (module+ doc
 ;;   (require scribble/manual)
-  
+
 ;;   (define llm-md-interpreter-doc
 ;;     (section
 ;;      "LLM-MD Interpreter"
@@ -1002,38 +1069,38 @@ Hello!
 ;;       "The LLM-MD interpreter processes abstract syntax trees (ASTs) generated by "
 ;;       "the LLM-MD parser. It supports sequential execution, fan-out/fan-in operations, "
 ;;       "variable management, and command execution.")
-     
+
 ;;      (subsection
 ;;       "Main Interface"
 ;;       (list
 ;;        @item{@racket[interpret-file] - Interprets an LLM-MD file from disk}
 ;;        @item{@racket[interpret-string] - Interprets an LLM-MD string}))
-     
+
 ;;      (subsection
 ;;       "Execution Context"
 ;;       (list
 ;;        @item{@racket[make-execution-context] - Creates a new execution context}
 ;;        @item{@racket[current-execution-context] - Parameter for the current context}
 ;;        @item{@racket[environment] - Manages variable bindings and scope}))
-     
+
 ;;      (subsection
 ;;       "Debugging and Profiling"
 ;;       (list
 ;;        @item{@racket[enable-debug-output?] - Controls debug output}
 ;;        @item{@racket[enable-profiling?] - Enables execution profiling}
 ;;        @item{@racket[print-profile-report] - Prints profiling statistics}))
-     
+
 ;;      (subsection
 ;;       "Error Handling"
 ;;       (list
 ;;        @item{@racket[with-error-handling] - Wrapper for error handling}
 ;;        @item{@racket[with-profiling] - Wrapper for profiling code blocks})))))
 
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-  ;; Implementation Notes
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Implementation Notes
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-  #|
+#|
 
 The LLM-MD interpreter implements the following key features:
 
@@ -1075,205 +1142,183 @@ Usage Example:
 
 |#
 
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-  ;; Performance Optimizations
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Performance Optimizations
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-  ;; Cache for frequently accessed variables
-  (define variable-cache (make-hash))
+;; Cache for frequently accessed variables
+(define variable-cache (make-hash))
 
-  ;; Cache for compiled expressions
-  (define expression-cache (make-hash))
+;; Cache for compiled expressions
+(define expression-cache (make-hash))
 
-  ;; @function optimized-lookup-variable
-  ;; @description Looks up a variable with caching
-  ;; @param name The variable name
-  ;; @param env The environment
-  ;; @return The variable value
-  (define (optimized-lookup-variable name env)
-    (hash-ref! variable-cache
-               (cons name env)
-               (λ () (lookup-variable name env))))
+;; @function optimized-lookup-variable
+;; @description Looks up a variable with caching
+;; @param name The variable name
+;; @param env The environment
+;; @return The variable value
+(define (optimized-lookup-variable name env)
+  (hash-ref! variable-cache
+             (cons name env)
+             (λ () (lookup-variable name env))))
 
-  ;; @function optimize-expression
-  ;; @description Optimizes an expression for repeated evaluation
-  ;; @param expr The expression to optimize
-  ;; @return The optimized expression
-  (define (optimize-expression expr)
-    (hash-ref! expression-cache
-               expr
-               (λ ()
-                 (match expr
-                   [(arithmetic-expression left op right)
-                    (let ([opt-left (optimize-expression left)]
-                          [opt-right (optimize-expression right)])
-                      (arithmetic-expression opt-left op opt-right))]
-                   [(variable name) expr]
-                   [(text-content text)
-                    (if (string->number text)
-                        (text-content text)
-                        expr)]
-                   [_ expr]))))
+;; @function optimize-expression
+;; @description Optimizes an expression for repeated evaluation
+;; @param expr The expression to optimize
+;; @return The optimized expression
+(define (optimize-expression expr)
+  (hash-ref! expression-cache
+             expr
+             (λ ()
+               (match expr
+                 [(arithmetic-expression left op right)
+                  (let ([opt-left (optimize-expression left)]
+                        [opt-right (optimize-expression right)])
+                    (arithmetic-expression opt-left op opt-right))]
+                 [(variable name) expr]
+                 [(text-content text)
+                  (if (string->number text)
+                      (text-content text)
+                      expr)]
+                 [_ expr]))))
 
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-  ;; Cache Management
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Cache Management
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-  ;; @function clear-caches!
-  ;; @description Clears all interpreter caches
-  (define (clear-caches!)
-    (hash-clear! variable-cache)
-    (hash-clear! expression-cache))
+;; @function clear-caches!
+;; @description Clears all interpreter caches
+(define (clear-caches!)
+  (hash-clear! variable-cache)
+  (hash-clear! expression-cache))
 
-  ;; @function with-clean-caches
-  ;; @description Executes code with fresh caches
-  ;; @param thunk The function to execute
-  ;; @return The result of thunk
-  (define (with-clean-caches thunk)
-    (dynamic-wind
-     clear-caches!
-     thunk
-     clear-caches!))
+;; @function with-clean-caches
+;; @description Executes code with fresh caches
+;; @param thunk The function to execute
+;; @return The result of thunk
+(define (with-clean-caches thunk)
+  (dynamic-wind
+   clear-caches!
+   thunk
+   clear-caches!))
 
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-  ;; Memory Management
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Memory Management
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-  ;; Weak hash for storing agent states
-  (define agent-states (make-weak-hash))
+;; @function cleanup-agent-states!
+;; @description Removes old agent states from memory
+(define (cleanup-agent-states!)
+  (let ([current-time (current-seconds)])
+    (for ([(id state) (in-hash agent-states)])
+      (when (> (- current-time (agent-state-last-access state)) 3600)
+        (hash-remove! agent-states id)))))
 
-  ;; @function cleanup-agent-states!
-  ;; @description Removes old agent states from memory
-  (define (cleanup-agent-states!)
-    (let ([current-time (current-seconds)])
-      (for ([(id state) (in-hash agent-states)])
-        (when (> (- current-time (agent-state-last-access state)) 3600)
-          (hash-remove! agent-states id)))))
+;; @function touch-agent-state!
+;; @description Updates the last access time of an agent state
+;; @param state The agent state to update
+(define (touch-agent-state! state)
+  (set-agent-state-last-access! state (current-seconds)))
 
-  ;; @function touch-agent-state!
-  ;; @description Updates the last access time of an agent state
-  ;; @param state The agent state to update
-  (define (touch-agent-state! state)
-    (set-agent-state-last-access! state (current-seconds)))
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Final Test Cases
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-  ;; Final Exports and Contracts
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(module+ test
+  (test-case "Cache Management"
+             (clear-caches!)
+             (check-equal? (hash-count variable-cache) 0)
+             (check-equal? (hash-count expression-cache) 0))
 
-  (provide
-   (contract-out
-    ;; Cache management
-    [clear-caches! (-> void?)]
-    [with-clean-caches (-> (-> any) any)]
+  (test-case "Expression Optimization"
+             (define expr
+               (arithmetic-expression
+                (text-content "10")
+                "+"
+                (text-content "20")))
 
-    ;; Memory management
-    [cleanup-agent-states! (-> void?)]
+             (define optimized (optimize-expression expr))
+             (check-pred arithmetic-expression? optimized))
 
-    ;; Optimized operations
-    [optimized-lookup-variable (-> string? environment? any/c)]
-    [optimize-expression (-> any/c any/c)]))
+  (test-case "Memory Management"
+             (define state (make-agent-state "test-agent"))
+             (hash-set! agent-states "test-agent" state)
 
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-  ;; Final Test Cases
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+             (cleanup-agent-states!)
+             (check-true (hash-has-key? agent-states "test-agent"))
 
-  (module+ test
-    (test-case "Cache Management"
-               (clear-caches!)
-               (check-equal? (hash-count variable-cache) 0)
-               (check-equal? (hash-count expression-cache) 0))
+             (set-agent-state-last-access! state 0)
+             (cleanup-agent-states!)
+             (check-false (hash-has-key? agent-states "test-agent")))
 
-    (test-case "Expression Optimization"
-               (define expr
-                 (arithmetic-expression
-                  (text-content "10")
-                  "+"
-                  (text-content "20")))
+  (test-case "Optimized Variable Lookup"
+             (define env (make-environment))
+             (set-variable! "x" 42 env)
 
-               (define optimized (optimize-expression expr))
-               (check-pred arithmetic-expression? optimized))
+             (check-equal? (optimized-lookup-variable "x" env) 42)
+             ;; Second lookup should use cache
+             (check-equal? (optimized-lookup-variable "x" env) 42))
 
-    (test-case "Memory Management"
-               (define state (make-agent-state "test-agent"))
-               (hash-set! agent-states "test-agent" state)
-
-               (cleanup-agent-states!)
-               (check-true (hash-has-key? agent-states "test-agent"))
-
-               (set-agent-state-last-access! state 0)
-               (cleanup-agent-states!)
-               (check-false (hash-has-key? agent-states "test-agent")))
-
-    (test-case "Optimized Variable Lookup"
-               (define env (make-environment))
-               (set-variable! "x" 42 env)
-
-               (check-equal? (optimized-lookup-variable "x" env) 42)
-               ;; Second lookup should use cache
-               (check-equal? (optimized-lookup-variable "x" env) 42))
-
-    (test-case "Full Integration with Optimization"
-               (define input-str
-                 "User >>> Assistant
+  (test-case "Full Integration with Optimization"
+             (define input-str
+               "User >>> Assistant
 {{@x = 10}}
 {{@y = 20}}
 {{@result = @x + @y}}
 {{@result}}")
 
-               (with-clean-caches
-                   (λ ()
-                     (check-not-exn
-                      (λ ()
-                        (interpret-string input-str
-                                          #:debug? #t
-                                          #:profile? #t)))))))
+             (with-clean-caches
+                 (λ ()
+                   (check-not-exn
+                    (λ ()
+                      (interpret-string input-str
+                                        #:debug? #t
+                                        #:profile? #t)))))))
 
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-  ;; Cleanup and Shutdown
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Cleanup and Shutdown
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-  ;; @function initialize-interpreter!
-  ;; @description Initializes the interpreter
-  (define (initialize-interpreter!)
-    (clear-caches!)
-    (cleanup-agent-states!)
-    (log-info "Interpreter initialized"))
+;; @function initialize-interpreter!
+;; @description Initializes the interpreter
+(define (initialize-interpreter!)
+  (clear-caches!)
+  (cleanup-agent-states!)
+  (log-info "Interpreter initialized"))
 
-  ;; @function shutdown-interpreter!
-  ;; @description Performs cleanup when shutting down the interpreter
-  (define (shutdown-interpreter!)
-    (clear-caches!)
-    (cleanup-agent-states!)
-    (log-info "Interpreter shutdown complete"))
+;; @function shutdown-interpreter!
+;; @description Performs cleanup when shutting down the interpreter
+(define (shutdown-interpreter!)
+  (clear-caches!)
+  (cleanup-agent-states!)
+  (log-info "Interpreter shutdown complete"))
 
-  ;; Register cleanup procedure
-  (when (equal? (system-type 'vm) 'racket)
-    (register-finalizer interpreter-logger shutdown-interpreter!))
+;; Instead of using register-finalizer, we'll use plumber to handle cleanup
+(define interpreter-plumber (make-plumber))
+(plumber-add-flush! interpreter-plumber
+                    (lambda (p)
+                      (shutdown-interpreter!)))
 
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-  ;; Module Initialization
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Module Initialization
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-  (module+ main
-    (initialize-interpreter!)
-    (command-line
-     #:program "llm-md-interpreter"
-     #:once-each
-     [("-d" "--debug") "Enable debug output"
-                       (enable-debug-output? #t)]
-     [("-p" "--profile") "Enable profiling"
-                         (enable-profiling? #t)]
-     #:args (filename)
-     (interpret-file filename
-                     #:debug? (enable-debug-output?)
-                     #:profile? (enable-profiling?))))
+(module+ main
+  (initialize-interpreter!)
+  (command-line
+   #:program "llm-md-interpreter"
+   #:once-each
+   [("-d" "--debug") "Enable debug output"
+                     (enable-debug-output? #t)]
+   [("-p" "--profile") "Enable profiling"
+                       (enable-profiling? #t)]
+   #:args (filename)
+   (interpret-file filename
+                   #:debug? (enable-debug-output?)
+                   #:profile? (enable-profiling?))
+   ;; Call shutdown explicitly at end of main
+   (shutdown-interpreter!)))
 
-  ;; Provide additional exports for the main module
-  (provide
-   (contract-out
-    [initialize-interpreter! (-> void?)]
-    [shutdown-interpreter! (-> void?)]))
-
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-  ;; End of File
-  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; End of File
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
