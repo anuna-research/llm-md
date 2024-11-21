@@ -290,11 +290,11 @@
     [(variable name)
      (lookup-variable name env)]
     [(text-content text)
-     ; Try to convert string numbers to actual numbers
+     ; Only trim for number conversion attempt
      (let ([num (string->number (string-trim text))])
        (if num
            num
-           (string-trim text)))]
+           text))]  ; Return original text without trimming
     [(pending-response) 'pending]
     [(llm-md-command force? content)
      (interpret-command content force? env)]
@@ -308,7 +308,7 @@
 ;; @return The result of the operation
 (define (apply-operator op left right)
   (case op
-    [(".") ; String concatenation
+    [(".") ; String concatenation - preserve original spacing
      (string-append (->string left) (->string right))]
     [("+") (+ (convert-to-number left) (convert-to-number right))]
     [("-") (- (convert-to-number left) (convert-to-number right))]
@@ -319,9 +319,9 @@
 ;; Helper function to convert values to strings
 (define (->string v)
   (cond
-    [(string? v) v]
+    [(string? v) v]  ; Keep original string with spaces
     [(number? v) (number->string v)]
-    [(text-content? v) (text-content-text v)]
+    [(text-content? v) (text-content-text v)]  ; Keep original text content without trimming
     [else (format "~a" v)]))
 
 ;; @function variable-name
