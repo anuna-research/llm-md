@@ -948,7 +948,7 @@
 ;; @function with-profiling
 ;; @description Executes code with profiling if enabled
 ;; @param name The name for profiling data
-;; @param body The code to execute and profile  
+;; @param body The code to execute and profile
 ;; @return The result of executing body
 (define-syntax with-profiling
   (syntax-rules ()
@@ -959,9 +959,9 @@
              (begin body ...)
              (let ([end (current-inexact-milliseconds)])
                (hash-update! execution-times
-                           name  ; Remove quote since name should be a symbol
-                           (λ (old) (cons (- end start) old))
-                           '()))))
+                             name  ; Remove quote since name should be a symbol
+                             (λ (old) (cons (- end start) old))
+                             '()))))
          (begin body ...))]))
 
 (define (print-profile-report)
@@ -975,7 +975,7 @@
       (printf "~a:\n" name)
       (printf "  Calls: ~a\n" (length times-list))
       (printf "  Average: ~ams\n" (real->decimal-string avg 2))
-      (printf "  Maximum: ~ams\n" (real->decimal-string maxval 2)) 
+      (printf "  Maximum: ~ams\n" (real->decimal-string maxval 2))
       (printf "  Minimum: ~ams\n" (real->decimal-string minval 2)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -998,20 +998,34 @@
           (print-profile-report))
         result))))
 
+;; @function interpret-string 
+;; @description Interprets an LLM-MD string
+;; @param str The input string to interpret
+;; @param debug? Optional flag to enable debug output 
+;; @param profile? Optional flag to enable profiling
+;; @return The result of interpretation
 (define (interpret-string str #:debug? [debug? #f] #:profile? [profile? #f])
   (parameterize ([enable-debug-output? debug?]
                  [enable-profiling? profile?])
     (with-profiling 'total-interpretation
-      (let* ([ast-and-pos (with-input-from-string str 
-                           (λ () (parse-llm-md (current-input-port))))]
-             [ast (car ast-and-pos)])
-        (debug-print "Parsed AST:\n")
-        (when debug?
-          (pretty-print-ast ast))
-        (let ([result (interpret-llm-md-with-context ast)])
-          (when profile?
-            (print-profile-report))
-          result)))))
+      (with-error-handling
+       (λ ()
+         ;; Use let-values to properly receive all return values from parse-llm-md
+         (let-values ([(ast start-pos end-pos)
+                      (with-input-from-string str
+                        (λ () (parse-llm-md (current-input-port))))])
+           (debug-print "Parsed AST:\n")
+           (when debug?
+             (pretty-print-ast ast))
+           
+           ;; Get just the interpretation result
+           (define result (interpret-llm-md-with-context ast))
+           
+           (when profile?
+             (print-profile-report))
+           
+           ;; Return only the result value
+           result))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Additional Test Cases for Main Interface
@@ -1022,29 +1036,33 @@
              (define input-str
                "User >>> Assistant
 Hello, world!")
-             
+
              (check-not-exn
               (λ () (interpret-string input-str #:debug? #t)))
-             
+
              (check-not-exn
               (λ () (interpret-string input-str #:profile? #t))))
-  
+
   (test-case "Profile Report"
              (parameterize ([enable-profiling? #t])
                (with-profiling 'test
                  (sleep 0.1))
                (check-not-exn
                 (λ () (print-profile-report)))))
-  
+
   (test-case "Debug Output"
              (parameterize ([enable-debug-output? #t])
                (check-not-exn
                 (λ () (debug-print "Test debug output: ~a\n" "success")))))
-  
+
   (test-case "Full Integration"
              (define input-str
-               "User >>> Assistant\nHello!\n{{@name = \"Alice\"}}\n{{@greeting = \"Hello, \" + @name}}\n{{@greeting}}")
-             
+               "User >>> Assistant
+    Hello!
+    {{name = \"Alice\"}}
+    {{greeting = \"Hello, \" + name}}
+    {{greeting}}")
+
              (check-not-exn
               (λ ()
                 (interpret-string input-str #:debug? #t #:profile? #t)))))
