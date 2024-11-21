@@ -17,17 +17,17 @@
  exn:fail:llm-md
  exn:fail:llm-md?)
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Exception Definitions
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (struct exn:fail:llm-md exn:fail:syntax (token start-pos end-pos)
   #:transparent
   #:constructor-name make-exn:fail:llm-md)
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helper Functions
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define (extract-value pos-token)
   (printf "extract-value ~a \n\n" pos-token)
@@ -43,9 +43,9 @@
         stack)
    " "))
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Parser Definition
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; @brief Parses an LLM-MD file from the given input port.
 ;; @param [input-port input-port?] The input port to read from.
@@ -70,7 +70,6 @@
   (if (llm-md-file? parse-result)
       (values parse-result start-pos end-pos)
       (error 'parse-llm-md "Parser did not return an llm-md-file struct")))
-
 
 ;; Add precedence declarations here
 (define llm-md-parser
@@ -184,14 +183,7 @@
      [(comment) $1]
      [(ESCAPED-TEXT TEXT ESCAPED-TEXT) (escaped-text $2)]
      [(NEWLINE) (newline-content)]
-     [(key-value-pairs) $1])
- 
-    (key-value-pairs
-     [(key-value) (list $1)]
-     [(key-value NEWLINE key-value-pairs) (cons $1 $3)])
-
-    (key-value
-     [(TEXT EQUALS value) (cons $1 $3)])
+     )
 
     (value
      [(TEXT) $1]
@@ -220,11 +212,11 @@
 
     (command-content
      [(control-statement) $1]
+     [(assignment) $1]
      [(variable-operation) $1]
      [(shell-command) $1]
      [(PENDING-RESPONSE) (pending-response)]
      [(comment) $1]
-     [(assignment) $1]
      [(VARIABLE-NAME) (variable $1)]
      [(TEXT) (text-content $1)])
 
@@ -234,9 +226,7 @@
 
     (variable-operation
      [(VARIABLE-NAME expression)
-      (variable-operation $1 $2)]
-     [(VARIABLE-NAME EQUALS expression)
-      (assignment (variable $1) '= $3)])
+      (variable-operation $1 $2)])
 
     (expression
      [(arithmetic-expression) $1]
@@ -273,11 +263,12 @@
     (comment
      [(COMMENT-START TEXT NEWLINE) (comment $2)])
 
-    )))
+    ))
+  )
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helper Functions for Parser Actions
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (define (combine-agent-chains chain1 op chain2)
   (agent-chain
