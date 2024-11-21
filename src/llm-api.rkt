@@ -14,10 +14,10 @@
   [struct conversation ([messages (listof hash?)]
                        [system-message string?])]
   [make-conversation (-> (listof hash?) string? conversation?)]
-  [send-prompt (-> (or/c string? llm-urn?) ; provider or URN
-                   conversation? ; conversation data
-                   string? ; optional model override
-                   any/c)])) ; provider-specific response
+  [send-prompt (-> (or/c string? llm-urn?) 
+                  conversation? 
+                  string? 
+                  any/c)]))
 
 ;; @brief Represents a conversation with an LLM
 ;; @field messages List of message hashes with role and content
@@ -78,7 +78,7 @@
   ; Format request data
   (define request-body
     (jsexpr->string
-     ((provider-config-format-fn config)
+     ((provider-config-format-request-fn config) ; Use format-request-fn instead of format-fn
       (conversation-messages conv)
       (conversation-system-message conv)
       model)))
@@ -99,39 +99,39 @@
   (cond
     [(equal? (substring (number->string status) 0 1) "2")
      ; Success - parse response using provider's parser
-     ((provider-config-parse-fn config)
+     ((provider-config-parse-response-fn config) ; Use parse-response-fn instead of parse-fn
       (string->jsexpr response-body))]
     [else
      ; Error - return error message
      (raise-user-error 'send-prompt
-                       "API request failed: ~a"
-                       response-body)]))
+                      "API request failed: ~a"
+                      response-body)]))
 
 (module+ test
   (require rackunit)
   
   (test-case "conversation creation"
-    (define msgs 
-      (list (hash 'role "user" 
-                  'content "Hello")))
-    
-    (define conv 
-      (make-conversation msgs "Be helpful"))
-    
-    (check-equal? (conversation-messages conv) msgs)
-    (check-equal? (conversation-system-message conv) "Be helpful"))
+             (define msgs 
+               (list (hash 'role "user" 
+                          'content "Hello")))
+             
+             (define conv 
+               (make-conversation msgs "Be helpful"))
+             
+             (check-equal? (conversation-messages conv) msgs)
+             (check-equal? (conversation-system-message conv) "Be helpful"))
   
   (test-case "invalid message format"
-    (check-exn
-     exn:fail?
-     (λ () 
-       (make-conversation
-        (list (hash 'invalid "key"))
-        "test"))))
+             (check-exn
+              exn:fail?
+              (λ () 
+                (make-conversation
+                 (list (hash 'invalid "key"))
+                 "test"))))
   
   (test-case "missing API key"
-    (check-exn
-     exn:fail?
-     (λ ()
-       (send-prompt 'openai
-                   (make-conversation '() "test"))))))
+             (check-exn
+              exn:fail?
+              (λ ()
+                (send-prompt 'openai
+                            (make-conversation '() "test")))))) 
