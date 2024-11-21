@@ -5,7 +5,9 @@
          net/http-client
          racket/contract
          racket/match
-         "llm-providers.rkt")
+         "llm-providers.rkt"
+         "llm-types.rkt"
+         "llm-utils.rkt")
 
 (provide 
  (contract-out

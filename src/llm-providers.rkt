@@ -93,7 +93,7 @@
 ;; @return Boolean indicating validity
 (define/contract (valid-model? provider model)
   (-> symbol? string? boolean?)
-  (member model (get-available-models provider)))
+  (if (member model (get-available-models provider)) #t #f))
 
 ;; @section Provider Configurations
 ;; Defines API configurations and handlers for each provider

@@ -9,4 +9,5 @@
                "http"
                "parser-tools-lib"
                "toml"
+               "uri-old"
                ))
