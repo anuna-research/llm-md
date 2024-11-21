@@ -218,9 +218,8 @@
     [(? pair?) (map (λ (x) (interpret-content-item x env)) item)]
     [_ (error 'interpret-content-item "Invalid content item")]))
 
-
 ;; @function interpret-command
-;; @description Interprets an LLM-MD command
+;; @description Interprets an LLM-MD command with improved type handling
 ;; @param cmd The command to interpret
 ;; @param force? Whether to force execution of shell commands
 ;; @param env The current environment
@@ -233,55 +232,97 @@
                    `(shell (@ (type ,shell) (command ,command)))
                    `(shell (@ (command ,command))))))]
     [(variable-operation name value)
-     (set-variable! name (interpret-expression value env) env)]
+     (let ([evaluated-value (interpret-expression value env)])
+       ; Try to convert string numbers to actual numbers when setting variables
+       (set-variable! name evaluated-value env)
+       evaluated-value)]
     [(assignment var op value)
-     (set-variable! (variable-name var)
-                    (interpret-expression value env)
-                    env)]
+     (let ([evaluated-value (interpret-expression value env)])
+       (set-variable! (variable-name var)
+                     evaluated-value
+                     env)
+       evaluated-value)]
     [(return-statement expr)
      (interpret-expression expr env)]
     [(break-statement) 'break]
     [(continue-statement) 'continue]
     [(pending-response) 'pending]
     [(variable name) (lookup-variable name env)]
-    [(text-content text) text]))
+    [(text-content text) 
+     ; Try to convert string numbers to actual numbers in text content
+     (let ([num (string->number (string-trim text))])
+       (if num
+           num
+           (string-trim text)))]))
 
-;; @function interpret-expression
-;; @description Interprets an expression in the LLM-MD language
+;; @function convert-to-number
+;; @description Safely converts a value to a number with proper type checking
+;; @param val The value to convert
+;; @return The converted number
+(define (convert-to-number val)
+  (cond
+    [(number? val) val]
+    [(string? val) 
+     (define trimmed (string-trim val))
+     (define num (string->number trimmed))
+     (if num 
+         num
+         (raise-argument-error 'convert-to-number 
+                "string representing a number"
+                val))]
+    [(text-content? val)
+     (convert-to-number (text-content-text val))]
+    [else (raise-argument-error 'convert-to-number 
+                "value convertible to number"
+                val)]))
+
+; @function interpret-expression
+;; @description Interprets an expression in the LLM-MD language with improved type handling
 ;; @param expr The expression to interpret
 ;; @param env The current environment
 ;; @return The evaluated expression result
 (define (interpret-expression expr env)
   (match expr
     [(arithmetic-expression left op right)
-     (define left-val (interpret-expression left env))
-     (define right-val (interpret-expression right env))
-     (apply-operator op left-val right-val)]
+     (let ([left-val (interpret-expression left env)]
+           [right-val (interpret-expression right env)])
+       (apply-operator op left-val right-val))]
     [(variable name)
      (lookup-variable name env)]
     [(text-content text)
-     (or (string->number text) text)]
+     ; Try to convert string numbers to actual numbers
+     (let ([num (string->number (string-trim text))])
+       (if num
+           num
+           (string-trim text)))]
     [(pending-response) 'pending]
     [(llm-md-command force? content)
      (interpret-command content force? env)]
     [_ expr]))
 
 ;; @function apply-operator
-;; @description Applies an arithmetic operator to two operands
+;; @description Applies an arithmetic operator to two operands with improved type checking
 ;; @param op The operator as a string
 ;; @param left The left operand
 ;; @param right The right operand
 ;; @return The result of the operation
 (define (apply-operator op left right)
-  (define op-func
-    (match op
-      ["+" +]
-      ["-" -]
-      ["*" *]
-      ["/" /]
-      ["." string-append]  ; String concatenation
-      [_ (error 'apply-operator "Unknown operator: ~a" op)]))
-  (op-func left right))
+  (case op
+    [(".") ; String concatenation
+     (string-append (->string left) (->string right))]
+    [("+") (+ (convert-to-number left) (convert-to-number right))]
+    [("-") (- (convert-to-number left) (convert-to-number right))]
+    [("*") (* (convert-to-number left) (convert-to-number right))]
+    [("/") (/ (convert-to-number left) (convert-to-number right))]
+    [else (error 'apply-operator "Unknown operator: ~a" op)]))
+
+;; Helper function to convert values to strings
+(define (->string v)
+  (cond
+    [(string? v) v]
+    [(number? v) (number->string v)]
+    [(text-content? v) (text-content-text v)]
+    [else (format "~a" v)]))
 
 ;; @function variable-name
 ;; @description Extracts the name from a variable structure
@@ -298,6 +339,50 @@
 
 (module+ test
   (require rackunit)
+
+  (test-case "Arithmetic Expression Handling"
+             (define env (make-environment))
+
+             ; Test basic arithmetic with whitespace
+             (check-equal?
+              (interpret-expression
+               (arithmetic-expression
+                (text-content " 10 ")
+                "+"
+                (text-content " 20 "))
+               env)
+              30)
+
+             ; Test string concatenation
+             (check-equal?
+              (interpret-expression
+               (arithmetic-expression
+                (text-content "Hello")
+                "."
+                (text-content "World"))
+               env)
+              "HelloWorld")
+
+             ; Test mixed number and string concatenation
+             (check-equal?
+              (interpret-expression
+               (arithmetic-expression
+                (text-content "Count: ")
+                "."
+                (text-content "42"))
+               env)
+              "Count: 42")
+
+             ; Test error handling for invalid number conversion
+             (check-exn
+              exn:fail?
+              (λ ()
+                (interpret-expression
+                 (arithmetic-expression
+                  (text-content "abc")
+                  "+"
+                  (text-content "10"))
+                 env))))
 
   (test-case "Basic Message Interpretation"
              (define basic-msg
