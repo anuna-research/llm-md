@@ -84,8 +84,6 @@
     (nonassoc DOUBLE-NEWLINE)
     (nonassoc COMMAND-END)
     (right EQUALS)
-    (left PLUS MINUS)      ; Define separate tokens for operators
-    (left TIMES DIVIDE)    ; Higher precedence
     (right FAN-IN)
     (right SEQUENTIAL-FLOW)
     (right FAN-OUT))
@@ -229,23 +227,10 @@
       (variable-operation $1 $2)])
 
     (expression
-     [(arithmetic-expression) $1]
      [(TEXT) (text-content $1)]
      [(VARIABLE-NAME) (variable $1)]
      [(PENDING-RESPONSE) (pending-response)]
      [(llm-md-command) $1])
-
-    (arithmetic-expression
-     [(arithmetic-expression PLUS arithmetic-expression)
-      (arithmetic-expression $1 "+" $3)]
-     [(arithmetic-expression MINUS arithmetic-expression)
-      (arithmetic-expression $1 "-" $3)]
-     [(arithmetic-expression TIMES arithmetic-expression)
-      (arithmetic-expression $1 "*" $3)]
-     [(arithmetic-expression DIVIDE arithmetic-expression)
-      (arithmetic-expression $1 "/" $3)]
-     [(TEXT) (text-content $1)]
-     [(VARIABLE-NAME) (variable $1)])
 
     (shell-command
      [(SHELL-COMMAND-SEPARATOR TEXT)
@@ -262,9 +247,7 @@
 
     (comment
      [(COMMENT-START TEXT NEWLINE) (comment $2)])
-
-    ))
-  )
+    )))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helper Functions for Parser Actions

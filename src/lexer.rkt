@@ -24,16 +24,13 @@
            COLON
            STRING-DELIMITER
            RETURN-KEYWORD BREAK-KEYWORD CONTINUE-KEYWORD
-           PLUS MINUS TIMES DIVIDE
            EQUALS
            EOF))
 
 (define-tokens value-tokens
-  (TEXT URI VARIABLE-NAME ARITHMETIC-OP))
+  (TEXT URI VARIABLE-NAME))
 
 (define-lex-abbrevs
-  [multiply-op (:or "*" "/")]
-  [add-op (:or "+" "-")]
   [newline-char (:or #\newline #\return)]
   [digit (:/ "0" "9")]
   [identifier-char (union lower-case upper-case digit (:or #\_ #\-))]
@@ -131,13 +128,6 @@
    ["\"" (token-STRING-DELIMITER)]
    [":" (token-COLON)]
    ["=" (token-EQUALS)]
-   ["+" (token-PLUS)]
-   ["-" (token-MINUS)]
-   ["*" (token-TIMES)]
-   ["/" (token-DIVIDE)]
-
-   [multiply-op (token-ARITHMETIC-OP lexeme)]
-   [add-op (token-ARITHMETIC-OP lexeme)]
 
    [safe-text (token-TEXT lexeme)]
    
@@ -169,6 +159,7 @@
   (define (get-token-value tok)
     (token-value (position-token-token tok)))
 
+  ;; Define lexer test cases without arithmetic expressions
   (define lexer-test-cases
     (list
      (hash 'description "Agent Identifiers (now TEXT)"
