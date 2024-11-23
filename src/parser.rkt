@@ -80,8 +80,8 @@
 
    ;; Define operator precedence and associativity
    (precs
-    (nonassoc NEWLINE)
     (right DOUBLE-NEWLINE)
+    (nonassoc NEWLINE)
     (nonassoc COMMAND-END)
     (right EQUALS)
     (right FAN-IN)
@@ -124,13 +124,13 @@
      [(messages) (llm-md-file $1)])
 
     (messages
-     [(message DOUBLE-NEWLINE messages) (cons $1 $3)]  ; Add explicit DOUBLE-NEWLINE
      [(message) (list $1)])
 
     (message
+     ;; Place the rules with separators first to resolve the conflict
      [(agent-chain DOUBLE-NEWLINE message-content)
       (agent-message $1 $3)]
-     [(agent-chain NEWLINE message-content)  ; Allow single newline
+     [(agent-chain NEWLINE message-content)
       (agent-message $1 $3)]
      [(agent-chain)
       (agent-message $1 '())])
