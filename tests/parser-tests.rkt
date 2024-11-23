@@ -159,59 +159,6 @@
     "context"))
  (check-true (agent-message? (second (llm-md-file-messages ast)))))
 
-(test-case
- "Complex message with control statements and arithmetic"
- (define input "Assistant >>> User\n\n{{@x = 5}}\n{{@y = 3}}\n{{@result = @x + @y}}\nThe result is {{@result}}.\n{{@return @result}}\n")
- (define ast (parse-input input))
- (check-true (llm-md-file? ast))
- (check-equal? (length (llm-md-file-messages ast)) 1)
- (let* ([message (first (llm-md-file-messages ast))]
-        [content (agent-message-content message)])
-   
-   ;; Now let's check each command individually without assuming positions
-   (define (find-assignment var-name)
-     (for/first ([cmd content]
-                 #:when (and (llm-md-command? cmd)
-                            (assignment? (llm-md-command-content cmd))
-                            (equal? (variable-name (assignment-variable (llm-md-command-content cmd)))
-                                  var-name)))
-       cmd))
-
-   ;; Check x assignment
-   (let ([x-cmd (find-assignment "x")])
-     (check-true (llm-md-command? x-cmd))
-     (let ([assign (llm-md-command-content x-cmd)])
-       (check-true (assignment? assign))
-       (check-equal? (variable-name (assignment-variable assign)) "x")
-       (check-equal? (text-content-text (assignment-value assign)) " 5")))
-
-   ;; Check y assignment
-   (let ([y-cmd (find-assignment "y")])
-     (check-true (llm-md-command? y-cmd))
-     (let ([assign (llm-md-command-content y-cmd)])
-       (check-true (assignment? assign))
-       (check-equal? (variable-name (assignment-variable assign)) "y")
-       (check-equal? (text-content-text (assignment-value assign)) " 3")))
-
-   ;; Check result assignment
-   (let ([result-cmd (find-assignment "result")])
-     (check-true (llm-md-command? result-cmd))
-     (let ([assign (llm-md-command-content result-cmd)])
-       (check-true (assignment? assign))
-       (check-equal? (variable-name (assignment-variable assign)) "result")
-       (let ([arith (assignment-value assign)])
-         (check-true (arithmetic-expression? arith))
-         (check-true (variable? (arithmetic-expression-left arith)))
-         (check-equal? (arithmetic-expression-operator arith) "+")
-         (check-true (variable? (arithmetic-expression-right arith))))))
-
-   ;; Check return statement
-   (let ([return-cmd (list-ref content (sub1 (sub1(length content))))])
-     (check-true (llm-md-command? return-cmd))
-     (let ([ret-stmt (llm-md-command-content return-cmd)])
-       (check-true (return-statement? ret-stmt))
-       (check-true (variable? (return-statement-expression ret-stmt)))))))
-
 ;; New Tests for Additional AST Structures
 
 (test-case
@@ -252,36 +199,6 @@
    (check-equal? 
     (agent-id-name (node-reference-identifier (agent-element-agent (second elements))))
     "PreviousAssistant")))
-
-(test-case
- "Arithmetic expression"
- (define input "User >>> Assistant\n\n{{@result = 5 + 3 * 2}}\n")
- (define ast (parse-input input))
- (let* ([message (first (llm-md-file-messages ast))]
-        [content (agent-message-content message)]
-        [command (first content)]
-        [assignment (llm-md-command-content command)])
-   
-   (check-true (llm-md-command? command))
-   (check-true (assignment? assignment))
-   (check-equal? (variable-name (assignment-variable assignment)) "result")
-   
-   (let ([expr (assignment-value assignment)])
-     (check-true (arithmetic-expression? expr))
-     
-     ; The expression should be structured as: 5 + (3 * 2)
-     (check-true (arithmetic-expression? expr))
-     (check-true (text-content? (arithmetic-expression-left expr)))
-     (check-equal? (text-content-text (arithmetic-expression-left expr)) " 5 ")
-     (check-equal? (arithmetic-expression-operator expr) "+")
-     
-     (let ([right-expr (arithmetic-expression-right expr)])
-       (check-true (arithmetic-expression? right-expr))
-       (check-true (text-content? (arithmetic-expression-left right-expr)))
-       (check-equal? (text-content-text (arithmetic-expression-left right-expr)) " 3 ")
-       (check-equal? (arithmetic-expression-operator right-expr) "*")
-       (check-true (text-content? (arithmetic-expression-right right-expr)))
-       (check-equal? (text-content-text (arithmetic-expression-right right-expr)) " 2")))))
 
 ;; Error Cases
 

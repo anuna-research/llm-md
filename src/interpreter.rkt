@@ -283,10 +283,6 @@
 ;; @return The evaluated expression result
 (define (interpret-expression expr env)
   (match expr
-    [(arithmetic-expression left op right)
-     (let ([left-val (interpret-expression left env)]
-           [right-val (interpret-expression right env)])
-       (apply-operator op left-val right-val))]
     [(variable name)
      (lookup-variable name env)]
     [(text-content text)
@@ -299,22 +295,6 @@
     [(llm-md-command force? content)
      (interpret-command content force? env)]
     [_ expr]))
-
-;; @function apply-operator
-;; @description Applies an arithmetic operator to two operands with improved type checking
-;; @param op The operator as a string
-;; @param left The left operand
-;; @param right The right operand
-;; @return The result of the operation
-(define (apply-operator op left right)
-  (case op
-    [(".") ; String concatenation - preserve original spacing
-     (string-append (->string left) (->string right))]
-    [("+") (+ (convert-to-number left) (convert-to-number right))]
-    [("-") (- (convert-to-number left) (convert-to-number right))]
-    [("*") (* (convert-to-number left) (convert-to-number right))]
-    [("/") (/ (convert-to-number left) (convert-to-number right))]
-    [else (error 'apply-operator "Unknown operator: ~a" op)]))
 
 ;; Helper function to convert values to strings
 (define (->string v)
@@ -340,50 +320,6 @@
 (module+ test
   (require rackunit)
 
-  (test-case "Arithmetic Expression Handling"
-             (define env (make-environment))
-
-             ; Test basic arithmetic with whitespace
-             (check-equal?
-              (interpret-expression
-               (arithmetic-expression
-                (text-content " 10 ")
-                "+"
-                (text-content " 20 "))
-               env)
-              30)
-
-             ; Test string concatenation
-             (check-equal?
-              (interpret-expression
-               (arithmetic-expression
-                (text-content "Hello")
-                "."
-                (text-content "World"))
-               env)
-              "HelloWorld")
-
-             ; Test mixed number and string concatenation
-             (check-equal?
-              (interpret-expression
-               (arithmetic-expression
-                (text-content "Count: ")
-                "."
-                (text-content "42"))
-               env)
-              "Count: 42")
-
-             ; Test error handling for invalid number conversion
-             (check-exn
-              exn:fail?
-              (λ ()
-                (interpret-expression
-                 (arithmetic-expression
-                  (text-content "abc")
-                  "+"
-                  (text-content "10"))
-                 env))))
-
   (test-case "Basic Message Interpretation"
              (define basic-msg
                (agent-message
@@ -402,43 +338,6 @@
              (check-not-exn
               (λ () (interpret-command var-op #f env)))
              (check-equal? (lookup-variable "x" env) 42))
-
-  (test-case "Arithmetic Expressions"
-             (define env (make-environment))
-             (define expr
-               (arithmetic-expression
-                (text-content "10")
-                "+"
-                (text-content "5")))
-
-             (check-equal? (interpret-expression expr env) 15)
-
-             (define complex-expr
-               (arithmetic-expression
-                (arithmetic-expression
-                 (text-content "10")
-                 "*"
-                 (text-content "2"))
-                "+"
-                (text-content "5")))
-
-             (check-equal? (interpret-expression complex-expr env) 25))
-
-  (test-case "Command Interpretation"
-             (define env (make-environment))
-
-             (define cmd
-               (llm-md-command
-                #f
-                (variable-operation "result"
-                                    (arithmetic-expression
-                                     (text-content "10")
-                                     "+"
-                                     (text-content "5")))))
-
-             (check-not-exn
-              (λ () (interpret-content-item cmd env)))
-             (check-equal? (lookup-variable "result" env) 15))
 
   (test-case "Agent Chain Interpretation"
              (define chain
@@ -895,18 +794,7 @@
 
              (check-not-exn
               (λ () (interpret-command-with-hooks cmd #t env))))
-
-  (test-case "Error Handling"
-             (check-exn
-              exn:fail?
-              (λ ()
-                (interpret-expression
-                 (arithmetic-expression
-                  (text-content "not-a-number")
-                  "+"
-                  (text-content "5"))
-                 (make-environment)))))
-
+  
   (test-case "Variable Scoping"
              (define parent-context (make-execution-context "parent"))
              (define child-context (make-execution-context "child" parent-context))
@@ -1145,8 +1033,7 @@ Hello, world!")
                "User >>> Assistant
     Hello!
     {{name = \"Alice\"}}
-    {{greeting = \"Hello, \" + name}}
-    {{greeting}}")
+    {{name}}")
 
              (check-not-exn
               (λ ()
@@ -1268,10 +1155,6 @@ Usage Example:
              expr
              (λ ()
                (match expr
-                 [(arithmetic-expression left op right)
-                  (let ([opt-left (optimize-expression left)]
-                        [opt-right (optimize-expression right)])
-                    (arithmetic-expression opt-left op opt-right))]
                  [(variable name) expr]
                  [(text-content text)
                   (if (string->number text)
@@ -1327,16 +1210,6 @@ Usage Example:
              (check-equal? (hash-count variable-cache) 0)
              (check-equal? (hash-count expression-cache) 0))
 
-  (test-case "Expression Optimization"
-             (define expr
-               (arithmetic-expression
-                (text-content "10")
-                "+"
-                (text-content "20")))
-
-             (define optimized (optimize-expression expr))
-             (check-pred arithmetic-expression? optimized))
-
   (test-case "Memory Management"
              (define state (make-agent-state "test-agent"))
              (hash-set! agent-states "test-agent" state)
@@ -1354,23 +1227,7 @@ Usage Example:
 
              (check-equal? (optimized-lookup-variable "x" env) 42)
              ;; Second lookup should use cache
-             (check-equal? (optimized-lookup-variable "x" env) 42))
-
-  (test-case "Full Integration with Optimization"
-             (define input-str
-               "User >>> Assistant
-{{@x = 10}}
-{{@y = 20}}
-{{@result = @x + @y}}
-{{@result}}")
-
-             (with-clean-caches
-                 (λ ()
-                   (check-not-exn
-                    (λ ()
-                      (interpret-string input-str
-                                        #:debug? #t
-                                        #:profile? #t)))))))
+             (check-equal? (optimized-lookup-variable "x" env) 42)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Cleanup and Shutdown
