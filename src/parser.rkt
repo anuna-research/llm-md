@@ -81,7 +81,7 @@
    ;; Define operator precedence and associativity
    (precs
     (nonassoc NEWLINE)
-    (nonassoc DOUBLE-NEWLINE)
+    (right DOUBLE-NEWLINE)
     (nonassoc COMMAND-END)
     (right EQUALS)
     (right FAN-IN)
