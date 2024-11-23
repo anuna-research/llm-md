@@ -246,7 +246,6 @@
                        (boolean? value)
                        (pending-response? value)
                        (llm-md-command? value)
-                       (arithmetic-expression? value)
                        (variable? value)  ; Add this line
                        (text-content? value)  ; Add this line
                        (not value))
@@ -308,27 +307,6 @@
   ([name])
   #:transparent)
 
-;; Arithmetic Expression
-(struct arithmetic-expression
-  ([left]   ; Can be text-content, variable, or another arithmetic-expression
-   [operator]
-   [right]) ; Can be text-content, variable, or another arithmetic-expression
-  #:guard (lambda (left operator right name)
-            (unless (or (text-content? left)
-                       (variable? left)
-                       (arithmetic-expression? left))
-              (error 'arithmetic-expression
-                     "left operand must be text, variable, or arithmetic expression"))
-            (unless (string? operator)
-              (error 'arithmetic-expression "operator must be a string"))
-            (unless (or (text-content? right)
-                       (variable? right)
-                       (arithmetic-expression? right))
-              (error 'arithmetic-expression
-                     "right operand must be text, variable, or arithmetic expression"))
-            (values left operator right))
-  #:transparent)
-
 ;; Assignment
 (struct assignment
   ([variable]
@@ -380,12 +358,10 @@
       (pending-response? x)
       (comment? x)
       (text-content? x)
-      (variable? x)  
-      (arithmetic-expression? x)))
+      (variable? x)))
 
 (define (expression? x)
   (or (variable? x)
-      (arithmetic-expression? x)
       (number? x)
       (boolean? x)
       (string? x)
@@ -416,11 +392,7 @@
   (test-case "Variable Operation"
              (define var-op (variable-operation "x" 42))
              (check-true (variable-operation? var-op)))
-
-  (test-case "Arithmetic Expression"
-             (define arith-expr (arithmetic-expression (text-content "5") "+" (text-content "3")))
-             (check-true (arithmetic-expression? arith-expr)))
-
+  
   (test-case "Assignment"
              (define assign (assignment (variable "x") '= 42))
              (check-true (assignment? assign)))
