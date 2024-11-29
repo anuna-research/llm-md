@@ -9,31 +9,6 @@ llm-md is a little language to program large language models.
 llm-md has markdown-like syntax and an interpreter for structured conversations with large language models.
 
 llm-md provides a clean, vendor-neutral, text-editor-friendly format for LLM interactions while supporting complex agent chains, variable management, and the integration of system and network resources.
-
-## Key Features
-
-### Agent Chains and Flow Control
-
-- **Sequential Flow (`>>>`)**: Linear processing through agents
-- **Fan-Out (`>>=`)**: Distribute processing across multiple agents
-- **Fan-In (`=>>`)**: Combine results from multiple agents
-- **Agent Labeling**: Label and reference agents with `A:` and `@A`
-- **Nested Chains**: Support for parenthesized nested agent chains
-
-### Variables and Context
-
-- **Variable Definition**: `{{@var = "value"}}`
-- **Variable Reference**: `@var`
-- **Property Access**: `@var.property`
-- **Array Indexing**: `@var[index]`
-- **Special Variables**: 
-  - `@conversation`: Access to conversation metadata
-  - `@shell`: Execute shell commands
-  - `@return`, `@break`, `@continue`: Control flow
-
-### Command Blocks
-
-- **Basic Commands**: `{{command}}`
 - **Forced Execution**: `{{!!command}}`
 - **Shell Integration**: `{{@shell $ command}}`
 - **Control Flow**: Support for conditional execution and loops
@@ -124,6 +99,23 @@ urn:llm:google:gemini-pro?temperature=0.3&top_k=40
 
 # Multiple parameters
 urn:llm:openai:gpt-4?temperature=0.7&max_tokens=2000&presence_penalty=0.6&frequency_penalty=0.1
+```
+
+### Usage in Context
+
+```markdown
+context >>>
+
+model = "urn:llm:openai:gpt-4?temperature=0.7&max_tokens=2000"
+system = "You are a helpful assistant"
+```
+
+Or in agent chains:
+
+```markdown
+user >>> urn:llm:anthropic:claude-3-opus?temperature=0.9
+
+Implement a DSL called llm-md
 ```
 
 ## Installation
