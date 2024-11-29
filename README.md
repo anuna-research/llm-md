@@ -1,6 +1,6 @@
 # llm-md
 
-![llm-md logo](./docs/img/llm-md-logo-x-sm.jpg)
+![llm-md logo](./docs/img/llm-md-logo-2.png)
 
 ## Overview
 
@@ -46,14 +46,15 @@ It has markdown-like syntax and an interpreter for structured conversations with
 
 ### Context Configuration
 
-```markdown
+``` markdown 
 context >>>
 
-model: gpt-4
-system: Act as a helpful assistant
-tools:
-  search: https://api.search.com
-  database: postgres://localhost:5432
+model = "gpt-4"
+system = "Act as a helpful assistant"
+
+[tools]
+search = "https://api.search.com"
+database = "postgres://localhost:5432"
 ```
 
 ## Example Usage
