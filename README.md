@@ -93,6 +93,37 @@ Start: User >>> Controller >>= (
 Hello, {{@name}}! This is message number {{@count}}.
 ```
 
+## LLM URNs
+
+llm-md uses URNs (Uniform Resource Names) to identify LLM providers and models, with optional query parameters for customization. The URN syntax follows this pattern:
+
+```
+urn:llm:<provider>[:<model>][?param1=value1&param2=value2...]
+```
+
+### Basic Examples
+
+```markdown
+urn:llm:openai:gpt-4              # Basic OpenAI GPT-4
+urn:llm:anthropic:claude-3-opus    # Basic Anthropic Claude 3
+```
+
+### Examples with Parameters
+
+```markdown
+# OpenAI with temperature and max tokens
+urn:llm:openai:gpt-4?temperature=0.7&max_tokens=2000
+
+# Anthropic with top-p and temperature
+urn:llm:anthropic:claude-3-opus?top_p=0.9&temperature=0.8
+
+# Google with specific parameters
+urn:llm:google:gemini-pro?temperature=0.3&top_k=40
+
+# Multiple parameters
+urn:llm:openai:gpt-4?temperature=0.7&max_tokens=2000&presence_penalty=0.6&frequency_penalty=0.1
+```
+
 ## Installation
 
 ```bash
@@ -128,6 +159,39 @@ Contributions are welcome! Please see our contributing guidelines for more infor
 ## License
 
 Apache License Version 2.0,
+
+### Supported Providers
+
+- `openai`: OpenAI models (GPT-4, GPT-3.5)
+- `azure-openai`: Azure OpenAI deployment
+- `anthropic`: Anthropic models (Claude)
+- `google`: Google models (Gemini)
+- `cohere`: Cohere models
+- `mistral`: Mistral AI models
+- `together`: Together AI models
+- `perplexity`: Perplexity AI models
+- `nomic`: Nomic AI embeddings
+- `ai21`: AI21 models
+- `stability`: Stability AI models
+- `deepinfra`: DeepInfra models
+- `ollama`: Local Ollama models
+- `lemonfox-ai`: LemonFox AI models
+- `moonshot`: Moonshot AI models
+- `siliconflow`: SiliconFlow models
+- `deepbricks`: DeepBricks models
+- `voyage`: Voyage AI models
+- `novita`: Novita AI models
+
+### Provider Features
+
+Each provider supports different features:
+
+- `streaming`: Real-time response streaming
+- `function-calling`: Function/tool calling capability
+- `vision`: Image understanding/generation
+- `tools`: External tool integration
+- `fine-tuning`: Model fine-tuning support
+- `embedding`: Text embedding generation
 
 ## BNF grammar
 
