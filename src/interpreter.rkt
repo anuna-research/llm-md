@@ -1032,8 +1032,8 @@ Hello, world!")
              (define input-str
                "User >>> Assistant
     Hello!
-    {{name = \"Alice\"}}
-    {{name}}")
+    {{@name = \"Alice\"}}
+    {{@name}}")
 
              (check-not-exn
               (λ ()

@@ -153,7 +153,7 @@
      )
 
     (message
-     ;; Context message rules - make DOUBLE-NEWLINE required
+     ;; Context message rules - DOUBLE-NEWLINE required to separate messages
      [(CONTEXT SEQUENTIAL-FLOW NEWLINE toml-content)
       (parse-context-message $4)]
      ;; Regular agent messages
@@ -272,6 +272,8 @@
 
     (expression
      [(TEXT) (text-content $1)]
+     [(STRING-DELIMITER TEXT STRING-DELIMITER)
+      (string-text $2)]
      [(VARIABLE-NAME) (variable $1)]
      [(PENDING-RESPONSE) (pending-response)]
      [(llm-md-command) $1])
