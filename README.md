@@ -1,413 +1,292 @@
-# #lang llm-md
+# llm-md
 
 ![llm-md logo](./docs/img/llm-md-logo-x-sm.jpg)
 
-## llm <-> markdown
+## Overview
 
-llm-md is a tool to parse and evaluate markdown-style files representing conversations with large-language models. Model responses are appended to the conversation file.
+llm-md is a little language to program large language models. 
 
-llm-md removes some magic and creates an artefact for prompts and conversations with LLMs that is compatible with any text editor.
+It has markdown-like syntax and an interpreter for structured conversations with large language models. llm-md provides a clean, vendor-neutral, text-editor-friendly format for LLM interactions while supporting complex agent chains, variable management, and the integration of system and network resources.
 
-llm-md can bring relevant system or network resources into the conversation.
+## Key Features
 
-This tool strives to be simple, extensible, and accessible. And fun!
+### Agent Chains and Flow Control
 
-## Running 
+- **Sequential Flow (`>>>`)**: Linear processing through agents
+- **Fan-Out (`>>=`)**: Distribute processing across multiple agents
+- **Fan-In (`=>>`)**: Combine results from multiple agents
+- **Agent Labeling**: Label and reference agents with `A:` and `@A`
+- **Nested Chains**: Support for parenthesized nested agent chains
 
-Install `llm-md`, provide the required LLM api keys in your env, then;
+### Variables and Context
 
-```bash
-$ llm-md -i <your-file>.md
-```
+- **Variable Definition**: `{{@var = "value"}}`
+- **Variable Reference**: `@var`
+- **Property Access**: `@var.property`
+- **Array Indexing**: `@var[index]`
+- **Special Variables**: 
+  - `@conversation`: Access to conversation metadata
+  - `@shell`: Execute shell commands
+  - `@return`, `@break`, `@continue`: Control flow
 
-This will parse the file, expand the llm-md syntax, evaluate the conversation, and append the LLM response to the file.
+### Command Blocks
 
+- **Basic Commands**: `{{command}}`
+- **Forced Execution**: `{{!!command}}`
+- **Shell Integration**: `{{@shell $ command}}`
+- **Control Flow**: Support for conditional execution and loops
 
-### Key Syntax Elements
+### Content Types
 
-#### Agent Chains
+- **Text**: Regular markdown text
+- **Links**: `[text](url "title")`
+- **Images**: `![alt](url "title")`
+- **Code Blocks**: Triple backticks for escaped content
+- **Comments**: Lines starting with `;;`
 
-- **Agents and Operations:** Agents are represented by their identifiers. Operations define the flow between agents.
-  - Sequential Flow: `>>>`
-  - Fan-Out: `>>=`
-  - Fan-In: `=>>`
-
-- **Agent Labels and References:** Agents can be labeled for referencing and creating loops.
-  - Labeling an agent: `A:`
-  - Referencing a labeled agent: `@A`
-  - Example Loop:
-    ```markdown
-    A: >>> B >>> @A
-    ```
-
-- **Ending with an Operation:** An agent chain can end with an operation, and the intended recipient is inferred.
-  - Example:
-    ```markdown
-    user >>>
-    ```
-    - The program infers the intended recipient of the message from `user` (the default LLM model)
-
-#### Variables and Accessing Conversation Data
-
-- **Variables:** Variables start with `@` and can be used within command blocks.
-  - Simple variable: `@variableName`
-  - Property access: `@variable.property`
-  - Array indexing: `@variable[0]`
-
-- **Special Variables:**
-  - `@conversation`: Represents the current conversation document.
-    - Access properties like `@conversation.messages.length`
-
-#### Command Blocks and Control Statements
-
-- **Command Blocks:** Enclosed in `{{` and `}}`, used for variable operations, control statements, and more.
-  - Example:
-    ```markdown
-    {{
-      @count = @conversation.messages.length
-      if (@count >= 5) {
-        @return @count
-      }
-    }}
-    ```
-
-- **Control Statements:**
-  - `@return`: Exits the current loop or function, optionally with a value.
-  - `@break`: Exits the current loop.
-  - `@continue`: Skips to the next iteration of the loop.
-
-#### Comments and Escaping
-
-- **Comments:** Use `;;` at the beginning of a line to include a comment.
-  - Example:
-    ```markdown
-    ;; This is a comment
-    ```
-
-- **Escaping Text:** Wrap text in triple backticks to prevent parsing as llm-md syntax.
-  - Example:
-    ```markdown
-    ```
-    This text is not parsed as llm-md syntax.
-    ```
-    ```
-
-#### Links and Images
-
-- **Links:** Use standard markdown link syntax.
-  - Example:
-    ```markdown
-    [some-link](/uri "title")
-    ```
-    - Calls `process-link` on `/uri`, inserts the result into the conversation.
-
-- **Images:** Use standard markdown image syntax.
-  - Example:
-    ```markdown
-    ![some-image](/url "title")
-    ```
-    - Calls `process-image` on `/url`, inserts the result into the conversation.
-
-#### Pending Responses
-
-- **Pending Response Placeholder:** Use `??` to indicate where a response is pending.
-  - Example:
-    ```markdown
-    The answer is ??
-    ```
-
-#### Shell Commands
-
-- **Executing Shell Commands:**
-  - General syntax: `{{@shell $ command}}`
-  - Example:
-    ```markdown
-    {{@shell $ ls -l}}
-    ```
-    - Executes `ls -l` and inserts the output into the conversation.
-
-#### User Messages
-
-- **Defining Variables:**
-  - Define a variable: `{{@greeting "hello world"}}`
-  - Insert a variable: `{{@greeting}}`
-
-### Conversation Context
-
-Define conversation context at the beginning of the conversation:
+### Context Configuration
 
 ```markdown
 context >>>
 
-lang: llm-md       /* default=llm-md */
-model: <llm-model>
-system: <system prompt>  /* optional */
-log: <log-file>          /* optional */
-my-file: ./some-file.txt
-my-func: <some-function>
+model: gpt-4
+system: Act as a helpful assistant
 tools:
-  <tool-name>: <tool-endpoint>
+  search: https://api.search.com
+  database: postgres://localhost:5432
 ```
 
-### Example Conversation
+## Example Usage
+
+### Basic Conversation
 
 ```markdown
 user >>>
 
-Hello, how are you?
+What's the weather like?
 
-ai >>>
+assistant >>>
 
-I am an AI model designed to assist with your questions.
+Let me check the weather service.
+{{@shell $ curl weather-api.com}}
 
-user >>>
-
-{{@conversation.messages.length}}
-
+The current temperature is {{@result}} degrees.
 ```
 
-In this example, `{{@conversation.messages.length}}` inserts the number of messages exchanged so far into the conversation.
-
-### Loop Example with Agent Labels and References
-
-```markdown
-A: >>> B >>> @A
-
-;; Loop from agent A to B and back to A
-```
-
-- **Explanation:**
-  - Labels agent `A` with `A:`
-  - Defines a flow from `A` to `B` and loops back to `A` using `@A`.
-
-### Agent Chain Ending with an Operation
-
-```markdown
-user >>>
-
-What's the weather like today?
-```
-
-- **Explanation:**
-  - The agent chain ends with `>>>`, meaning the program will infer the intended recipient of the message from `user`.
-
-### Control Statements in Command Blocks
-
-```markdown
-{{ 
-  @count = @conversation.messages.length
-  if (@count >= 5) {
-    @return "Maximum message count reached."
-  }
-}}
-```
-
-- **Explanation:**
-  - Uses `@return` to exit the current execution and return a message when the condition is met.
-  
-### **Agent Chain example**
+### Complex Agent Chain
 
 ```markdown
 Start: User >>> Controller >>= (
   ( DataCollector1 >>> Preprocessor1 )
   ( DataCollector2 >>> Preprocessor2 )
   ( DataCollector3 >>> Preprocessor3 )
-) =>> Aggregator >>> Analyzer >>> DecisionMaker {{
-  @iteration += 1
-  if (@iteration >= 3) {
-    @return "Process completed after @iteration iterations."
-  }
-}} >>> Reporter >>> @Start
+) =>> Aggregator >>> Analyzer >>> @Start
 ```
-  
-### **Visualization of an example Agent Chain:**
 
+### Variable Management
 
-```plaintext
+```markdown
+{{@count = @conversation.messages.length}}
+{{@name = "Alice"}}
 
-      +---------------+
-      | Start: User   |
-      +---------------+
-             |
-           '>>>'
-             |
-      +---------------+
-      |  Controller   |
-      +---------------+
-             |
-          '>>=' (Fan-Out)
-             |
-    +--------+--------+--------+
-    |        |        |        |
-    |        |        |        |
-+-------------+  +-------------+  +-------------+
-| DataCollector1 | DataCollector2 | DataCollector3 |
-+-------------+  +-------------+  +-------------+
-        |               |               |
-      '>>>'           '>>>'           '>>>'
-        |               |               |
-  +-------------+  +-------------+  +-------------+
-  | Preprocessor1 | Preprocessor2 | Preprocessor3 |
-  +-------------+  +-------------+  +-------------+
-        |               |               |
-         \              |              /
-          \             |             /
-           \            |            /
-            '-----------+-----------'
-                        |
-                      '=>>' (Fan-In)
-                        |
-                  +----------------+
-                  |   Aggregator   |
-                  +----------------+
-                        |
-                      '>>>'
-                        |
-                  +----------------+
-                  |    Analyzer    |
-                  +----------------+
-                        |
-                      '>>>'
-                        |
-                  +----------------+
-                  | DecisionMaker  |
-                  |{{ Loop Control }}|
-                  +----------------+
-                        |
-                      '>>>'
-                        |
-                  +----------------+
-                  |    Reporter    |
-                  +----------------+
-                        |
-                      '>>>'
-                        |
-                      @Start
+Hello, {{@name}}! This is message number {{@count}}.
 ```
-  
 
-### vim;
+## Installation
 
 ```bash
-echo 'map <F7> !llm-md %:p' >> ~/.vimrc
+raco pkg install llm-md
 ```
 
-## BNF Grammar
+## Usage
+
+```bash
+llm-md -i conversation.md
+```
+
+### Vim Integration
+
+```vim
+map <F7> !llm-md %:p
+```
+
+## Implementation Details
+
+The project consists of several key components:
+
+- **Parser**: Implements a robust grammar for llm-md syntax
+- **Lexer**: Tokenizes input according to llm-md rules
+- **AST**: Defines the abstract syntax tree and related data structures
+- **Interpreter**: Executes the parsed commands and manages state
+- **LLM API**: Handles communication with various LLM providers
+
+## Contributing
+
+Contributions are welcome! Please see our contributing guidelines for more information.
+
+## License
+
+Apache License Version 2.0,
+
+## BNF grammar
 
 ```bnf
 <llm-md-file> ::= (<message>)*
 
-<message> ::= <agent-chain> <delimiter> <message-content>
+<message> ::= <context-message> | <agent-message>
 
-<agent-chain> ::= <agent-element>
-                  ( ( <whitespace>? <operation> <whitespace>? <agent-element> )* )
-                  ( <whitespace>? <operation> )?    /* Allows ending with an operation */
+<context-message> ::= "context" <operation> <newline> <toml-content>
 
-<agent-element> ::= ( <agent-label>? <agent> )
+<agent-message> ::= <agent-chain> <delimiter> <message-content>
+
+<agent-chain> ::= <agent-elements>
+                | <agent-chain> <operation> <agent-elements>
+
+<agent-elements> ::= <agent-element>
+                  | "(" <agent-chain> ")"
+
+<agent-element> ::= <agent-label>? <agent>
                   | <node-reference>
-                  | '(' <whitespace>? <agent-chain> <whitespace>? ')'
-
-<agent-label> ::= <agent-identifier> ':'
+                  | ε
 
 <agent> ::= <agent-identifier>
 
-<agent-identifier> ::= (<identifier-char>)+
+<agent-label> ::= <identifier> ":"
 
-<node-reference> ::= '@' <agent-identifier>  /* Reference to a labeled agent */
+<node-reference> ::= "@" <identifier>
 
-<operation> ::= '>>='    /* Fan-Out */
-              | '>>>'    /* Sequential Flow */
-              | '=>>'    /* Fan-In */
+<operation> ::= ">>="    /* Fan-Out */
+              | ">>>"    /* Sequential Flow */
+              | "=>>"    /* Fan-In */
 
-<delimiter> ::= <newline> <newline>    /* Double empty newline as the delimiter */
+<agent-identifier> ::= <identifier>
 
-<message-content> ::= (<text> | <link> | <image> | <llm-md-command> | <comment> | <escaped-text> | <newline>)*
+<identifier> ::= <letter> (<letter> | <digit> | "-" | "_")*
+
+<message-content> ::= (<content-item>)*
+
+<content-item> ::= <text>
+                 | <string-text>
+                 | <link>
+                 | <image>
+                 | <llm-md-command>
+                 | <comment>
+                 | <escaped-text>
+                 | <newline>
 
 <text> ::= (<char>)+
 
-<char> ::= Any Unicode character except control characters
+<string-text> ::= '"' <text> '"'
 
-<newline> ::= '\n' | '\r\n'
+<link> ::= "[" <text> "]" "(" <uri> <title>? ")"
 
-<whitespace> ::= ' ' | '\t'
+<image> ::= "![" <text> "]" "(" <uri> <title>? ")"
 
-<link> ::= '[' <text> ']' '(' <uri> ( <whitespace>? <optional-title> )? ')'
+<llm-md-command> ::= "{{" <force-modifier>? <command-content> "}}"
 
-<image> ::= '![' <text> ']' '(' <uri> ( <whitespace>? <optional-title> )? ')'
+<force-modifier> ::= "!!"
 
-<llm-md-command> ::= '{{' <force-modifier>? <command-content> '}}'
+<command-content> ::= <shell-command>
+                   | <variable-operation>
+                   | <assignment>
+                   | <control-statement>
+                   | <pending-response>
+                   | <comment>
+                   | <variable>
+                   | <text>
 
-<force-modifier> ::= '!!'
+<shell-command> ::= <shell-definition>? "$" <command-text>
 
-<command-content> ::= <variable-operation>
-                    | <control-statement>
-                    | <shell-command>
-                    | <pending-response>
-                    | <comment>
-                    | <text>
+<shell-definition> ::= "@" <identifier>
 
-<variable-operation> ::= <variable> <whitespace>? <assignment-operator> <whitespace>? <expression>
+<variable-operation> ::= <variable-name> <expression>
 
-<variable> ::= '@' <variable-name> ( ( '.' <property-name> ) | ( '[' <index> ']' ) )*
+<assignment> ::= <variable-name> "=" <expression>
 
-<variable-name> ::= (<identifier-char>)+
+<expression> ::= <text>
+               | <string-text>
+               | <variable>
+               | <pending-response>
+               | <llm-md-command>
 
-<property-name> ::= (<identifier-char>)+
+<control-statement> ::= <return-statement>
+                     | <break-statement>
+                     | <continue-statement>
 
-<index> ::= <integer>
+<return-statement> ::= "@return" <expression>?
+
+<break-statement> ::= "@break"
+
+<continue-statement> ::= "@continue"
+
+<variable> ::= "@" <variable-name> (<property-access> | <array-access>)*
+
+<variable-name> ::= <identifier>
+
+<property-access> ::= "." <identifier>
+
+<array-access> ::= "[" <integer> "]"
+
+<pending-response> ::= "??"
+
+<comment> ::= ";;" <text> <newline>
+
+<escaped-text> ::= "```" <text> "```"
+
+<toml-content> ::= <toml-line> (<newline> <toml-line>)*
+
+<toml-line> ::= <text> "=" <string-text>
+              | <text> "=" <text>
+              | <text>
+              | <newline>
+
+<delimiter> ::= <newline> <newline>
+
+<uri> ::= <scheme> ":" (<authority> | <path-absolute> | <path-rootless> | <path-empty>)
+
+<scheme> ::= <letter> (<letter> | <digit> | "+" | "-" | ".")*
+
+<authority> ::= "//" (<userinfo> "@")? <host> (":" <port>)?
+
+<userinfo> ::= (<unreserved> | <pct-encoded> | <sub-delims> | ":")*
+
+<host> ::= <ip-literal> | <ipv4address> | <reg-name>
+
+<port> ::= <digit>*
+
+<path-absolute> ::= "/" (<segment-nz> ("/" <segment>)*)?
+
+<path-rootless> ::= <segment-nz> ("/" <segment>)*
+
+<path-empty> ::= ""
+
+<segment> ::= <pchar>*
+
+<segment-nz> ::= <pchar>+
+
+<pchar> ::= <unreserved> | <pct-encoded> | <sub-delims> | ":" | "@"
+
+<title> ::= '"' <text> '"'
+
+<letter> ::= [a-zA-Z]
+
+<digit> ::= [0-9]
+
+<char> ::= <letter> | <digit> | <symbol>
+
+<symbol> ::= "!" | "@" | "#" | "$" | "%" | "^" | "&" | "*" | "(" | ")" | "-" | "_" 
+           | "+" | "=" | "[" | "]" | "{" | "}" | ";" | ":" | "," | "." | "<" | ">" 
+           | "/" | "?" | "\" | "|" | "~" | "`"
+
+<newline> ::= "\n" | "\r\n"
 
 <integer> ::= <digit>+
 
-<assignment-operator> ::= '=' | '+=' | '-=' | '*=' | '/='
+<unreserved> ::= <letter> | <digit> | "-" | "." | "_" | "~"
 
-<expression> ::= <value>
-               | <variable>
-               | <expression> <arithmetic-operator> <expression>
-               | '(' <expression> ')'
+<pct-encoded> ::= "%" <hexdig> <hexdig>
 
-<value> ::= <number-value> | <boolean-value> | <string-value>
+<sub-delims> ::= "!" | "$" | "&" | "'" | "(" | ")" | "*" | "+" | "," | ";" | "="
 
-<number-value> ::= <integer> | <float>
-
-<boolean-value> ::= 'true' | 'false'
-
-<string-value> ::= '"' <text> '"'
-
-<float> ::= <digit>+ '.' <digit>+
-
-<arithmetic-operator> ::= '+' | '-' | '*' | '/'
-
-<control-statement> ::= '@return' ( <whitespace>? <expression> )?
-                      | '@break'
-                      | '@continue'
-
-<shell-command> ::= <shell-definition> '$' <shell-command-content>
-
-<shell-definition> ::= '@' <shell-name> | ε
-
-<shell-command-content> ::= (<text> | <pending-response> | <llm-md-command>)+
-
-<pending-response> ::= '??'
-
-<comment> ::= ';;' <text> <newline>
-
-<escaped-text> ::= '```' <text> '```'
-
-<optional-title> ::= '"' <text> '"' | ε
-
-<uri> ::= <text>  /* Should conform to RFC 3986 */
-
-<digit> ::= '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
-
-<identifier-char> ::= Any Unicode character except:
-                      - Control characters
-                      - Whitespace characters (' ', '\t', '\n', '\r')
-                      - Operation symbols ('<', '>', '=', ':', '@')
-                      - Parentheses ('(', ')')
-                      - Terminator symbol ('_')
-                      - Other special symbols as needed
+<hexdig> ::= <digit> | "A" | "B" | "C" | "D" | "E" | "F"
 ```
-
----
-
-**Note:** In this grammar context messages are  `<toml-content>`, now defined as `<text>`, representing content that conforms to the [TOML specification](https://toml.io/en). All detailed definitions of TOML syntax have been replaced by this reference, simplifying the grammar.
