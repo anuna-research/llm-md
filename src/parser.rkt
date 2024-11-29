@@ -6,7 +6,8 @@
          "ast.rkt"
          racket/contract
          racket/exn
-         rackunit)
+         rackunit
+         toml)
 
 (provide
  (contract-out
@@ -42,6 +43,29 @@
                            (format "~a:~a" (car item) (cdr item)))))
         stack)
    " "))
+
+;; Modified collect-toml-content helper
+(define (collect-toml-content tokens)
+  (let ([toml 
+         (string-join
+          (map (λ (token)
+                 (match token
+                   [(text-content txt) txt]
+                   [(newline-content) "\n"]
+                   [_ ""]))  ; Ignore other token types
+               tokens)
+          "\n")])
+    ;(printf "TOML Parsed String:\n~a\n\n" toml)  ; Enhanced debug message
+    toml))
+
+;; Modified parse-context-message helper
+(define (parse-context-message content)
+  (with-handlers ([exn:fail? 
+                   (λ (e)
+                     (printf "TOML parsing error: ~a\nContent: ~a\n" 
+                            (exn-message e) content)
+                     (context-message (hash)))])  ; Return empty hash on error
+    (context-message (parse-toml content)))) 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Parser Definition
@@ -80,10 +104,10 @@
 
    ;; Define operator precedence and associativity
    (precs
-    (right DOUBLE-NEWLINE)
     (nonassoc NEWLINE)
+    (right DOUBLE-NEWLINE)    ; Highest precedence for message separation
+    (nonassoc EQUALS)         ; Add precedence for TOML parsing
     (nonassoc COMMAND-END)
-    (right EQUALS)
     (right FAN-IN)
     (right SEQUENTIAL-FLOW)
     (right FAN-OUT))
@@ -124,16 +148,20 @@
      [(messages) (llm-md-file $1)])
 
     (messages
-     [(message) (list $1)])
+     [(message) (list $1)]
+     [(message DOUBLE-NEWLINE messages) (cons $1 $3)]
+     )
 
     (message
-     ;; Place the rules with separators first to resolve the conflict
+     ;; Context message rules - make DOUBLE-NEWLINE required
+     [(CONTEXT SEQUENTIAL-FLOW NEWLINE toml-content)
+      (parse-context-message $4)]
+     ;; Regular agent messages
      [(agent-chain DOUBLE-NEWLINE message-content)
       (agent-message $1 $3)]
      [(agent-chain NEWLINE message-content)
       (agent-message $1 $3)]
-     [(agent-chain)
-      (agent-message $1 '())])
+     )
 
     (agent-chain
      [(agent-elements) (agent-chain $1)]
@@ -172,6 +200,22 @@
      [() '()]
      [(content-item content-items) (cons $1 $2)])
 
+    ;; New rule for complete TOML sections
+    (toml-content
+     [(toml-lines) (collect-toml-content $1)])
+
+    (toml-lines
+     [(toml-line) (list $1)]
+     [(toml-line NEWLINE toml-lines) (cons $1 $3)])
+
+    (toml-line
+     [(TEXT EQUALS STRING-DELIMITER TEXT STRING-DELIMITER)
+      (text-content (format "~a = \"~a\"" (string-trim $1) (string-trim $4)))]
+     [(TEXT EQUALS TEXT)
+      (text-content (format "~a = ~a" (string-trim $1) (string-trim $3)))]
+     [(TEXT) (text-content (string-trim $1))]
+     [(NEWLINE) (newline-content)])
+   
     (content-item
      [(TEXT) (text-content $1)]
      [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]

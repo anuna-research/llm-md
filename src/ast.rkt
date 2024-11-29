@@ -37,7 +37,13 @@
 
 ;; Context Message inherits from message
 (struct context-message message
-  (text-content)
+  ([toml-data #:mutable])    ; Changed from text-content to toml-data
+  #:guard (lambda (data name)
+            (unless (hash? data)
+              (error 'context-message 
+                     "Context message data must be a hash table (parsed TOML), got: ~a" 
+                     data))
+            data)
   #:transparent)
 
 ;; Agent Chain
@@ -367,6 +373,17 @@
       (string? x)
       (llm-md-command? x)
       (pending-response? x)))
+
+;; TOML data validation
+(define (valid-toml-data? data)
+  (and (hash? data)
+       (for/and ([(k v) (in-hash data)])
+         (and (string? k)
+              (or (string? v)
+                  (number? v)
+                  (boolean? v)
+                  (hash? v)
+                  (list? v))))))
 
 ;; The 'agent-element?' predicate is automatically provided by the 'agent-element' struct.
 

@@ -148,16 +148,42 @@
    (check-true (shell-command? (llm-md-command-content (fourth content2))))))
 
 (test-case
+ "Basic context message"
+ (define input "context >>> \ntest = \"value\"\n\n person1 >>> \n some content")
+ (define-values (ast start end) (parse-llm-md (open-input-string input)))
+ (printf "AST: ~v\n" ast)  ; Debug print
+ (check-true (llm-md-file? ast))
+ (check-equal? (length (llm-md-file-messages ast)) 2)
+ (check-true (context-message? (first (llm-md-file-messages ast)))))
+
+(test-case
  "Context section with TOML-like syntax"
  (define input "context >>>\nkey1 = \"value1\"\nkey2 = 42\n\nUser >>> Assistant\n\nUse the context.\n")
  (define ast (parse-input input))
+ 
+ ;; Check overall structure
  (check-true (llm-md-file? ast))
  (check-equal? (length (llm-md-file-messages ast)) 2)
+ 
+ ;; Check first message (context message)
  (let ([first-msg (first (llm-md-file-messages ast))])
-   (check-equal?
-    (agent-id-name (agent-identifier (agent-element-agent (first (agent-chain-elements (agent-message-agent-chain first-msg))))))
-    "context"))
- (check-true (agent-message? (second (llm-md-file-messages ast)))))
+   (check-true (context-message? first-msg))
+   (define context-hash (context-message-toml-data first-msg))
+   (check-equal? (hash-ref context-hash 'key1) "value1")
+   (check-equal? (hash-ref context-hash 'key2) 42))
+ 
+ ;; Check second message (agent message)
+ (let ([second-msg (second (llm-md-file-messages ast))])
+   (check-true (agent-message? second-msg))
+   (check-equal? 
+    (agent-id-name 
+     (agent-identifier 
+      (agent-element-agent 
+       (first (agent-chain-elements 
+               (agent-message-agent-chain second-msg))))))
+    "User")
+   (check-equal? (agent-message-content second-msg)
+                  (list (text-content "Use the context") (text-content ".") (newline-content)))))
 
 ;; New Tests for Additional AST Structures
 

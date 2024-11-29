@@ -25,6 +25,7 @@
            STRING-DELIMITER
            RETURN-KEYWORD BREAK-KEYWORD CONTINUE-KEYWORD
            EQUALS
+           CONTEXT
            EOF))
 
 (define-tokens value-tokens
@@ -84,9 +85,12 @@
   (lexer-src-pos
    [(eof) (token-EOF)]
 
+   ;; When we see "context", set the context flag
+   [(:: "context" (:* whitespace-char)) (token-CONTEXT)]
+
    ;; Match double newlines for DOUBLE-NEWLINE token
    [(:: (:* whitespace-char) newline-char (:* whitespace-char) newline-char (:* whitespace-char))
-    (token-DOUBLE-NEWLINE)]
+      (token-DOUBLE-NEWLINE)]
    
    ;; Match single newline for NEWLINE token
    [(:: (:* whitespace-char) newline-char (:* whitespace-char))
@@ -128,6 +132,8 @@
    ["\"" (token-STRING-DELIMITER)]
    [":" (token-COLON)]
    ["=" (token-EQUALS)]
+   [(:+ (:- identifier-char)) (token-TEXT lexeme)]  ; For TOML keys
+   [(:: "=" (:* whitespace-char)) (token-EQUALS)]   ; 
 
    [safe-text (token-TEXT lexeme)]
    
@@ -176,6 +182,11 @@
            'expected-types
            '(TEXT SEQUENTIAL-FLOW TEXT SEQUENTIAL-FLOW LEFT-PAREN
                   TEXT SEQUENTIAL-FLOW TEXT RIGHT-PAREN))
+     
+     (hash 'description "Context"
+           'input "context >>>"
+           'expected-types
+           '(CONTEXT SEQUENTIAL-FLOW))
 
      (hash 'description "Agent Chain with variable"
            'input "User >>> @file"
