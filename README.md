@@ -6,7 +6,9 @@
 
 llm-md is a little language to program large language models. 
 
-It has markdown-like syntax and an interpreter for structured conversations with large language models. llm-md provides a clean, vendor-neutral, text-editor-friendly format for LLM interactions while supporting complex agent chains, variable management, and the integration of system and network resources.
+llm-md has markdown-like syntax and an interpreter for structured conversations with large language models.
+
+llm-md provides a clean, vendor-neutral, text-editor-friendly format for LLM interactions while supporting complex agent chains, variable management, and the integration of system and network resources.
 
 ## Key Features
 
