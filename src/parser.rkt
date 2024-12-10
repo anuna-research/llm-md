@@ -44,28 +44,22 @@
         stack)
    " "))
 
-;; Modified collect-toml-content helper
-(define (collect-toml-content tokens)
-  (let ([toml 
-         (string-join
-          (map (λ (token)
-                 (match token
-                   [(text-content txt) txt]
-                   [(newline-content) "\n"]
-                   [_ ""]))  ; Ignore other token types
-               tokens)
-          "\n")])
-    ;(printf "TOML Parsed String:\n~a\n\n" toml)  ; Enhanced debug message
-    toml))
-
 ;; Modified parse-context-message helper
 (define (parse-context-message content)
+  (define toml-string
+    (string-join
+     (map (λ (item)
+            (text-content-text item))
+          (flatten content))))
+  
+  (printf "TOML content:\n~a\n\n" toml-string)  ; Debug output
+  
   (with-handlers ([exn:fail? 
                    (λ (e)
-                     (printf "TOML parsing error: ~a\nContent: ~a\n" 
-                            (exn-message e) content)
+                     (printf "TOML parse error: ~a\nContent: ~a\n" 
+                            (exn-message e) toml-string)
                      (context-message (hash)))])  ; Return empty hash on error
-    (context-message (parse-toml content)))) 
+    (context-message (parse-toml toml-string))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Parser Definition
@@ -104,9 +98,9 @@
 
    ;; Define operator precedence and associativity
    (precs
+    (nonassoc MESSAGE-DELIMITER)  ; Give MESSAGE-DELIMITER lowest precedence
     (nonassoc NEWLINE)
-    (right DOUBLE-NEWLINE)    ; Highest precedence for message separation
-    (nonassoc EQUALS)         ; Add precedence for TOML parsing
+    (left TEXT URI VARIABLE-NAME EQUALS)  ; Group these together with left associativity
     (nonassoc COMMAND-END)
     (right FAN-IN)
     (right SEQUENTIAL-FLOW)
@@ -114,7 +108,7 @@
 
    (debug "parser-debug.txt")
    (src-pos)
-
+   
    (error
     (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
       (define error-msg
@@ -140,7 +134,7 @@
         tok-value
         start-pos
         end-pos))))
-
+   
    ;; Grammar rules.
    (grammar
     ;; LLM-MD File.
@@ -149,30 +143,71 @@
 
     (messages
      [(message) (list $1)]
-     [(message DOUBLE-NEWLINE messages) (cons $1 $3)]
-     )
+     [(message messages) (cons $1 $2)])
 
     (message
-     ;; Context message rules - DOUBLE-NEWLINE required to separate messages
-     [(CONTEXT SEQUENTIAL-FLOW NEWLINE toml-content)
-      (parse-context-message $4)]
-     ;; Regular agent messages
-     [(agent-chain DOUBLE-NEWLINE message-content)
-      (agent-message $1 $3)]
-     [(agent-chain NEWLINE message-content)
-      (agent-message $1 $3)]
-     )
+     ;; Context message with TOML
+     [(CONTEXT-START NEWLINE toml-section)
+      (parse-context-message $3)]
 
+     ;; Regular message
+     [(MESSAGE-DELIMITER agent-chain NEWLINE message-content)
+      (agent-message $2 $4)])
+
+    ;; TOML section - collect everything until MESSAGE-DELIMITER
+    (toml-section
+     [(toml-lines) $1])
+
+    ;; Collect lines until MESSAGE-DELIMITER
+    (toml-lines
+     [(toml-line) (list $1)]
+     [(toml-line NEWLINE) (list $1)]
+     [(toml-line NEWLINE toml-lines) (cons $1 $3)])
+
+    ;; Single TOML line
+    (toml-line
+     [(toml-tokens) $1])
+
+    ;; Tokens in a line
+    (toml-tokens
+     [(toml-token) (list $1)]
+     [(toml-token toml-tokens) (cons $1 $2)])
+    
+    ;; Match any token that could be part of TOML content
+    (toml-token
+     [(TEXT) (text-content $1)]
+     [(URI) (text-content $1)]
+     [(VARIABLE-NAME) (text-content (string-append "@" $1))]
+     [(NEWLINE) (text-content "\n")]
+     [(EQUALS) (text-content "=")]
+     [(STRING-DELIMITER) (text-content "\"")]
+     [(LEFT-PAREN) (text-content "(")]
+     [(RIGHT-PAREN) (text-content ")")]
+     [(LINK-START) (text-content "[")]
+     [(LINK-END) (text-content "](")]
+     [(COLON) (text-content ":")]
+     [(SEQUENTIAL-FLOW) (text-content ">>>")]
+     [(FAN-OUT) (text-content ">>=")]
+     [(FAN-IN) (text-content "=>>")]
+     [(COMMAND-START) (text-content "{{")]
+     [(COMMAND-END) (text-content "}}")]
+     [(FORCE-MODIFIER) (text-content "!!")]
+     [(PENDING-RESPONSE) (text-content "??")]
+     [(COMMENT-START) (text-content ";;")]
+     [(ESCAPED-TEXT) (text-content "```")]
+     [(TERMINATOR) (text-content "_")]
+     [(SHELL-COMMAND-SEPARATOR) (text-content "$")])
+    
     (agent-chain
      [(agent-elements) (agent-chain $1)]
      [(agent-chain operation agent-elements)
       (agent-chain (append (agent-chain-elements $1)
                            (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3)))])
-
+    
     (agent-elements
      [(agent-element) $1]
      [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
-
+    
     (agent-element
      [(TEXT)
       (map (lambda (a)
@@ -187,35 +222,19 @@
       (list (agent-element (node-reference (agent-id $1)) #f #f))]
      [() ; Rule for empty agent
       (list (agent-element (agent (agent-id "")) #f #f))])
-
+    
     (operation
      [(FAN-OUT) (operation 'fan-out)]
      [(SEQUENTIAL-FLOW) (operation 'sequential)]
      [(FAN-IN) (operation 'fan-in)])
-
+    
     (message-content
      [(content-items) $1])
-
+    
     (content-items
      [() '()]
      [(content-item content-items) (cons $1 $2)])
-
-    ;; New rule for complete TOML sections
-    (toml-content
-     [(toml-lines) (collect-toml-content $1)])
-
-    (toml-lines
-     [(toml-line) (list $1)]
-     [(toml-line NEWLINE toml-lines) (cons $1 $3)])
-
-    (toml-line
-     [(TEXT EQUALS STRING-DELIMITER TEXT STRING-DELIMITER)
-      (text-content (format "~a = \"~a\"" (string-trim $1) (string-trim $4)))]
-     [(TEXT EQUALS TEXT)
-      (text-content (format "~a = ~a" (string-trim $1) (string-trim $3)))]
-     [(TEXT) (text-content (string-trim $1))]
-     [(NEWLINE) (newline-content)])
-   
+    
     (content-item
      [(TEXT) (text-content $1)]
      [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
@@ -226,32 +245,32 @@
      [(ESCAPED-TEXT TEXT ESCAPED-TEXT) (escaped-text $2)]
      [(NEWLINE) (newline-content)]
      )
-
+    
     (value
      [(TEXT) $1]
      [(STRING-DELIMITER TEXT STRING-DELIMITER) $2]
      [(VARIABLE-NAME) $1])
-
+    
     (link
      [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
       (link $2 $4 #f)]
      [(LINK-START TEXT LINK-END URI TEXT RIGHT-PAREN)
       (link $2 $4 $5)])
-
+    
     (image
      [(IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
       (image $2 $4 #f)]
      [(IMAGE-START TEXT LINK-END URI TEXT RIGHT-PAREN)
       (image $2 $4 $5)])
-
+    
     (llm-md-command
      [(COMMAND-START force-modifier? command-content COMMAND-END)
       (llm-md-command $2 $3)])
-
+    
     (force-modifier?
      [(FORCE-MODIFIER) #t]
      [() #f])
-
+    
     (command-content
      [(control-statement) $1]
      [(assignment) $1]
@@ -261,15 +280,15 @@
      [(comment) $1]
      [(VARIABLE-NAME) (variable $1)]
      [(TEXT) (text-content $1)])
-
+    
     (assignment
      [(VARIABLE-NAME EQUALS expression)
       (assignment (variable $1) '= $3)])
-
+    
     (variable-operation
      [(VARIABLE-NAME expression)
       (variable-operation $1 $2)])
-
+    
     (expression
      [(TEXT) (text-content $1)]
      [(STRING-DELIMITER TEXT STRING-DELIMITER)
@@ -277,7 +296,7 @@
      [(VARIABLE-NAME) (variable $1)]
      [(PENDING-RESPONSE) (pending-response)]
      [(llm-md-command) $1])
-
+    
     (shell-command
      [(SHELL-COMMAND-SEPARATOR TEXT)
       (shell-command #f $2)]
@@ -285,12 +304,12 @@
       (shell-command $1 $3)]
      [(TEXT SHELL-COMMAND-SEPARATOR TEXT)  ; Add this rule
       (shell-command $1 $3)])
-
+    
     (control-statement
      [(RETURN-KEYWORD expression) (return-statement $2)]
      [(BREAK-KEYWORD) (break-statement)]
      [(CONTINUE-KEYWORD) (continue-statement)])
-
+    
     (comment
      [(COMMENT-START TEXT NEWLINE) (comment $2)])
     )))

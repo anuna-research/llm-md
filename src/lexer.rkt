@@ -8,12 +8,15 @@
 
 (provide
  (contract-out
-  [llm-md-lexer (-> (-> input-port? position-token?))])
+  [llm-md-lexer (-> (-> input-port? position-token?))]
+  [un-lex (-> (list/c position-token?) string?)])
  syntax-tokens
  value-tokens)
 
 (define-empty-tokens syntax-tokens
   (NEWLINE DOUBLE-NEWLINE
+           CONTEXT-START
+           MESSAGE-DELIMITER 
            FAN-OUT FAN-IN SEQUENTIAL-FLOW
            LEFT-PAREN RIGHT-PAREN
            LINK-START LINK-END IMAGE-START
@@ -79,23 +82,27 @@
                 uri-path-absolute
                 uri-path-rootless
                 uri-path-empty))]
+
+  ;; Define beginning-of-line pattern - match nothing or newline before
+  [bol (:: (:* (:or #\newline #\return)))]
   )
 
 (define (llm-md-lexer)
   (lexer-src-pos
    [(eof) (token-EOF)]
 
-   ;; When we see "context", set the context flag
-   [(:: "context" (:* whitespace-char)) (token-CONTEXT)]
+   ;; Match "### context >>>" at beginning of line
+   [(:: bol "###" (:* whitespace-char) "context" (:* whitespace-char) ">>>")
+    (token-CONTEXT-START)]
 
-   ;; Match double newlines for DOUBLE-NEWLINE token
-   [(:: (:* whitespace-char) newline-char (:* whitespace-char) newline-char (:* whitespace-char))
-      (token-DOUBLE-NEWLINE)]
+   ;; Match "###" at beginning of line for other messages
+   [(:: bol "###" (:* whitespace-char))
+    (token-MESSAGE-DELIMITER)]
    
-   ;; Match single newline for NEWLINE token
+   ;; Match newlines that matter (after headers)
    [(:: (:* whitespace-char) newline-char (:* whitespace-char))
     (token-NEWLINE)]
-
+   
    ;; Consume spaces and tabs (excluding newlines)
    [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]
 
@@ -141,13 +148,59 @@
 
    ))
 
+;; Map tokens back to their original text representation
+(define (token->text tok)
+  (define token-val (position-token-token tok))
+  (define token-type (token-name token-val))
+  (define token-data (token-value token-val))
+  
+  (case token-type
+    [(TEXT) token-data]
+    [(URI) token-data]
+    [(VARIABLE-NAME) (string-append "@" token-data)]
+    [(CONTEXT-START) "### context >>>"]
+    [(MESSAGE-DELIMITER) "###"]
+    [(NEWLINE) "\n"]
+    [(DOUBLE-NEWLINE) "\n\n"]
+    [(FAN-OUT) ">>="]
+    [(FAN-IN) "=>>"]
+    [(SEQUENTIAL-FLOW) ">>>"]
+    [(LEFT-PAREN) "("]
+    [(RIGHT-PAREN) ")"]
+    [(LINK-START) "["]
+    [(LINK-END) "]("]
+    [(IMAGE-START) "!["]
+    [(COMMAND-START) "{{"]
+    [(COMMAND-END) "}}"]
+    [(FORCE-MODIFIER) "!!"]
+    [(PENDING-RESPONSE) "??"]
+    [(COMMENT-START) ";;"]
+    [(ESCAPED-TEXT) "```"]
+    [(TERMINATOR) "_"]
+    [(SHELL-COMMAND-SEPARATOR) "$"]
+    [(STRING-DELIMITER) "\""]
+    [(COLON) ":"]
+    [(EQUALS) "="]
+    [(RETURN-KEYWORD) "@return"]
+    [(BREAK-KEYWORD) "@break"]
+    [(CONTINUE-KEYWORD) "@continue"]
+    [(EOF) ""]
+    [else (error 'token->text "Unknown token type: ~a" token-type)]))
+
+;; Convert a list of tokens back to the original text
+(define (un-lex tokens)
+  (string-join
+   (for/list ([tok tokens])
+     (token->text tok))
+   ""))
+
 (define (token-EOF? tok)
   (and (position-token? tok)
        (eq? (token-name (position-token-token tok)) 'EOF)))
 
 (module+ test
   (require rackunit rackunit/text-ui)
-
+  
   (define (lex-string str)
     (let* ([ip (open-input-string str)]
            [lexer (llm-md-lexer)])
@@ -158,13 +211,13 @@
            (error 'lex-string "Possible infinite loop detected. Processed 1000 tokens without reaching EOF.")]
           [else
            (loop (lexer ip) (cons tok acc) (add1 count))]))))
-
+  
   (define (get-token-type tok)
     (token-name (position-token-token tok)))
-
+  
   (define (get-token-value tok)
     (token-value (position-token-token tok)))
-
+  
   ;; Define lexer test cases without arithmetic expressions
   (define lexer-test-cases
     (list
@@ -172,11 +225,11 @@
            'input "User Assistant AI-Model"
            'expected-types '(TEXT)
            'expected-values '("User Assistant AI-Model"))
-
+     
      (hash 'description "Operations"
            'input ">>> >>= =>>"
            'expected-types '(SEQUENTIAL-FLOW FAN-OUT FAN-IN))
-
+     
      (hash 'description "Agent Chain"
            'input "User >>> Assistant >>> (Researcher >>> Critic)"
            'expected-types
@@ -187,32 +240,32 @@
            'input "context >>>"
            'expected-types
            '(CONTEXT SEQUENTIAL-FLOW))
-
+     
      (hash 'description "Agent Chain with variable"
            'input "User >>> @file"
            'expected-types
            '(TEXT SEQUENTIAL-FLOW VARIABLE-NAME)
            'expected-values '("User " #f "file"))
-
+     
      (hash 'description "Image link"
            'input "![something](https://www.anuna.io/)"
            'expected-types
            '(IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
            'expected-values '(#f "something" #f "https://www.anuna.io/" #f))
-
+     
      (hash 'description "Link and image"
            'input "Check out this [link](https://example.com) and ![image](https://example.com/image.jpg)"
            'expected-types
            '(TEXT LINK-START TEXT LINK-END URI RIGHT-PAREN TEXT IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
            'expected-values '("Check out this "
                               #f "link" #f "https://example.com" #f " and " #f "image" #f "https://example.com/image.jpg" #f))
-
+     
      (hash 'description "Link with query params"
            'input "[link](https://example.com?q=1)"
            'expected-types
            '(LINK-START TEXT LINK-END URI RIGHT-PAREN)
            'expected-values '(#f "link" #f "https://example.com?q=1" #f))
-
+     
      (hash 'description "Link with fragment"
            'input "[link](http://www.example.org/foo.html#bar)"
            'expected-types
@@ -223,26 +276,26 @@
            'input "Hello, @name! [Click here](https://example.com)"
            'expected-types '(TEXT VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI RIGHT-PAREN)
            'expected-values '("Hello, " "name" "!" #f "Click here" #f "https://example.com" #f))
-
+     
      (hash 'description "Commands and Variables"
            'input "{{!! @shell $ ls}} @variable_name"
            'expected-types '(COMMAND-START FORCE-MODIFIER VARIABLE-NAME SHELL-COMMAND-SEPARATOR TEXT
                                            COMMAND-END VARIABLE-NAME)
            'expected-values '(#f #f "shell" #f " ls" #f "variable_name"))
-
+     
      (hash 'description "Comments and Escaped Text"
            'input ";; This is a comment\n```escaped text```"
            'expected-types '(COMMENT-START TEXT NEWLINE ESCAPED-TEXT TEXT ESCAPED-TEXT)
            'expected-values '(#f " This is a comment" #f #f "escaped text" #f))
-
+     
      (hash 'description "Mixed Content"
            'input "User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
            'expected-types '(TEXT SEQUENTIAL-FLOW TEXT NEWLINE TEXT NEWLINE
                                   COMMAND-START VARIABLE-NAME EQUALS
                                   STRING-DELIMITER TEXT STRING-DELIMITER COMMAND-END NEWLINE)
            'expected-values '("User " #f " Assistant" #f "Hello, how are you?" #f
-                                     #f "name" #f #f "Alice" #f #f #f))))
-
+                                      #f "name" #f #f "Alice" #f #f #f))))
+  
   (define (make-lexer-test-case test-case-data)
     (test-case
      (hash-ref test-case-data 'description)
@@ -250,9 +303,9 @@
             [expected-types (hash-ref test-case-data 'expected-types #f)]
             [expected-values (hash-ref test-case-data 'expected-values #f)]
             [tokens (lex-string input)])
-
+       
        (printf "lexer ~a tokens ~a \n\n\n"  (hash-ref test-case-data 'description) tokens)
-
+       
        (when expected-types
          (check-equal?
           (map get-token-type tokens)
@@ -261,10 +314,21 @@
          (check-equal?
           (map get-token-value tokens)
           expected-values)))))
-
+  
   (define lexer-tests
     (test-suite
      "Lexer Tests"
      (map make-lexer-test-case lexer-test-cases)))
-
-  (run-tests lexer-tests))
+  
+  (define un-lex-tests
+    (test-suite
+     "Un-lex tests"
+     (test-case
+      "basic unlexing"
+      (define input "### context >>>\ntitle =\"TOML Example\"\n###user >>> aa\n\nHello dave!")
+      (define tokens (lex-string input))
+      (define reconstructed (un-lex tokens))
+      (check-equal? input reconstructed))))
+  
+  (run-tests lexer-tests)
+  (run-tests un-lex-tests))
