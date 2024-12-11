@@ -298,15 +298,42 @@
      [(VARIABLE-NAME) (variable $1)]
      [(PENDING-RESPONSE) (pending-response)]
      [(llm-md-command) $1])
-    
+
     (shell-command
-     [(SHELL-COMMAND-SEPARATOR TEXT)
+     [(SHELL-COMMAND-SEPARATOR remaining-text)
       (shell-command #f $2)]
-     [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR TEXT)
+     [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR remaining-text)
       (shell-command $1 $3)]
-     [(TEXT SHELL-COMMAND-SEPARATOR TEXT)  ; Add this rule
+     [(TEXT SHELL-COMMAND-SEPARATOR remaining-text)
       (shell-command $1 $3)])
-    
+
+    (remaining-text
+     [(shell-token) $1]
+     [(shell-token remaining-text) (string-append $1 $2)])
+
+    (shell-token
+     [(TEXT) $1]
+     [(URI) $1]
+     [(VARIABLE-NAME) $1]
+     [(EQUALS) "="]
+     [(NEWLINE) "\n"]
+     [(STRING-DELIMITER) "\""]
+     [(LEFT-PAREN) "("]
+     [(RIGHT-PAREN) ")"]
+     [(LINK-START) "["]
+     [(LINK-END) "]("]
+     [(COLON) ":"]
+     [(SEQUENTIAL-FLOW) ">>>"]
+     [(FAN-OUT) ">>="]
+     [(FAN-IN) "=>>"]
+     [(COMMAND-START) "{{"]
+     [(FORCE-MODIFIER) "!!"]
+     [(PENDING-RESPONSE) "??"]
+     [(COMMENT-START) ";;"]
+     [(ESCAPED-TEXT) "```"]
+     [(TERMINATOR) "_"]
+     [(SHELL-COMMAND-SEPARATOR) "$"])
+
     (control-statement
      [(RETURN-KEYWORD expression) (return-statement $2)]
      [(BREAK-KEYWORD) (break-statement)]

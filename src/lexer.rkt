@@ -104,7 +104,7 @@
     (token-NEWLINE)]
    
    ;; Consume spaces and tabs (excluding newlines)
- ;;  [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]
+   [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]
 
    [">>=" (token-FAN-OUT)]
    [">>>" (token-SEQUENTIAL-FLOW)]
