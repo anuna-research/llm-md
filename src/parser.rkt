@@ -310,7 +310,7 @@
     (remaining-text
      [(shell-token) $1]
      [(shell-token remaining-text) (string-append $1 $2)])
-
+    
     (shell-token
      [(TEXT) $1]
      [(URI) $1]

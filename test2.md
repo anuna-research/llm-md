@@ -46,3 +46,7 @@ lets do some shell commands;
 {{@var $ echo Hello World! > output.txt}}
 {{$ hello()}}
 {{$ code2prompt ./src --exclude="*.md, *.css,*.zo,**/img/**, **/node_modules/**, **/dist/**, **/compiled/**, **/static/**, *.spsql, *.lock, **/prototype/*"  --exclude-from-tree --tokens}}
+{{$ cat ./README.md}}
+{{$ git commit -m "Initial commit (with parens)"}}
+{{$ echo "Hello [World]" > output.txt}}
+{{$ find . -name "*.txt" -exec rm {} \;}}
