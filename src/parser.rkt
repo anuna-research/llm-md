@@ -50,7 +50,9 @@
     (string-join
      (map (λ (item)
             (text-content-text item))
-          (flatten content))))
+          (flatten content))
+     ""
+     ))
   
   (printf "TOML content:\n~a\n\n" toml-string)  ; Debug output
   
