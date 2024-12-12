@@ -253,9 +253,47 @@
      [(image) $1]
      [(llm-md-command) $1]
      [(comment) $1]
-     [(ESCAPED-TEXT TEXT ESCAPED-TEXT) (escaped-text $2)]
+     [(ESCAPED-TEXT escaped-content ESCAPED-TEXT) (escaped-text $2)]
      [(NEWLINE) (newline-content)]
      )
+
+    (escaped-content
+     [(escaped-lines) (string-join $1 "\n")])
+
+    (escaped-lines
+     [(escaped-line) (list $1)]
+     [(escaped-line NEWLINE) (list $1)]
+     [(escaped-line NEWLINE escaped-lines) (cons $1 $3)])
+
+    (escaped-line
+     [(escaped-tokens) (string-join $1 "")])
+
+    (escaped-tokens
+     [(escaped-token) (list $1)]
+     [(escaped-token escaped-tokens) (cons $1 $2)])
+
+    ;; TODO refactor escaped-token, shell-token, toml-token to be the same
+    (escaped-token
+     [(TEXT) $1]
+     [(URI) $1]
+     [(VARIABLE-NAME) $1]
+     [(EQUALS) "="]
+     [(STRING-DELIMITER) "\""]
+     [(LEFT-PAREN) "("]
+     [(RIGHT-PAREN) ")"]
+     [(LINK-START) "["]
+     [(LINK-END) "]("]
+     [(COLON) ":"]
+     [(SEQUENTIAL-FLOW) ">>>"]
+     [(FAN-OUT) ">>="]
+     [(FAN-IN) "=>>"]
+     [(COMMAND-START) "{{"]
+     [(COMMAND-END) "}}"]
+     [(FORCE-MODIFIER) "!!"]
+     [(PENDING-RESPONSE) "??"]
+     [(COMMENT-START) ";;"]
+     [(TERMINATOR) "_"]
+     [(SHELL-COMMAND-SEPARATOR) "$"])
     
     (value
      [(TEXT) $1]

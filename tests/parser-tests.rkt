@@ -28,17 +28,17 @@
                   (check-pred context-message? context)
                   (check-pred hash? (context-message-toml-data context))
                   (check-equal?
-                   (hash-ref (context-message-toml-data context) "title")
+                   (hash-ref (context-message-toml-data context) 'title)
                    "Escaped Text and Comments Test"))
        
        (test-case "Escaped Content"
                   (define agent-msgs
                     (filter agent-message? (llm-md-file-messages result)))
                   (check-true
-                   (ormap (λ (msg)
-                            (findf escaped-text?
-                                   (agent-message-content msg)))
-                          agent-msgs)))))
+                   (escaped-text? (ormap (λ (msg)
+                                                (findf escaped-text?
+                                                       (agent-message-content msg)))
+                                              agent-msgs))))))
     
     (test-suite
      "Basic Messages Tests"
