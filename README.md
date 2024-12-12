@@ -28,7 +28,7 @@ llm-md is a domain-specific language (DSL) for programming large language models
 ### Context Configuration
 
 ```toml
-context >>>
+### context >>>
 
 model = "urn:llm:openai:gpt-4"
 temperature = 0.7
@@ -45,16 +45,16 @@ database = true
 
 ```markdown
 # Sequential Flow
-user >>> assistant >>> validator >>> formatter
+### user >>> assistant >>> validator >>> formatter
 
 # Fan-Out Pattern
-source >>= (collector1 >>> processor1) (collector2 >>> processor2)
+### source >>= (collector1 >>> processor1) (collector2 >>> processor2)
 
 # Fan-In Pattern
-(analyzer1) (analyzer2) =>> aggregator
+### (analyzer1) (analyzer2) =>> aggregator
 
 # Complex Routing
-start >>> controller >>= (
+### start >>> controller >>= (
   (collector1 >>> processor1)
   (collector2 >>> processor2)
 ) =>> aggregator >>> @start
