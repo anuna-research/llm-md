@@ -7,7 +7,7 @@ description = "Tests escaped text blocks and comments"
 
 Regular text here
 
-```code block```
+```code
 This is escaped text
 with multiple lines
 ```

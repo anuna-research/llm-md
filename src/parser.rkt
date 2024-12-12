@@ -110,11 +110,19 @@
 
    (debug "parser-debug.txt")
    (src-pos)
-   
+
    (error
     (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
+      (define line-number (position-line start-pos))
+      (define column-number (position-col start-pos))
       (define error-msg
-        (format "Parse error near '~a' (token type: ~a) at position ~a \n\n Stack: ~a"
+        (format "Parse error at line ~a, column ~a:
+              Token: '~a' 
+              Type: ~a
+              Position: ~a
+              Stack: ~a"
+                line-number
+                column-number
                 tok-value
                 tok-name
                 start-pos
@@ -124,10 +132,11 @@
          #f
          tok-value
          (list 'llm-md
-               (position-line start-pos)
-               (position-col start-pos)
+               line-number
+               column-number
                (position-offset start-pos)
-               (- (position-offset end-pos) (position-offset start-pos)))))
+               (- (position-offset end-pos)
+                  (position-offset start-pos)))))
       (raise
        (make-exn:fail:llm-md
         error-msg
