@@ -27,7 +27,7 @@ llm-md is a domain-specific language (DSL) for programming large language models
 
 ### Context Configuration
 
-```toml
+```markdown
 ### context >>>
 
 model = "urn:llm:openai:gpt-4"
