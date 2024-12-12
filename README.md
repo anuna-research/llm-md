@@ -142,13 +142,32 @@ Apache License Version 2.0
 ## BNF grammar
 
 ```bnf
-<llm-md-file> ::= (<message>)*
+<llm-md-file> ::= <messages>
 
-<message> ::= <context-message> | <agent-message>
+<messages> ::= <message> 
+            | <message> <messages>
 
-<context-message> ::= "context" <operation> <newline> <toml-content>
+<message> ::= <context-message>
+            | <agent-message>
 
-<agent-message> ::= <agent-chain> <delimiter> <message-content>
+<context-message> ::= "### context >>>" NEWLINE <toml-section>
+
+<agent-message> ::= "###" <agent-chain> NEWLINE <message-content>
+
+<toml-section> ::= <toml-lines>
+
+<toml-lines> ::= <toml-line>
+                | <toml-line> NEWLINE <toml-lines>
+
+<toml-line> ::= <toml-tokens>
+
+<toml-tokens> ::= <toml-token>
+                | <toml-token> <toml-tokens>
+
+<toml-token> ::= TEXT | URI | "@" VARIABLE-NAME | NEWLINE | "=" 
+                | "\"" | "(" | ")" | "[" | "](" | ":" | ">>>"
+                | ">>=" | "=>>" | "{{" | "}}" | "!!" | "??"
+                | ";;" | "```" | "_" | "$"
 
 <agent-chain> ::= <agent-elements>
                 | <agent-chain> <operation> <agent-elements>
@@ -156,148 +175,89 @@ Apache License Version 2.0
 <agent-elements> ::= <agent-element>
                   | "(" <agent-chain> ")"
 
-<agent-element> ::= <agent-label>? <agent>
-                  | <node-reference>
+<agent-element> ::= <agent-with-label>
+                  | "@" VARIABLE-NAME
                   | ε
 
-<agent> ::= <agent-identifier>
-
-<agent-label> ::= <identifier> ":"
-
-<node-reference> ::= "@" <identifier>
+<agent-with-label> ::= TEXT
+                    | TEXT ":" TEXT
 
 <operation> ::= ">>="    /* Fan-Out */
               | ">>>"    /* Sequential Flow */
               | "=>>"    /* Fan-In */
 
-<agent-identifier> ::= <identifier>
+<message-content> ::= <content-items>
 
-<identifier> ::= <letter> (<letter> | <digit> | "-" | "_")*
+<content-items> ::= ε
+                  | <content-item> <content-items>
 
-<message-content> ::= (<content-item>)*
+<content-item> ::= TEXT
+                | "\"" TEXT "\""
+                | <link>
+                | <image>
+                | <llm-md-command>
+                | <comment>
+                | "```" <escaped-content> "```"
+                | NEWLINE
 
-<content-item> ::= <text>
-                 | <string-text>
-                 | <link>
-                 | <image>
-                 | <llm-md-command>
-                 | <comment>
-                 | <escaped-text>
-                 | <newline>
+<escaped-content> ::= <escaped-lines>
 
-<text> ::= (<char>)+
+<escaped-lines> ::= <escaped-line>
+                  | <escaped-line> NEWLINE
+                  | <escaped-line> NEWLINE <escaped-lines>
 
-<string-text> ::= '"' <text> '"'
+<escaped-line> ::= <escaped-tokens>
 
-<link> ::= "[" <text> "]" "(" <uri> <title>? ")"
+<escaped-tokens> ::= <escaped-token>
+                  | <escaped-token> <escaped-tokens>
 
-<image> ::= "![" <text> "]" "(" <uri> <title>? ")"
+<escaped-token> ::= TEXT | URI | VARIABLE-NAME | "=" | "\"" | "(" | ")"
+                  | "[" | "](" | ":" | ">>>" | ">>=" | "=>>" | "{{"
+                  | "}}" | "!!" | "??" | ";;" | "_" | "$"
+
+<link> ::= "[" TEXT "](" URI ")"
+         | "[" TEXT "](" URI TEXT ")"
+
+<image> ::= "![" TEXT "](" URI ")"
+          | "![" TEXT "](" URI TEXT ")"
 
 <llm-md-command> ::= "{{" <force-modifier>? <command-content> "}}"
 
 <force-modifier> ::= "!!"
 
-<command-content> ::= <shell-command>
-                   | <variable-operation>
+<command-content> ::= <control-statement>
                    | <assignment>
-                   | <control-statement>
-                   | <pending-response>
+                   | <variable-operation>
+                   | <shell-command>
+                   | "??"
                    | <comment>
-                   | <variable>
-                   | <text>
+                   | "@" VARIABLE-NAME
+                   | TEXT
 
-<shell-command> ::= <shell-definition>? "$" <command-text>
+<assignment> ::= "@" VARIABLE-NAME "=" <expression>
 
-<shell-definition> ::= "@" <identifier>
+<variable-operation> ::= "@" VARIABLE-NAME <expression>
 
-<variable-operation> ::= <variable-name> <expression>
-
-<assignment> ::= <variable-name> "=" <expression>
-
-<expression> ::= <text>
-               | <string-text>
-               | <variable>
-               | <pending-response>
+<expression> ::= TEXT
+               | "\"" TEXT "\""
+               | "@" VARIABLE-NAME
+               | "??"
                | <llm-md-command>
 
-<control-statement> ::= <return-statement>
-                     | <break-statement>
-                     | <continue-statement>
+<shell-command> ::= "$" <remaining-text>
+                  | "@" VARIABLE-NAME "$" <remaining-text>
+                  | TEXT "$" <remaining-text>
 
-<return-statement> ::= "@return" <expression>?
+<remaining-text> ::= <shell-token>
+                  | <shell-token> <remaining-text>
 
-<break-statement> ::= "@break"
+<shell-token> ::= TEXT | URI | VARIABLE-NAME | "=" | NEWLINE | "\""
+                | "(" | ")" | "[" | "](" | ":" | ">>>" | ">>="
+                | "=>>" | "{{" | "!!" | "??" | ";;" | "```" | "_" | "$"
 
-<continue-statement> ::= "@continue"
+<control-statement> ::= "@return" <expression>
+                     | "@break"
+                     | "@continue"
 
-<variable> ::= "@" <variable-name> (<property-access> | <array-access>)*
-
-<variable-name> ::= <identifier>
-
-<property-access> ::= "." <identifier>
-
-<array-access> ::= "[" <integer> "]"
-
-<pending-response> ::= "??"
-
-<comment> ::= ";;" <text> <newline>
-
-<escaped-text> ::= "```" <text> "```"
-
-<toml-content> ::= <toml-line> (<newline> <toml-line>)*
-
-<toml-line> ::= <text> "=" <string-text>
-              | <text> "=" <text>
-              | <text>
-              | <newline>
-
-<delimiter> ::= <newline> <newline>
-
-<uri> ::= <scheme> ":" (<authority> | <path-absolute> | <path-rootless> | <path-empty>)
-
-<scheme> ::= <letter> (<letter> | <digit> | "+" | "-" | ".")*
-
-<authority> ::= "//" (<userinfo> "@")? <host> (":" <port>)?
-
-<userinfo> ::= (<unreserved> | <pct-encoded> | <sub-delims> | ":")*
-
-<host> ::= <ip-literal> | <ipv4address> | <reg-name>
-
-<port> ::= <digit>*
-
-<path-absolute> ::= "/" (<segment-nz> ("/" <segment>)*)?
-
-<path-rootless> ::= <segment-nz> ("/" <segment>)*
-
-<path-empty> ::= ""
-
-<segment> ::= <pchar>*
-
-<segment-nz> ::= <pchar>+
-
-<pchar> ::= <unreserved> | <pct-encoded> | <sub-delims> | ":" | "@"
-
-<title> ::= '"' <text> '"'
-
-<letter> ::= [a-zA-Z]
-
-<digit> ::= [0-9]
-
-<char> ::= <letter> | <digit> | <symbol>
-
-<symbol> ::= "!" | "@" | "#" | "$" | "%" | "^" | "&" | "*" | "(" | ")" | "-" | "_" 
-           | "+" | "=" | "[" | "]" | "{" | "}" | ";" | ":" | "," | "." | "<" | ">" 
-           | "/" | "?" | "\" | "|" | "~" | "`"
-
-<newline> ::= "\n" | "\r\n"
-
-<integer> ::= <digit>+
-
-<unreserved> ::= <letter> | <digit> | "-" | "." | "_" | "~"
-
-<pct-encoded> ::= "%" <hexdig> <hexdig>
-
-<sub-delims> ::= "!" | "$" | "&" | "'" | "(" | ")" | "*" | "+" | "," | ";" | "="
-
-<hexdig> ::= <digit> | "A" | "B" | "C" | "D" | "E" | "F"
+<comment> ::= ";;" TEXT NEWLINE
 ```
