@@ -4,6 +4,7 @@ description = "Tests escaped text blocks and comments"
 
 ### User >>> Assistant
 ;; This is a comment
+
 Regular text here
 
 ```code block```
