@@ -4,147 +4,131 @@
 
 ## Overview
 
-llm-md is a little language to program large language models. 
+llm-md is a domain-specific language (DSL) for programming large language models with a markdown-like syntax. It provides a structured way to create and manage conversations with LLMs while supporting:
 
-llm-md has markdown-like syntax and an interpreter for structured conversations with large language models.
+- Complex agent chains and routing
+- Variable management and state control
+- System integration (shell commands)
+- Context configuration via TOML
+- Rich content types (text, links, images, code blocks)
 
-llm-md provides a clean, vendor-neutral, text-editor-friendly format for LLM interactions while supporting complex agent chains, variable management, and the integration of system and network resources.
-- **Forced Execution**: `{{!!command}}`
-- **Shell Integration**: `{{@shell $ command}}`
-- **Control Flow**: Support for conditional execution and loops
+### Key Features
 
-### Content Types
+- **Agent Chains**: Support for sequential, fan-out, and fan-in operations
+- **Context Management**: TOML-based configuration
+- **Command Integration**: 
+  - Forced execution with `!!`
+  - Shell commands with `{{@shell $ command}}`
+  - Variable operations
+  - Control statements
+- **Rich Content Support**: Markdown-style formatting including links, images, and code blocks
 
-- **Text**: Regular markdown text
-- **Links**: `[text](url "title")`
-- **Images**: `![alt](url "title")`
-- **Code Blocks**: Triple backticks for escaped content
-- **Comments**: Lines starting with `;;`
+## Syntax Examples
 
 ### Context Configuration
 
-``` markdown 
+```toml
 context >>>
 
-model = "gpt-4"
-system = "Act as a helpful assistant"
+model = "urn:llm:openai:gpt-4"
+temperature = 0.7
+system = """
+You are a helpful assistant
+"""
 
 [tools]
-search = "https://api.search.com"
-database = "postgres://localhost:5432"
+search = true
+database = true
 ```
 
-## Example Usage
-
-### Basic Conversation
+### Agent Chain Patterns
 
 ```markdown
-user >>>
+# Sequential Flow
+user >>> assistant >>> validator >>> formatter
 
-What's the weather like?
+# Fan-Out Pattern
+source >>= (collector1 >>> processor1) (collector2 >>> processor2)
 
-assistant >>>
+# Fan-In Pattern
+(analyzer1) (analyzer2) =>> aggregator
 
-Let me check the weather service.
-{{@shell $ curl weather-api.com}}
-
-The current temperature is {{@result}} degrees.
+# Complex Routing
+start >>> controller >>= (
+  (collector1 >>> processor1)
+  (collector2 >>> processor2)
+) =>> aggregator >>> @start
 ```
 
-### Complex Agent Chain
+### Commands and Variables
 
 ```markdown
-Start: User >>> Controller >>= (
-  ( DataCollector1 >>> Preprocessor1 )
-  ( DataCollector2 >>> Preprocessor2 )
-  ( DataCollector3 >>> Preprocessor3 )
-) =>> Aggregator >>> Analyzer >>> @Start
-```
-
-### Variable Management
-
-```markdown
-{{@count = @conversation.messages.length}}
+# Variable Assignment
+{{@count = 1}}
 {{@name = "Alice"}}
 
-Hello, {{@name}}! This is message number {{@count}}.
+# Shell Integration
+{{@shell $ echo "Hello World"}}
+
+# Forced Execution
+{{!!@important_command}}
+
+# Control Statements
+{{@return @result}}
+{{@break}}
+{{@continue}}
 ```
 
-## LLM URNs
-
-llm-md uses URNs (Uniform Resource Names) to identify LLM providers and models, with optional query parameters for customization. The URN syntax follows this pattern:
-
-```
-urn:llm:<provider>[:<model>][?param1=value1&param2=value2...]
-```
-
-### Basic Examples
+### Content Types
 
 ```markdown
-urn:llm:openai:gpt-4              # Basic OpenAI GPT-4
-urn:llm:anthropic:claude-3-opus    # Basic Anthropic Claude 3
+# Regular Text
+This is regular text content.
+
+# Links
+[Link Text](https://example.com "Title")
+
+# Images
+![Alt Text](image.png "Image Title")
+
+# Code Blocks
+```python
+def hello():
+    print("Hello World")
 ```
 
-### Examples with Parameters
-
-```markdown
-# OpenAI with temperature and max tokens
-urn:llm:openai:gpt-4?temperature=0.7&max_tokens=2000
-
-# Anthropic with top-p and temperature
-urn:llm:anthropic:claude-3-opus?top_p=0.9&temperature=0.8
-
-# Google with specific parameters
-urn:llm:google:gemini-pro?temperature=0.3&top_k=40
-
-# Multiple parameters
-urn:llm:openai:gpt-4?temperature=0.7&max_tokens=2000&presence_penalty=0.6&frequency_penalty=0.1
-```
-
-### Usage in Context
-
-```markdown
-context >>>
-
-model = "urn:llm:openai:gpt-4?temperature=0.7&max_tokens=2000"
-system = "You are a helpful assistant"
-```
-
-Or in agent chains:
-
-```markdown
-user >>> urn:llm:anthropic:claude-3-opus?temperature=0.9
-
-Implement a DSL called llm-md
-```
-
-## Installation
-
-```bash
-raco pkg install llm-md
-```
-
-## Usage
-
-```bash
-llm-md -i conversation.md
-```
-
-### Vim Integration
-
-```vim
-map <F7> !llm-md %:p
+# Comments
+;; This is a comment
 ```
 
 ## Implementation Details
 
-The project consists of several key components:
+The parser is implemented using Racket's parser-tools/yacc with:
 
-- **Parser**: Implements a robust grammar for llm-md syntax
-- **Lexer**: Tokenizes input according to llm-md rules
-- **AST**: Defines the abstract syntax tree and related data structures
-- **Interpreter**: Executes the parsed commands and manages state
-- **LLM API**: Handles communication with various LLM providers
+- Comprehensive token handling
+- Error recovery and reporting
+- Position tracking
+- TOML parsing for context blocks
+- Structured AST generation
+
+### Key Parser Features
+
+- Full support for agent chain operations (>>>, >>=, =>>)
+- Nested agent chain grouping with parentheses
+- Rich content parsing including escaped text blocks
+- Command parsing with modifiers
+- Variable and expression handling
+- Robust error reporting with line/column information
+
+## Installation and Usage
+
+```bash
+# Install
+raco pkg install llm-md
+
+# Use
+llm-md input.md
+```
 
 ## Contributing
 
@@ -152,40 +136,7 @@ Contributions are welcome! Please see our contributing guidelines for more infor
 
 ## License
 
-Apache License Version 2.0,
-
-### Supported Providers
-
-- `openai`: OpenAI models (GPT-4, GPT-3.5)
-- `azure-openai`: Azure OpenAI deployment
-- `anthropic`: Anthropic models (Claude)
-- `google`: Google models (Gemini)
-- `cohere`: Cohere models
-- `mistral`: Mistral AI models
-- `together`: Together AI models
-- `perplexity`: Perplexity AI models
-- `nomic`: Nomic AI embeddings
-- `ai21`: AI21 models
-- `stability`: Stability AI models
-- `deepinfra`: DeepInfra models
-- `ollama`: Local Ollama models
-- `lemonfox-ai`: LemonFox AI models
-- `moonshot`: Moonshot AI models
-- `siliconflow`: SiliconFlow models
-- `deepbricks`: DeepBricks models
-- `voyage`: Voyage AI models
-- `novita`: Novita AI models
-
-### Provider Features
-
-Each provider supports different features:
-
-- `streaming`: Real-time response streaming
-- `function-calling`: Function/tool calling capability
-- `vision`: Image understanding/generation
-- `tools`: External tool integration
-- `fine-tuning`: Model fine-tuning support
-- `embedding`: Text embedding generation
+Apache License Version 2.0
 
 ## BNF grammar
 
