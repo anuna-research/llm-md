@@ -11,7 +11,5 @@ description = "Tests control flow statements"
 
 ### Assistant >>> User
 Testing nested commands:
-{{!! 
-  @value = 42
-  @return @value
-}}
+{{!! @value = 42
+@return @value}}

@@ -54,7 +54,7 @@
      ""
      ))
   
-  (printf "TOML content:\n~a\n\n" toml-string)  ; Debug output
+  ;(printf "TOML content:\n~a\n\n" toml-string)  ; Debug output
   
   (with-handlers ([exn:fail? 
                    (λ (e)
