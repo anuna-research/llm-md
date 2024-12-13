@@ -13,3 +13,6 @@ compiled/
 .DS_Store
 
 .#*
+
+# Ignore parser debug files
+*parser-debug.txt

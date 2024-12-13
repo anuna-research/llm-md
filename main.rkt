@@ -1,9 +1,9 @@
 #lang racket
 
-(require "./src/parser.rkt"
-         "./src/ast.rkt"
-         "./src/interpreter.rkt"
-         "./src/llm-api.rkt"
+(require "./src/parser/parser.rkt"
+         "./src/parser/ast.rkt"
+         "./src/interpreter/interpreter.rkt"
+         "./src/llms/llm-api.rkt"
          racket/cmdline
          racket/port
          racket/path)

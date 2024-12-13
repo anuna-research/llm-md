@@ -2,8 +2,8 @@
 
 (require rackunit
          rackunit/text-ui
-         "../src/parser.rkt"
-         "../src/ast.rkt"
+         "../src/parser/parser.rkt"
+         "../src/parser/ast.rkt"
          racket/path)
 
 (provide run-parser-tests)

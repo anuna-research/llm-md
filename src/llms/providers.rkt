@@ -5,8 +5,8 @@
 ;; @author Hugo O'Connor
 ;; @version 1.0
 
-(require "llm-types.rkt"
-         "llm-models.rkt"
+(require "types.rkt"
+         "models.rkt"
          racket/contract)
 
 (provide

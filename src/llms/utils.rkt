@@ -1,8 +1,8 @@
 #lang racket
 
-(require "llm-types.rkt"
-         "llm-models.rkt"
-         "llm-providers.rkt"
+(require "types.rkt"
+         "models.rkt"
+         "providers.rkt"
          uri-old
          racket/contract
          racket/string)

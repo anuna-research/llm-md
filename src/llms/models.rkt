@@ -1,6 +1,6 @@
 #lang racket
 
-(require "llm-types.rkt"         
+(require "types.rkt"         
          racket/contract
          racket/string)
 
