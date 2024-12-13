@@ -16,45 +16,60 @@
          racket/match)
 
 (provide
- (all-defined-out)
- with-profiling
  (contract-out
   ;; Main interface functions
   [interpret-file (->* (path-string?)
-                       (#:debug? boolean?
-                        #:profile? boolean?)
-                       any/c)]
+                      (#:debug? boolean?
+                       #:profile? boolean?)
+                      any/c)]
   [interpret-string (->* (string?)
-                         (#:debug? boolean?
-                          #:profile? boolean?)
-                         any/c)]))
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Interpreter Main Functions
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+                        (#:debug? boolean?
+                         #:profile? boolean?)
+                        any/c)]
+  ;; Core interpreter functions
+  [interpret-llm-md (-> llm-md-file? any/c)]
+  [interpret-message (-> message? environment? any/c)]
+  [interpret-content-item (-> any/c environment? any/c)]
+  ;; Initialization and shutdown
+  [initialize-interpreter! (-> void?)]
+  [shutdown-interpreter! (-> void?)]))
 
 ;; @function interpret-llm-md
 ;; @description Main interpreter function for LLM-MD files
 ;; @param ast The AST of the LLM-MD file
 ;; @return The result of interpretation
 (define (interpret-llm-md ast)
+  (log-debug "Starting interpretation of LLM-MD file")
+  (unless (llm-md-file? ast)
+    (error 'interpret-llm-md "Invalid AST structure"))
+  
   (define global-env (make-environment))
-  (for/list ([msg (llm-md-file-messages ast)])
-    (interpret-message msg global-env)))
+  (with-new-context "global"
+    (λ ()
+      (for/list ([msg (llm-md-file-messages ast)])
+        (interpret-message msg global-env)))))
 
 ;; @function interpret-message
 ;; @description Interprets a single message in the LLM-MD file
 ;; @param msg The message to interpret
 ;; @param env The current environment
 ;; @return The result of message interpretation
-(define (interpret-message msg [env (make-environment)])
+(define (interpret-message msg env)
   (match msg
     [(agent-message chain content)
-     (let ([agent-result (interpret-agent-chain chain env)])
+     (log-debug "Interpreting agent message")
+     (define agent-result 
+       (interpret-agent-chain chain env))
+     (define content-result
        (for/list ([item content])
-         (interpret-content-item item env)))]
+         (interpret-content-item item env)))
+     (list agent-result content-result)]
+    
     [(context-message text)
-     (interpret-content-item text env)]))
+     (log-debug "Interpreting context message")
+     (interpret-content-item text env)]
+    
+    [_ (error 'interpret-message "Invalid message structure: ~a" msg)]))
 
 ;; @function interpret-content-item
 ;; @description Interprets a content item in a message
@@ -65,80 +80,179 @@
   (match item
     [(text-content text) text]
     [(string-text text) text]
+    
     [(link text url title)
-     `(link (@ (text ,text) (url ,url) ,@(if title `((title ,title)) '())))]
+     `(link (@ (text ,text) 
+              (url ,url) 
+              ,@(if title `((title ,title)) '())))]
+    
     [(image alt url title)
-     `(image (@ (alt ,alt) (url ,url) ,@(if title `((title ,title)) '())))]
+     `(image (@ (alt ,alt) 
+               (url ,url) 
+               ,@(if title `((title ,title)) '())))]
+    
     [(llm-md-command force? content)
      (interpret-command content force? env)]
-    [(comment text) (void)]  ; Comments are ignored during interpretation
+    
+    [(comment text) (void)]  ; Comments are ignored
     [(escaped-text text) text]
     [(newline-content) "\n"]
-    [(? pair?) (map (λ (x) (interpret-content-item x env)) item)]
-    [_ (error 'interpret-content-item "Invalid content item")]))
+    
+    [(? pair?) 
+     (map (λ (x) (interpret-content-item x env)) item)]
+    
+    [_ (error 'interpret-content-item "Invalid content item: ~a" item)]))
 
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Additional Helper Functions
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-;; Utility function to convert values to strings
-(define (->string v)
-  (cond
-    [(string? v) v]
-    [(number? v) (number->string v)]
-    [(text-content? v) (text-content-text v)]
-    [else (format "~a" v)]))
-
-;; Execute a sequence of content items
-(define (execute-sequence items env)
-  (for/list ([item items])
-    (interpret-content-item item env)))
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Main Interface Functions
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
+;; @function interpret-file
+;; @description Interprets an LLM-MD file from disk
+;; @param path The path to the file
+;; @param debug? Optional flag to enable debug output
+;; @param profile? Optional flag to enable profiling
+;; @return The result of interpretation
 (define (interpret-file path
-                        #:debug? [debug? #f]
-                        #:profile? [profile? #f])
+                       #:debug? [debug? #f]
+                       #:profile? [profile? #f])
+  (unless (path-string? path)
+    (error 'interpret-file "Invalid path: ~a" path))
+  
   (parameterize ([enable-debug-output? debug?]
                  [enable-profiling? profile?])
     (with-profiling 'total-interpretation
-      (let ([ast (with-input-from-file path
-                   (λ () (parse-llm-md (current-input-port))))])
-        (debug-print "Parsed AST:\n")
-        (when debug?
-          (pretty-print-ast ast))
-        (define result (interpret-llm-md ast))
-        (when profile?
-          (print-profile-report))
-        result))))
+      (with-error-handling
+       (λ ()
+         (let ([ast (with-input-from-file path
+                     (λ () (parse-llm-md (current-input-port))))])
+           (log-debug "Parsed AST from file: ~a" path)
+           (when debug?
+             (pretty-print-ast ast))
+           
+           (define result (interpret-llm-md ast))
+           
+           (when profile?
+             (print-profile-report))
+           
+           result))))))
 
-;; @function interpret-string 
+;; @function interpret-string
 ;; @description Interprets an LLM-MD string
 ;; @param str The input string to interpret
-;; @param debug? Optional flag to enable debug output 
+;; @param debug? Optional flag to enable debug output
 ;; @param profile? Optional flag to enable profiling
 ;; @return The result of interpretation
-(define (interpret-string str #:debug? [debug? #f] #:profile? [profile? #f])
+(define (interpret-string str
+                         #:debug? [debug? #f]
+                         #:profile? [profile? #f])
+  (unless (string? str)
+    (error 'interpret-string "Input must be a string"))
+  
   (parameterize ([enable-debug-output? debug?]
                  [enable-profiling? profile?])
     (with-profiling 'total-interpretation
       (with-error-handling
        (λ ()
          (let-values ([(ast start-pos end-pos)
-                       (with-input-from-string str
-                         (λ () (parse-llm-md (current-input-port))))])
-           (debug-print "Parsed AST:\n")
+                      (with-input-from-string str
+                        (λ () (parse-llm-md (current-input-port))))])
+           (log-debug "Parsed AST from string")
            (when debug?
              (pretty-print-ast ast))
            
-           ;; Get just the interpretation result
            (define result (interpret-llm-md ast))
            
            (when profile?
              (print-profile-report))
            
-           ;; Return only the result value
            result))))))
+
+;; @function initialize-interpreter!
+;; @description Initializes the interpreter
+(define (initialize-interpreter!)
+  (log-info "Initializing interpreter")
+  (clear-caches!)
+  (cleanup-agent-states!))
+
+;; @function shutdown-interpreter!
+;; @description Performs cleanup when shutting down the interpreter
+(define (shutdown-interpreter!)
+  (log-info "Shutting down interpreter")
+  (clear-caches!)
+  (cleanup-agent-states!))
+
+;; Register cleanup with plumber
+(define interpreter-plumber (make-plumber))
+(plumber-add-flush! interpreter-plumber
+                    (λ (p) (shutdown-interpreter!)))
+
+(module+ test
+  (require rackunit)
+
+  (test-case "Basic String Interpretation"
+    (define input "### User >>> Assistant\nHello, world!")
+    (check-not-exn
+     (λ () (interpret-string input)))
+    
+    (check-exn
+     exn:fail?
+     (λ () (interpret-string 42))))
+
+  (test-case "Content Item Interpretation"
+    (define env (make-environment))
+    
+    (check-equal? 
+     (interpret-content-item (text-content "hello") env)
+     "hello")
+    
+    (check-equal?
+     (interpret-content-item 
+      (link "text" "url" "title") env)
+     '(link (@ (text "text") (url "url") (title "title"))))
+    
+    (check-equal?
+     (interpret-content-item 
+      (image "alt" "url" "title") env)
+     '(image (@ (alt "alt") (url "url") (title "title"))))
+    
+    (check-equal?
+     (interpret-content-item (newline-content) env)
+     "\n"))
+
+  (test-case "Message Interpretation"
+    (define env (make-environment))
+    (define msg 
+      (agent-message
+       (agent-chain
+        (list (agent-element (agent (agent-id "User")) #f #f)))
+       (list (text-content "Hello"))))
+    
+    (check-not-exn
+     (λ () (interpret-message msg env))))
+
+  (test-case "Debug and Profile Options"
+    (define input "### User >>> Assistant\nTest message")
+    
+    (check-not-exn
+     (λ () (interpret-string input #:debug? #t)))
+    
+    (check-not-exn
+     (λ () (interpret-string input #:profile? #t))))
+
+  (test-case "Initialization and Shutdown"
+    (check-not-exn
+     (λ () 
+       (initialize-interpreter!)
+       (shutdown-interpreter!)))))
+
+(module+ main
+  (initialize-interpreter!)
+  (command-line
+   #:program "llm-md-interpreter"
+   #:once-each
+   [("-d" "--debug") "Enable debug output"
+                     (enable-debug-output? #t)]
+   [("-p" "--profile") "Enable profiling"
+                       (enable-profiling? #t)]
+   #:args (filename)
+   (interpret-file filename
+                   #:debug? (enable-debug-output?)
+                   #:profile? (enable-profiling?))
+   (shutdown-interpreter!)))

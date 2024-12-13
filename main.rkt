@@ -3,7 +3,8 @@
 (require "./src/parser/parser.rkt"
          "./src/parser/ast.rkt"
          "./src/interpreter/interpreter.rkt"
-         "./src/llms/llm-api.rkt"
+         "./src/interpreter/utils.rkt"
+         "./src/llms/api.rkt"
          racket/cmdline
          racket/port
          racket/path)
