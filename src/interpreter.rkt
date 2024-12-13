@@ -1007,7 +1007,7 @@
 (module+ test
   (test-case "Interpret String"
              (define input-str
-               "User >>> Assistant
+               "### User >>> Assistant
 Hello, world!")
 
              (check-not-exn
@@ -1030,7 +1030,7 @@ Hello, world!")
 
   (test-case "Full Integration"
              (define input-str
-               "User >>> Assistant
+               "### User >>> Assistant
     Hello!
     {{@name = \"Alice\"}}
     {{@name}}")

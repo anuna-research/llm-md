@@ -101,7 +101,7 @@
    ;; Define operator precedence and associativity
    (precs
     (nonassoc MESSAGE-DELIMITER)  ; Give MESSAGE-DELIMITER lowest precedence
-    (nonassoc NEWLINE)
+    (right NEWLINE)
     (left TEXT URI VARIABLE-NAME EQUALS)  ; Group these together with left associativity
     (nonassoc COMMAND-END)
     (right FAN-IN)
@@ -158,8 +158,8 @@
 
     (message
      ;; Context message with TOML
-     [(CONTEXT-START NEWLINE toml-section)
-      (parse-context-message $3)]
+     [(CONTEXT-START toml-section)
+      (parse-context-message $2)]
 
      ;; Regular message
      [(MESSAGE-DELIMITER agent-chain NEWLINE message-content)
@@ -171,13 +171,14 @@
 
     ;; Collect lines until MESSAGE-DELIMITER
     (toml-lines
+     [(toml-line NEWLINE toml-lines) (cons $1 $3)]
      [(toml-line) (list $1)]
-     [(toml-line NEWLINE) (list $1)]
-     [(toml-line NEWLINE toml-lines) (cons $1 $3)])
+     )
 
     ;; Single TOML line
     (toml-line
-     [(toml-tokens) $1])
+     [(toml-tokens) $1]
+     )
 
     ;; Tokens in a line
     (toml-tokens
