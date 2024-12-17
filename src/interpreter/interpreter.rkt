@@ -13,7 +13,11 @@
          "../parser/ast.rkt"
          "../parser/parser.rkt"
          racket/contract
-         racket/match)
+         racket/match
+         racket/string
+         net/url
+         html-parsing
+         sxml)
 
 (provide
  (contract-out
@@ -82,9 +86,7 @@
     [(string-text text) text]
     
     [(link text url title)
-     `(link (@ (text ,text) 
-              (url ,url) 
-              ,@(if title `((title ,title)) '())))]
+     (process-link text url title env)]
     
     [(image alt url title)
      `(image (@ (alt ,alt) 
@@ -163,6 +165,44 @@
              (print-profile-report))
            
            result))))))
+
+;; @function fetch-url-content
+;; @description Fetches and processes content from a URL
+;; @param url-string The URL to fetch from
+;; @return Processed text content from the URL
+(define (fetch-url-content url-string)
+  (with-handlers ([exn:fail? 
+                   (λ (e) 
+                     (log-error "Failed to fetch URL content: ~a" (exn-message e))
+                     #f)])
+    (let* ([url (string->url url-string)]
+           [port (get-pure-port url)]
+           [html (port->string port)])
+      (close-input-port port)
+      (let* ([sxml (html->xexp html)]
+             [text
+              (string-join
+               ((sxpath "//body//text()[not(ancestor::script) and not(ancestor::style) and normalize-space(.) != '']")
+                sxml) " ")])
+        text))))
+
+
+;; @function process-link
+;; @description Processes a link and optionally fetches its content
+;; @param text Link text
+;; @param url Link URL
+;; @param title Optional link title
+;; @param env Current environment
+;; @return Processed link structure
+(define (process-link text url title env)
+  (define url-content 
+    (and (lookup-variable "fetch-urls" env)
+         (fetch-url-content url)))
+  
+  `(link (@ (text ,text) 
+           (url ,url) 
+           ,@(if title `((title ,title)) '())
+           ,@(if url-content `((content ,url-content)) '()))))
 
 ;; @function initialize-interpreter!
 ;; @description Initializes the interpreter
