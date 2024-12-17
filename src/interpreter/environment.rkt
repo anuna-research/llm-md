@@ -25,10 +25,16 @@
 ;; @param env The environment to start searching from
 ;; @return The variable's value or #f if not found
 (define (lookup-variable name env)
-  (cond
-    [(hash-ref (environment-bindings env) name #f) => values]
-    [(environment-parent env) (lookup-variable name (environment-parent env))]
-    [else #f]))
+  (printf "lookup-variable called with name: ~a\n" name)
+  (printf "Current environment bindings: ~a\n" (hash->list (environment-bindings env)))
+  (define result
+    (cond
+      [(hash-ref (environment-bindings env) name #f) => values]
+      [(environment-parent env) 
+       (lookup-variable name (environment-parent env))]
+      [else #f]))
+  (printf "lookup-variable result for ~a: ~a\n" name result)
+  result)
 
 ;; @function find-defining-environment
 ;; @description Finds the environment where a variable is defined

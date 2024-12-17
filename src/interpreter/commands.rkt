@@ -21,7 +21,15 @@
 ;; @param env The current environment
 ;; @return The result of command execution
 (define (interpret-command cmd force? env)
+  (printf "interpret-command received: ~a\n" cmd)
   (match cmd
+
+    [(? variable? v)
+     (define var-id (variable-id v))
+     (define value (lookup-variable var-id env))
+     (or value
+         (error 'interpret-command "Undefined variable: ~a" var-id))]
+
     [(? shell-command? sc)
      (when force?
        (if (shell-command-shell sc)
@@ -51,11 +59,6 @@
     [(? continue-statement?) 'continue]
     [(? pending-response?) 'pending]
     
-    [(? variable? v)
-     (define name (variable-name v))
-     (or (lookup-variable name env)
-         (error 'interpret-command "Undefined variable: ~a" name))]
-    
     [(? text-content? tc)
      (define text (text-content-text tc))
      (define trimmed (string-trim text))
@@ -73,6 +76,7 @@
   (match expr
     [(? variable? v)
      (define name (variable-name v))
+     (printf "Variable reference: ~a\n" name)
      (or (lookup-variable name env)
          (error 'interpret-expression "Undefined variable: ~a" name))]
     

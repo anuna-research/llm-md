@@ -217,7 +217,7 @@
     [(? assignment? a)
      (printf "~aAssignment: ~a ~a ~a\n"
              indent-str
-             (variable-name (assignment-variable a))
+             (variable-id (assignment-variable a))
              (assignment-operator a)
              (assignment-value a))]
     [(? return-statement? r)
@@ -233,7 +233,7 @@
     [(? variable? v)
      (printf "~aVariable Reference: ~a\n" 
              indent-str 
-             (variable-name v))]
+             (variable-id v))]
     [(? text-content? t)
      (printf "~aText: ~a\n" 
              indent-str 

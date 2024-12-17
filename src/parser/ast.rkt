@@ -310,7 +310,7 @@
 
 ;; Variable
 (struct variable
-  ([name])
+  ([id])  ; Simple, clear, and not a reserved word
   #:transparent)
 
 ;; Assignment

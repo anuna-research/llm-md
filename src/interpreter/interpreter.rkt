@@ -62,18 +62,41 @@
   (match msg
     [(agent-message chain content)
      (log-debug "Interpreting agent message")
-     (define agent-result 
-       (interpret-agent-chain chain env))
+     (printf "Agent chain: ~a\n" chain)
+     (printf "Content: ~a\n" content)
+     
+     (define agent-result
+       (begin
+         (printf "Interpreting agent chain...\n")
+         (let ([result (interpret-agent-chain chain env)])
+           (printf "Agent chain result: ~a\n" result)
+           result)))
+     
      (define content-result
-       (for/list ([item content])
-         (interpret-content-item item env)))
+       (begin
+         (printf "Interpreting content items...\n")
+         (for/list ([item content])
+           (printf "Interpreting item: ~a\n" item)
+           (let ([result (interpret-content-item item env)])
+             (printf "Item result: ~a\n" result)
+             result))))
+     
+     (printf "Completed message interpretation\n")
      (list agent-result content-result)]
-    
-    [(context-message text)
-     (log-debug "Interpreting context message")
-     (interpret-content-item text env)]
+
+    [(context-message data)
+     (log-debug "Interpreting context message with TOML data")
+     (printf "Setting variables from TOML data: ~a\n" data)
+     (for ([(key value) (in-hash data)])
+       (printf "Setting ~a = ~a\n" key value)
+       (set-variable!
+        (if (symbol? key) (symbol->string key) key)
+        value
+        env))
+     data]
     
     [_ (error 'interpret-message "Invalid message structure: ~a" msg)]))
+
 
 ;; @function interpret-content-item
 ;; @description Interprets a content item in a message
@@ -87,18 +110,25 @@
     
     [(link text url title)
      (process-link text url title env)]
-    
+
     [(image alt url title)
      `(image (@ (alt ,alt) 
                (url ,url) 
                ,@(if title `((title ,title)) '())))]
     
     [(llm-md-command force? content)
-     (interpret-command content force? env)]
+     (printf "Interpreting command: ~a, ~a, ~a \n" content force? env)
+     (define result (interpret-command content force? env))
+     (printf "Command result: ~a\n" result)
+     result]
     
     [(comment text) (void)]  ; Comments are ignored
     [(escaped-text text) text]
     [(newline-content) "\n"]
+
+    [(newline-content)
+     (printf "Newline\n")
+     "\n"]
     
     [(? pair?) 
      (map (λ (x) (interpret-content-item x env)) item)]
@@ -122,7 +152,7 @@
     (with-profiling 'total-interpretation
       (with-error-handling
        (λ ()
-         (let ([ast (with-input-from-file path
+         (let-values ([(ast start end) (with-input-from-file path
                      (λ () (parse-llm-md (current-input-port))))])
            (log-debug "Parsed AST from file: ~a" path)
            (when debug?
