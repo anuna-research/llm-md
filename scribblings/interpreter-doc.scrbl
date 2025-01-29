@@ -65,5 +65,5 @@ The interpreter module provides functionality for executing LLM-MD files and str
 @defproc[(fetch-url-content [url-string string?])
          (or/c string? #f)]{
  Fetches and processes content from a URL.
- Returns the processed text content or #f if fetching fails.
+ Returns the processed text content (the text of the <body />) or #f if fetching fails.
 }
