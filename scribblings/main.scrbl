@@ -1,7 +1,8 @@
 #lang scribble/manual
 
 @require[@for-label[racket/base
-                    racket/contract]]
+                    racket/contract
+                   scribble/example]]
 
 @title{LLM-MD: Large Language Model Markdown Documentation}
 @author{Hugo O'Connor}
@@ -37,7 +38,9 @@ It provides a structured way to:
   }
 ]
 
-@include-section["ast-doc.scrbl"]
+
+@include-section["parser-module.scrbl"]
+@include-section["interpreter-module.scrbl"]
 
 @section{License}
 
