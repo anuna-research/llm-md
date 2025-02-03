@@ -123,7 +123,7 @@
                   
                   ; Check specific assignments
                   (check-equal?
-                   (variable-name (assignment-variable (first assignments)))
+                   (variable-id (assignment-variable (first assignments)))
                    "name")
                   (check-equal?
                    (string-text-text (assignment-value (first assignments)))
@@ -142,7 +142,7 @@
                   
                   ; Check specific variable references
                   (check-equal?
-                   (variable-name (first var-refs))
+                   (variable-id (first var-refs))
                    "name"))
        
        (test-case "Pending Response"
