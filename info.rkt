@@ -5,7 +5,6 @@
 (define build-deps '("scribble-lib" "racket-doc"))
 (define scribblings '(("scribblings/main.scrbl" ())))
 (define pkg-authors '("Hugo O'Connor"))
-(define pkg-desc "A parser for LLM Markdown files")
 (define deps '("rackunit"
                "html-parsing"
                "sxml"
