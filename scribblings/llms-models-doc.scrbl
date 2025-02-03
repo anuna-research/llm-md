@@ -1,186 +1,133 @@
 #lang scribble/manual
 
-@title[#:tag "llm-models"]{LLM Models}
+@title[#:tag "llm-models"]{LLM Models Configuration}
 
 @section{Overview}
 
-This module provides implementations and interfaces for different Large Language Models (LLMs). It handles model management, configuration, and interaction with various LLM providers.
+This module provides configurations and metadata for various Language Learning Models (LLMs) and their providers.
+It includes context window sizes, pricing information, model capabilities, and groupings.
 
-@section{Model Configuration}
+@section{Configuration Tables}
 
-@defproc[(configure-model! [model-name string?]
-                          [#:temperature temp (real-in 0.0 2.0) 0.7]
-                          [#:max-tokens max-tokens exact-positive-integer? 150]
-                          [#:top-p top-p (real-in 0.0 1.0) 1.0]
-                          [#:presence-penalty presence (real-in -2.0 2.0) 0.0]
-                          [#:frequency-penalty frequency (real-in -2.0 2.0) 0.0])
-         void?]{
-Configures settings for a specific model.
+@defthing[model-context-windows (hash/c string? exact-nonnegative-integer?)]{ 
+Hash table mapping model names to their maximum context window sizes (in tokens).
 
-@bold{Parameters:}
+Example:
+@codeblock|{
+(hash-ref model-context-windows "gpt-4") ; => 8192
+(hash-ref model-context-windows "claude-3-opus-20240229") ; => 200000
+}|
+}
+
+@defthing[model-pricing-table (hash/c string? model-pricing?)]{ 
+Hash table containing pricing information for different models.
+Prices are per 1K tokens for input and output.
+
+Example:
+@codeblock|{
+(define gpt4-pricing (hash-ref model-pricing-table "gpt-4"))
+(model-pricing-input-price gpt4-pricing) ; => 0.03
+(model-pricing-output-price gpt4-pricing) ; => 0.06
+(model-pricing-currency gpt4-pricing) ; => 'USD
+}|
+}
+
+@defthing[provider-models (hash/c symbol? (listof string?))]{ 
+Hash table mapping providers to their available models.
+
+Example:
+@codeblock|{
+(hash-ref provider-models 'openai) 
+; => '("gpt-4" "gpt-4-turbo-preview" "gpt-3.5-turbo")
+
+(hash-ref provider-models 'anthropic)
+; => '("claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229")
+}|
+}
+
+@defthing[model-capabilities (hash/c string? model-metadata?)]{ 
+Hash table containing detailed metadata and capabilities for each model.
+
+Example:
+@codeblock|{
+(define gpt4-metadata (hash-ref model-capabilities "gpt-4"))
+(model-metadata-provider gpt4-metadata) ; => 'openai
+(model-metadata-context-window gpt4-metadata) ; => 8192
+(model-metadata-capabilities gpt4-metadata) ; => '(text-to-text)
+}|
+}
+
+@defthing[model-families (hash/c symbol? (listof string?))]{ 
+Hash table grouping related models into families.
+
+Example:
+@codeblock|{
+(hash-ref model-families 'gpt)
+; => '("gpt-4" "gpt-4-turbo-preview" "gpt-3.5-turbo")
+
+(hash-ref model-families 'claude)
+; => '("claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229")
+}|
+}
+
+@section{Helper Functions}
+
+@defproc[(get-model-context-window [model-id string?]) 
+         exact-nonnegative-integer?]{ 
+Returns the context window size for the given model.
+Raises @racket[exn:fail] if the model is not found.
+
+Example:
+@codeblock|{
+(get-model-context-window "gpt-4") ; => 8192
+(get-model-context-window "nonexistent-model") ; raises error
+}|
+}
+
+@defproc[(get-model-pricing [model-id string?]) 
+         model-pricing?]{ 
+Returns the pricing information for the given model.
+Raises @racket[exn:fail] if the model is not found.
+
+Example:
+@codeblock|{
+(define pricing (get-model-pricing "gpt-4"))
+(model-pricing-input-price pricing) ; => 0.03
+(model-pricing-output-price pricing) ; => 0.06
+}|
+}
+
+@section{Supported Models}
+
+The module currently supports models from the following providers:
+
 @itemlist[
-  @item{@racket[model-name] - Name of the model to configure}
-  @item{@racket[temp] - Temperature for response sampling}
-  @item{@racket[max-tokens] - Maximum tokens in response}
-  @item{@racket[top-p] - Top-p sampling parameter}
-  @item{@racket[presence] - Presence penalty}
-  @item{@racket[frequency] - Frequency penalty}
+  @item{OpenAI
+    @itemlist[
+      @item{GPT-4 (8,192 tokens)}
+      @item{GPT-4 Turbo Preview (128,000 tokens)}
+      @item{GPT-3.5 Turbo (16,385 tokens)}
+    ]
+  }
+  @item{Anthropic
+    @itemlist[
+      @item{Claude 3 Opus (200,000 tokens)}
+      @item{Claude 3 Sonnet (200,000 tokens)}
+      @item{Claude 3 Haiku (200,000 tokens)}
+    ]
+  }
+  @item{Google
+    @itemlist[
+      @item{Gemini Pro (32,768 tokens)}
+      @item{Gemini Pro Vision (32,768 tokens)}
+    ]
+  }
+  @item{Mistral
+    @itemlist[
+      @item{Mistral Tiny (32,768 tokens)}
+      @item{Mistral Small (32,768 tokens)}
+      @item{Mistral Medium (32,768 tokens)}
+      @item{Mistral Large (32,768 tokens)}
+    ]
+  }
 ]
-
-@codeblock|{
-(configure-model! "gpt-3.5-turbo"
-                 #:temperature 0.8
-                 #:max-tokens 200)
-}|
-}
-
-@section{Model Management}
-
-@defproc[(register-model! [name string?]
-                         [config model-config?])
-         void?]{
-Registers a new model with the specified configuration.
-
-@codeblock|{
-(define config 
-  (make-model-config 
-    #:provider 'openai
-    #:capabilities '(chat completion)))
-
-(register-model! "gpt-4" config)
-}|
-}
-
-@defproc[(get-model-config [name string?])
-         (or/c model-config? #f)]{
-Retrieves the configuration for a specified model.
-
-@codeblock|{
-(define config (get-model-config "gpt-3.5-turbo"))
-}|
-}
-
-@defproc[(list-available-models)
-         (listof string?)]{
-Returns a list of all registered model names.
-
-@codeblock|{
-(define models (list-available-models))
-}|
-}
-
-@section{Model Interaction}
-
-@defproc[(generate-completion [model string?]
-                             [prompt string?]
-                             [#:temperature temp (real-in 0.0 2.0) 0.7])
-         string?]{
-Generates a completion using the specified model.
-
-@codeblock|{
-(define response 
-  (generate-completion 
-    "gpt-3.5-turbo"
-    "Translate to French: Hello, world!"
-    #:temperature 0.5))
-}|
-}
-
-@defproc[(generate-chat-completion [model string?]
-                                  [messages (listof message?)]
-                                  [#:temperature temp (real-in 0.0 2.0) 0.7])
-         string?]{
-Generates a chat completion using the specified model.
-
-@codeblock|{
-(define messages 
-  (list (make-message "system" "You are a helpful assistant.")
-        (make-message "user" "What's the weather?")))
-
-(define response 
-  (generate-chat-completion 
-    "gpt-3.5-turbo"
-    messages
-    #:temperature 0.5))
-}|
-}
-
-@section{Model Structures}
-
-@defstruct[model-config ([provider symbol?]
-                        [capabilities (listof symbol?)]
-                        [api-version string?]
-                        [default-temperature (real-in 0.0 2.0)]
-                        [default-max-tokens exact-positive-integer?])]{
-Represents a model's configuration and capabilities.
-
-@bold{Fields:}
-@itemlist[
-  @item{@racket[provider] - Provider of the model (e.g., 'openai, 'anthropic)}
-  @item{@racket[capabilities] - List of model capabilities (e.g., 'chat, 'completion)}
-  @item{@racket[api-version] - Version of the API to use}
-  @item{@racket[default-temperature] - Default temperature setting}
-  @item{@racket[default-max-tokens] - Default maximum tokens}
-]
-
-@codeblock|{
-(define config 
-  (model-config 'openai
-                '(chat completion)
-                "v1"
-                0.7
-                150))
-}|
-}
-
-@section{Utility Functions}
-
-@defproc[(model-supports? [model-name string?]
-                         [capability symbol?])
-         boolean?]{
-Checks if a model supports a specific capability.
-
-@codeblock|{
-(define supports-chat? 
-  (model-supports? "gpt-3.5-turbo" 'chat))
-}|
-}
-
-@defproc[(validate-model-config! [config model-config?])
-         void?]{
-Validates a model configuration, raising an error if invalid.
-
-@codeblock|{
-(define config 
-  (make-model-config 
-    #:provider 'openai
-    #:capabilities '(chat)))
-
-(validate-model-config! config)
-}|
-}
-
-@defproc[(with-model-timeout [timeout-seconds exact-positive-integer?]
-                            [thunk (-> any)])
-         any]{
-Executes operations with a specified timeout.
-
-@codeblock|{
-(with-model-timeout 
-  30
-  (λ () 
-    (generate-completion 
-      "gpt-3.5-turbo" 
-      "Hello")))
-}|
-}
-
-@section{Parameters}
-
-@defparam[current-model-registry registry hash?]{
-Parameter for the current model registry hash table.
-}
-
-@defparam[default-model model string?]{
-Parameter for the default model to use when none is specified.
-}

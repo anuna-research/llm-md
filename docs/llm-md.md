@@ -76,7 +76,39 @@ _This is an alpha release. The API may change significantly._
         4.7.6 File Operations                  
         4.7.7 Error Handling                   
                                                
-    5 License                                  
+    5 LLMs Module                              
+      5.1 LLM Types and Structures             
+        5.1.1 Overview                         
+        5.1.2 Constants                        
+        5.1.3 Core Structures                  
+        5.1.4 Input Validation Functions       
+      5.2 LLM Models Configuration             
+        5.2.1 Overview                         
+        5.2.2 Configuration Tables             
+        5.2.3 Helper Functions                 
+        5.2.4 Supported Models                 
+      5.3 LLM Providers                        
+        5.3.1 Overview                         
+        5.3.2 Core Functions                   
+        5.3.3 Provider Configurations          
+        5.3.4 Provider Features                
+        5.3.5 Rate Limits                      
+        5.3.6 Provider Configuration Structure 
+        5.3.7 Rate Limits Structure            
+      5.4 LLM Mapper                           
+        5.4.1 Overview                         
+        5.4.2 Constants                        
+        5.4.3 Functions                        
+        5.4.4 Usage Notes                      
+      5.5 LLM Utilities                        
+        5.5.1 Overview                         
+        5.5.2 URN Handling                     
+        5.5.3 Model Capabilities               
+        5.5.4 Pricing and Cost Estimation      
+        5.5.5 Contracts                        
+        5.5.6 Dependencies                     
+                                               
+    6 License                                  
 
 ## 1. Overview
 
@@ -1763,7 +1795,1043 @@ Represents an interpreter-specific exception.
         (current-continuation-marks)))
 ```
 
-## 5. License
+## 5. LLMs Module
+
+### 5.1. LLM Types and Structures
+
+Hugo O'Connor
+
+#### 5.1.1. Overview
+
+This module provides core types and structures for LLM (Language
+Learning Model) interactions, including provider configurations, model
+specifications, error handling, and input validation.
+
+#### 5.1.2. Constants
+
+```racket
+model-types : (listof symbol?)
+```
+
+List of supported model types:
+
+* `'text-to-text` - Traditional LLMs (input: text, output: text)
+
+* `'text-to-image` - Image generation (input: text, output: image)
+
+* `'image-to-text` - Image understanding (input: image, output: text)
+
+* `'text-to-speech` - TTS (input: text, output: audio)
+
+* `'speech-to-text` - STT (input: audio, output: text)
+
+* `'embedding` - Text embeddings (input: text, output: vector)
+
+* `'multimodal` - Multiple input/output types
+
+```racket
+(require llm-types)                                      
+model-types                                              
+; => '(text-to-text text-to-image image-to-text          
+;     text-to-speech speech-to-text embedding multimodal)
+```
+
+```racket
+error-types : (listof symbol?)
+```
+
+Standard error types for consistent error handling:
+
+* `'rate-limit-error` - Rate limiting errors
+
+* `'authentication-error` - Authentication failures
+
+* `'validation-error` - Input validation errors
+
+* `'context-length-error` - Context length exceeded
+
+* `'timeout-error` - Request timeout errors
+
+* `'api-error` - General API errors
+
+```racket
+provider-features : (listof symbol?)
+```
+
+Supported provider features:
+
+* `'streaming` - Supports streaming responses
+
+* `'function-calling` - Supports function calling
+
+* `'vision` - Supports image input
+
+* `'tools` - Supports tool use
+
+* `'fine-tuning` - Supports model fine-tuning
+
+* `'embedding` - Supports text embeddings
+
+#### 5.1.3. Core Structures
+
+```racket
+(struct provider-config (endpoint                              
+                         api-key-env                           
+                         headers-fn                            
+                         format-request-fn                     
+                         parse-response-fn                     
+                         supported-types                       
+                         api-version                           
+                         rate-limits                           
+                         supports-streaming?                   
+                         token-counter                         
+                         features)                             
+    #:extra-constructor-name make-provider-config)             
+  endpoint : string?                                           
+  api-key-env : string?                                        
+  headers-fn : (-> string? (listof string?))                   
+  format-request-fn : (-> (listof hash?) string? string? hash?)
+  parse-response-fn : (-> hash? any/c)                         
+  supported-types : (listof symbol?)                           
+  api-version : string?                                        
+  rate-limits : provider-rate-limits?                          
+  supports-streaming? : boolean?                               
+  token-counter : (-> string? exact-nonnegative-integer?)      
+  features : (listof symbol?)                                  
+```
+
+Represents configuration for a provider’s API.
+
+```racket
+(define config                                              
+  (provider-config                                          
+    "https://api.example.com"                               
+    "API_KEY"                                               
+    (λ (key) (list (format "Authorization: Bearer ~a" key)))
+    (λ (msgs model sys-prompt)                              
+      (hash 'messages msgs 'model model))                   
+    (λ (response) (hash-ref response 'choices))             
+    '(text-to-text)                                         
+    "v1"                                                    
+    (provider-rate-limits 60 250000 10)                     
+    #t                                                      
+    (λ (text) (string-length text))                         
+    '(streaming function-calling)))                         
+```
+
+```racket
+(struct llm-urn (provider model)          
+    #:extra-constructor-name make-llm-urn)
+  provider : symbol?                      
+  model : string?                         
+```
+
+Unique identifier for LLM models.
+
+```racket
+(define urn (llm-urn 'openai "gpt-4"))
+(llm-urn-provider urn) ; => 'openai   
+(llm-urn-model urn)    ; => "gpt-4"   
+```
+
+```racket
+(struct provider-error (type message details)    
+    #:extra-constructor-name make-provider-error)
+  type : symbol?                                 
+  message : string?                              
+  details : hash?                                
+```
+
+Standardized error representation.
+
+```racket
+(define error               
+  (provider-error           
+    'rate-limit-error       
+    "Too many requests"     
+    (hash 'retry-after 30)))
+```
+
+```racket
+(struct model-io (input-types              
+                  output-types             
+                  max-input-size           
+                  max-output-size)         
+    #:extra-constructor-name make-model-io)
+  input-types : (listof symbol?)           
+  output-types : (listof symbol?)          
+  max-input-size : exact-positive-integer? 
+  max-output-size : exact-positive-integer?
+```
+
+Input/output specifications for models.
+
+```racket
+(define io 
+  (model-io
+    '(text)
+    '(text)
+    4096   
+    4096)) 
+```
+
+```racket
+(struct model-pricing (input-price output-price currency)
+    #:extra-constructor-name make-model-pricing)         
+  input-price : (>=/c 0)                                 
+  output-price : (>=/c 0)                                
+  currency : symbol?                                     
+```
+
+Pricing information for model usage.
+
+```racket
+(define pricing                          
+  (model-pricing                         
+    0.0015  ; $0.0015 per 1K input tokens
+    0.002   ; $0.002 per 1K output tokens
+    'USD))                               
+```
+
+```racket
+(struct provider-rate-limits (requests-per-minute      
+                              tokens-per-minute        
+                              concurrent-requests)     
+    #:extra-constructor-name make-provider-rate-limits)
+  requests-per-minute : exact-positive-integer?        
+  tokens-per-minute : exact-positive-integer?          
+  concurrent-requests : exact-positive-integer?        
+```
+
+Rate limiting configuration.
+
+```racket
+(define limits                      
+  (provider-rate-limits             
+    60      ; 60 requests per minute
+    250000  ; 250K tokens per minute
+    10))    ; 10 concurrent requests
+```
+
+```racket
+(struct model-metadata (name                     
+                        provider                 
+                        capabilities             
+                        context-window           
+                        pricing                  
+                        io-specs                 
+                        release-date             
+                        deprecated?              
+                        version)                 
+    #:extra-constructor-name make-model-metadata)
+  name : string?                                 
+  provider : symbol?                             
+  capabilities : (listof symbol?)                
+  context-window : exact-positive-integer?       
+  pricing : model-pricing?                       
+  io-specs : model-io?                           
+  release-date : string?                         
+  deprecated? : boolean?                         
+  version : string?                              
+```
+
+Comprehensive model metadata.
+
+```racket
+(define metadata                        
+  (model-metadata                       
+    "gpt-4"                             
+    'openai                             
+    '(text completion chat)             
+    8192                                
+    (model-pricing 0.03 0.06 'USD)      
+    (model-io '(text) '(text) 8192 8192)
+    "2023-03-14"                        
+    #f                                  
+    "1.0"))                             
+```
+
+#### 5.1.4. Input Validation Functions
+
+```racket
+(valid-text? content) -> boolean?
+  content : any/c                
+```
+
+Validates text input. Returns `#t` if `content` is a non-empty string.
+
+```racket
+(valid-text? "hello")     ; => #t
+(valid-text? "")          ; => #f
+(valid-text? 123)         ; => #f
+```
+
+```racket
+(valid-image? content) -> boolean?
+  content : any/c                 
+```
+
+Validates image input. Returns `#t` if `content` is a byte string.
+
+```racket
+(valid-image? #"image-data")  ; => #t
+(valid-image? "not-bytes")    ; => #f
+```
+
+```racket
+(valid-audio? content) -> boolean?
+  content : any/c                 
+```
+
+Validates audio input. Returns `#t` if `content` is a byte string.
+
+```racket
+(valid-audio? #"audio-data")  ; => #t
+(valid-audio? "not-bytes")    ; => #f
+```
+
+```racket
+(valid-embedding? content) -> boolean?
+  content : any/c                     
+```
+
+Validates embedding vectors. Returns `#t` if `content` is a non-empty
+vector.
+
+```racket
+(valid-embedding? (vector 1 2 3))  ; => #t
+(valid-embedding? (vector))        ; => #f
+(valid-embedding? '(1 2 3))        ; => #f
+```
+
+```racket
+(validate-input content type) -> boolean?
+  content : any/c                        
+  type : symbol?                         
+```
+
+Validates input based on type. Supports `'text`, `'image`, `'audio`, and
+`'embedding` types.
+
+```racket
+(validate-input "hello" 'text)           ; => #t
+(validate-input #"data" 'image)          ; => #t
+(validate-input (vector 1 2) 'embedding) ; => #t
+(validate-input "data" 'unknown)         ; => #f
+```
+
+### 5.2. LLM Models Configuration
+
+#### 5.2.1. Overview
+
+This module provides configurations and metadata for various Language
+Learning Models (LLMs) and their providers. It includes context window
+sizes, pricing information, model capabilities, and groupings.
+
+#### 5.2.2. Configuration Tables
+
+```racket
+model-context-windows                         
+ : (hash/c string? exact-nonnegative-integer?)
+```
+
+Hash table mapping model names to their maximum context window sizes (in
+tokens).
+
+Example:
+
+```racket
+(hash-ref model-context-windows "gpt-4") ; => 8192                   
+(hash-ref model-context-windows "claude-3-opus-20240229") ; => 200000
+```
+
+```racket
+model-pricing-table : (hash/c string? model-pricing?)
+```
+
+Hash table containing pricing information for different models. Prices
+are per 1K tokens for input and output.
+
+Example:
+
+```racket
+(define gpt4-pricing (hash-ref model-pricing-table "gpt-4"))
+(model-pricing-input-price gpt4-pricing) ; => 0.03          
+(model-pricing-output-price gpt4-pricing) ; => 0.06         
+(model-pricing-currency gpt4-pricing) ; => 'USD             
+```
+
+```racket
+provider-models : (hash/c symbol? (listof string?))
+```
+
+Hash table mapping providers to their available models.
+
+Example:
+
+```racket
+(hash-ref provider-models 'openai)                                                   
+; => '("gpt-4" "gpt-4-turbo-preview" "gpt-3.5-turbo")                                
+                                                                                     
+(hash-ref provider-models 'anthropic)                                                
+; => '("claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229")
+```
+
+```racket
+model-capabilities : (hash/c string? model-metadata?)
+```
+
+Hash table containing detailed metadata and capabilities for each model.
+
+Example:
+
+```racket
+(define gpt4-metadata (hash-ref model-capabilities "gpt-4"))    
+(model-metadata-provider gpt4-metadata) ; => 'openai            
+(model-metadata-context-window gpt4-metadata) ; => 8192         
+(model-metadata-capabilities gpt4-metadata) ; => '(text-to-text)
+```
+
+```racket
+model-families : (hash/c symbol? (listof string?))
+```
+
+Hash table grouping related models into families.
+
+Example:
+
+```racket
+(hash-ref model-families 'gpt)                                                       
+; => '("gpt-4" "gpt-4-turbo-preview" "gpt-3.5-turbo")                                
+                                                                                     
+(hash-ref model-families 'claude)                                                    
+; => '("claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229")
+```
+
+#### 5.2.3. Helper Functions
+
+```racket
+(get-model-context-window model-id)
+ -> exact-nonnegative-integer?     
+  model-id : string?               
+```
+
+Returns the context window size for the given model. Raises `exn:fail`
+if the model is not found.
+
+Example:
+
+```racket
+(get-model-context-window "gpt-4") ; => 8192                 
+(get-model-context-window "nonexistent-model") ; raises error
+```
+
+```racket
+(get-model-pricing model-id) -> model-pricing?
+  model-id : string?                          
+```
+
+Returns the pricing information for the given model. Raises `exn:fail`
+if the model is not found.
+
+Example:
+
+```racket
+(define pricing (get-model-pricing "gpt-4"))  
+(model-pricing-input-price pricing) ; => 0.03 
+(model-pricing-output-price pricing) ; => 0.06
+```
+
+#### 5.2.4. Supported Models
+
+The module currently supports models from the following providers:
+
+* OpenAI
+
+  * GPT-4 (8,192 tokens)
+
+  * GPT-4 Turbo Preview (128,000 tokens)
+
+  * GPT-3.5 Turbo (16,385 tokens)
+
+* Anthropic
+
+  * Claude 3 Opus (200,000 tokens)
+
+  * Claude 3 Sonnet (200,000 tokens)
+
+  * Claude 3 Haiku (200,000 tokens)
+
+* Google
+
+  * Gemini Pro (32,768 tokens)
+
+  * Gemini Pro Vision (32,768 tokens)
+
+* Mistral
+
+  * Mistral Tiny (32,768 tokens)
+
+  * Mistral Small (32,768 tokens)
+
+  * Mistral Medium (32,768 tokens)
+
+  * Mistral Large (32,768 tokens)
+
+### 5.3. LLM Providers
+
+#### 5.3.1. Overview
+
+This module manages configurations and metadata for various Language
+Learning Model (LLM) service providers. It handles provider-specific
+settings, rate limits, features, and model configurations.
+
+#### 5.3.2. Core Functions
+
+```racket
+(get-provider-config urn) -> provider-config?
+  urn : (or/c llm-urn? symbol?)              
+```
+
+Gets configuration for a provider specified by URN or symbol.
+
+**Parameters:**
+
+* `urn` - Provider identifier as URN or symbol
+
+```racket
+(get-provider-config 'openai)                       
+(get-provider-config (make-llm-urn 'openai "gpt-4"))
+```
+
+```racket
+(get-provider-rate-limits provider) -> provider-rate-limits?
+  provider : symbol?                                        
+```
+
+Retrieves rate limit settings for a provider.
+
+```racket
+(define limits (get-provider-rate-limits 'openai))
+(provider-rate-limits-requests-per-minute limits) 
+```
+
+```racket
+(get-provider-features provider) -> (listof symbol?)
+  provider : symbol?                                
+```
+
+Gets list of features supported by a provider.
+
+```racket
+(get-provider-features 'openai)                                           
+; Returns '(streaming function-calling vision tools fine-tuning embedding)
+```
+
+```racket
+(get-available-models provider) -> (listof string?)
+  provider : symbol?                               
+```
+
+Returns list of available models for a provider.
+
+```racket
+(get-available-models 'openai)
+```
+
+```racket
+(valid-model? provider model) -> boolean?
+  provider : symbol?                     
+  model : string?                        
+```
+
+Checks if a model is valid for a provider.
+
+```racket
+(valid-model? 'openai "gpt-4")
+```
+
+#### 5.3.3. Provider Configurations
+
+```racket
+provider-configs : hash?
+```
+
+Hash table mapping provider symbols to their configurations. Each
+configuration includes:
+
+* API endpoint URL
+
+* API key environment variable name
+
+* Header generation function
+
+* Request formatting function
+
+* Response parsing function
+
+* Supported capabilities
+
+* API version
+
+* Rate limits
+
+* Streaming support flag
+
+* Token counting function
+
+* Supported features
+
+Supported providers include:
+
+* OpenAI (`'openai`)
+
+* Azure OpenAI (`'azure-openai`)
+
+* Anthropic (`'anthropic`)
+
+* Google (`'google`)
+
+* Cohere (`'cohere`)
+
+* Mistral (`'mistral`)
+
+* Together (`'together`)
+
+* Perplexity (`'perplexity`)
+
+* Nomic (`'nomic`)
+
+* AI21 (`'ai21`)
+
+* Stability (`'stability`)
+
+* DeepInfra (`'deepinfra`)
+
+* Ollama (`'ollama`)
+
+* LemonFox AI (`'lemonfox-ai`)
+
+* Moonshot (`'moonshot`)
+
+* SiliconFlow (`'siliconflow`)
+
+* DeepBricks (`'deepbricks`)
+
+* Voyage (`'voyage`)
+
+* Novita (`'novita`)
+
+#### 5.3.4. Provider Features
+
+```racket
+provider-features-table : hash?
+```
+
+Hash table mapping providers to their supported features. Features
+include:
+
+* `'streaming` - Streaming response support
+
+* `'function-calling` - Function calling capability
+
+* `'vision` - Image processing capability
+
+* `'tools` - Tool use capability
+
+* `'fine-tuning` - Model fine-tuning support
+
+* `'embedding` - Text embedding support
+
+#### 5.3.5. Rate Limits
+
+```racket
+provider-rate-limits-table : hash?
+```
+
+Hash table containing rate limit configurations for each provider.
+Includes:
+
+* Requests per minute
+
+* Tokens per minute
+
+* Concurrent request limit
+
+```racket
+(hash-ref provider-rate-limits-table 'openai)  
+; Returns (provider-rate-limits 3500 250000 50)
+```
+
+#### 5.3.6. Provider Configuration Structure
+
+```racket
+(struct provider-config (endpoint                           
+                         api-key-env                        
+                         make-headers                       
+                         format-request                     
+                         parse-response                     
+                         capabilities                       
+                         api-version                        
+                         rate-limits                        
+                         supports-streaming?                
+                         count-tokens                       
+                         features)                          
+    #:extra-constructor-name make-provider-config)          
+  endpoint : string?                                        
+  api-key-env : string?                                     
+  make-headers : (-> string? (listof string?))              
+  format-request : (-> (listof hash?) string? string? hash?)
+  parse-response : (-> hash? any/c)                         
+  capabilities : (listof symbol?)                           
+  api-version : string?                                     
+  rate-limits : provider-rate-limits?                       
+  supports-streaming? : boolean?                            
+  count-tokens : (-> string? exact-nonnegative-integer?)    
+  features : (listof symbol?)                               
+```
+
+Represents complete configuration for an LLM provider.
+
+**Fields:**
+
+* `endpoint` - API endpoint URL
+
+* `api-key-env` - Environment variable name for API key
+
+* `make-headers` - Function to generate request headers
+
+* `format-request` - Function to format request payload
+
+* `parse-response` - Function to parse API response
+
+* `capabilities` - List of provider capabilities
+
+* `api-version` - API version string
+
+* `rate-limits` - Rate limit configuration
+
+* `supports-streaming?` - Whether streaming is supported
+
+* `count-tokens` - Function to count tokens in text
+
+* `features` - List of supported features
+
+#### 5.3.7. Rate Limits Structure
+
+```racket
+(struct provider-rate-limits (requests-per-minute      
+                              tokens-per-minute        
+                              concurrent-requests)     
+    #:extra-constructor-name make-provider-rate-limits)
+  requests-per-minute : exact-positive-integer?        
+  tokens-per-minute : exact-positive-integer?          
+  concurrent-requests : exact-positive-integer?        
+```
+
+Represents rate limit configuration for a provider.
+
+**Fields:**
+
+* `requests-per-minute` - Maximum requests per minute
+
+* `tokens-per-minute` - Maximum tokens per minute
+
+* `concurrent-requests` - Maximum concurrent requests
+
+### 5.4. LLM Mapper
+
+#### 5.4.1. Overview
+
+This module provides functionality for mapping between AST structures
+and LLM conversations, as well as executing LLM chains.
+
+#### 5.4.2. Constants
+
+```racket
+default-system-message : string?
+```
+
+The default system message used in LLM conversations.
+
+```racket
+"You are a helpful AI assistant. Respond directly and concisely."
+```
+
+#### 5.4.3. Functions
+
+```racket
+(ast-to-conversation msg system-msg) -> conversation?
+  msg : agent-message?                               
+  system-msg : string?                               
+```
+
+Converts an agent message to a conversation struct. Takes an agent
+message and a system message as input and returns a conversation
+structure suitable for LLM interaction.
+
+```racket
+(ast-to-conversation            
+  (agent-message ...)           
+  "You are a helpful assistant")
+```
+
+```racket
+(agent-to-llm-urn agent) -> llm-urn?   
+  agent : (or/c agent? node-reference?)
+```
+
+Converts an agent or node reference to an LLM URN. The function
+determines the appropriate LLM provider based on the agent’s name
+prefix: - "gpt-" for OpenAI - "claude-" for Anthropic - "gemini-" for
+Google
+
+Defaults to OpenAI’s GPT-4 if no matching prefix is found.
+
+```racket
+(agent-to-llm-urn (agent (agent-id "gpt-4")))
+; Returns (llm-urn 'openai "gpt-4")          
+```
+
+```racket
+(content-to-message content) -> string?
+  content : any/c                      
+```
+
+Converts various content types to their string representation. Handles:
+- text-content - string-text - links - images - comments - escaped text
+- newlines - lists of content
+
+```racket
+(content-to-message (text-content "Hello"))     
+; Returns "Hello"                               
+                                                
+(content-to-message (link "text" "url" "title"))
+; Returns "[text](url) \"title\""               
+```
+
+```racket
+(chain-to-conversations chain) -> (listof conversation?)
+  chain : agent-chain?                                  
+```
+
+Converts an agent chain to a list of conversations. Each element in the
+chain is transformed into a conversation structure with appropriate
+formatting.
+
+```racket
+(chain-to-conversations         
+  (agent-chain                  
+    (list (agent-element ...))))
+```
+
+```racket
+(execute-llm-chain chain) -> (listof string?)
+  chain : agent-chain?                       
+```
+
+Executes an agent chain by: 1. Converting the chain to conversations 2.
+Sending each conversation to the appropriate LLM 3. Collecting and
+returning the responses
+
+```racket
+(execute-llm-chain              
+  (agent-chain                  
+    (list (agent-element ...))))
+```
+
+#### 5.4.4. Usage Notes
+
+The mapper module serves as a bridge between the AST representation of
+conversations and the actual LLM interactions. It handles:
+
+* Conversion of AST structures to LLM-compatible formats
+
+* Provider selection based on agent names
+
+* Content formatting and normalization
+
+* Chain execution and response collection
+
+This module is typically used in conjunction with the parser and
+interpreter modules to create a complete LLM interaction pipeline.
+
+### 5.5. LLM Utilities
+
+#### 5.5.1. Overview
+
+This module provides utility functions for working with LLM (Language
+Learning Model) URNs, model capabilities, and cost estimation. It
+includes validation, parsing, and analysis tools for LLM-related
+operations.
+
+#### 5.5.2. URN Handling
+
+```racket
+(validate-urn urn) -> boolean?
+  urn : llm-urn?              
+```
+
+Validates a LLM URN structure. Checks for:
+
+* Valid llm-urn struct
+
+* Valid URI syntax
+
+* Correct "urn:llm:" prefix
+
+* Existing provider in provider-configs
+
+* Valid model for the provider (if model specified)
+
+**Example:**
+
+```racket
+(validate-urn (llm-urn 'openai "gpt-4")) ; => #t 
+(validate-urn (llm-urn 'invalid "model")) ; => #f
+```
+
+```racket
+(parse-llm-urn urn-string) -> llm-urn?
+  urn-string : string?                
+```
+
+Parses a LLM URN string into a structured representation. Raises an
+error if the input is not a valid LLM URN string.
+
+**Example:**
+
+```racket
+(parse-llm-urn "urn:llm:openai:gpt-4")
+; => (llm-urn 'openai "gpt-4")        
+                                      
+(parse-llm-urn "urn:llm:openai")      
+; => (llm-urn 'openai "")             
+                                      
+(parse-llm-urn "invalid")             
+; => raises error                     
+```
+
+#### 5.5.3. Model Capabilities
+
+```racket
+(get-model-types model) -> (listof symbol?)
+  model : string?                          
+```
+
+Returns a list of supported types for a specific model. Returns an empty
+list if the model is not found.
+
+**Example:**
+
+```racket
+(get-model-types "gpt-4")        
+; => '(text-to-text)             
+                                 
+(get-model-types "invalid-model")
+; => '()                         
+```
+
+```racket
+(model-supports-type? model type) -> boolean?
+  model : string?                            
+  type : symbol?                             
+```
+
+Checks if a model supports a specific capability type.
+
+**Example:**
+
+```racket
+(model-supports-type? "gpt-4" 'text-to-text)
+; => #t                                     
+                                            
+(model-supports-type? "gpt-4" 'invalid-type)
+; => #f                                     
+```
+
+#### 5.5.4. Pricing and Cost Estimation
+
+```racket
+(get-model-pricing model) -> (or/c model-pricing? #f)
+  model : string?                                    
+```
+
+Retrieves pricing information for a specific model. Returns \#f if the
+model is not found.
+
+**Example:**
+
+```racket
+(get-model-pricing "gpt-4")        
+; => (model-pricing 0.03 0.06 'USD)
+                                   
+(get-model-pricing "invalid-model")
+; => #f                            
+```
+
+```racket
+(estimate-cost model                            
+               input-tokens                     
+               output-tokens) -> (or/c real? #f)
+  model : string?                               
+  input-tokens : exact-nonnegative-integer?     
+  output-tokens : exact-nonnegative-integer?    
+```
+
+Calculates estimated cost for a request based on input and output
+tokens. Returns \#f if pricing information is unavailable.
+
+The cost is calculated as:
+
+* \(input-tokens / 1000\) × input-price
+
+* + (output-tokens / 1000) × output-price
+
+**Example:**
+
+```racket
+(estimate-cost "gpt-4" 1000 500)        
+; => 0.06 ; Example cost in USD         
+                                        
+(estimate-cost "invalid-model" 1000 500)
+; => #f                                 
+```
+
+#### 5.5.5. Contracts
+
+All exported functions are protected by contracts:
+
+* `validate-urn`: `(-> llm-urn? boolean?)`
+
+* `parse-llm-urn`: `(-> string? llm-urn?)`
+
+* `get-model-types`: `(-> string? (listof symbol?))`
+
+* `model-supports-type?`: `(-> string? symbol? boolean?)`
+
+* `get-model-pricing`: `(-> string? (or/c model-pricing? #f))`
+
+* `estimate-cost`: `(-> string? exact-nonnegative-integer?
+  exact-nonnegative-integer? (or/c real? #f))`
+
+#### 5.5.6. Dependencies
+
+This module requires:
+
+* `"types.rkt"` - For LLM type definitions
+
+* `"models.rkt"` - For model information
+
+* `"providers.rkt"` - For provider configurations
+
+* `uri-old` - For URI parsing
+
+* `racket/contract` - For contract definitions
+
+* `racket/string` - For string operations
+
+## 6. License
 
 This documentation and the associated software are provided under the
 Apache License Version 2.0

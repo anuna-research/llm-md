@@ -4,207 +4,138 @@
 
 @section{Overview}
 
-This module provides utility functions for working with Language Learning Models (LLMs), including string manipulation, rate limiting, error handling, and general helper functions.
+This module provides utility functions for working with LLM (Language Learning Model) URNs,
+model capabilities, and cost estimation. It includes validation, parsing, and analysis tools
+for LLM-related operations.
 
-@section{String Manipulation}
+@section{URN Handling}
 
-@defproc[(trim-string [input string?]) string?]{ 
- Removes leading and trailing whitespace from a string.
- 
- @codeblock|{
- (trim-string "  hello world  ") ; => "hello world"
- }|
+@defproc[(validate-urn [urn llm-urn?]) boolean?]{
+Validates a LLM URN structure. Checks for:
+@itemlist[
+  @item{Valid llm-urn struct}
+  @item{Valid URI syntax}
+  @item{Correct "urn:llm:" prefix}
+  @item{Existing provider in provider-configs}
+  @item{Valid model for the provider (if model specified)}
+]
+
+@bold{Example:}
+@codeblock|{
+(validate-urn (llm-urn 'openai "gpt-4")) ; => #t
+(validate-urn (llm-urn 'invalid "model")) ; => #f
+}|
 }
 
-@defproc[(normalize-text [input string?]) string?]{ 
- Normalizes text by trimming whitespace and converting to lowercase.
- 
- @codeblock|{
- (normalize-text "  Hello World  ") ; => "hello world"
- }|
+@defproc[(parse-llm-urn [urn-string string?]) llm-urn?]{
+Parses a LLM URN string into a structured representation.
+Raises an error if the input is not a valid LLM URN string.
+
+@bold{Example:}
+@codeblock|{
+(parse-llm-urn "urn:llm:openai:gpt-4")
+; => (llm-urn 'openai "gpt-4")
+
+(parse-llm-urn "urn:llm:openai")
+; => (llm-urn 'openai "")
+
+(parse-llm-urn "invalid") 
+; => raises error
+}|
 }
 
-@defproc[(tokenize-text [input string?]) (listof string?)]{ 
- Splits text into a list of tokens.
- 
- @codeblock|{
- (tokenize-text "hello world") ; => '("hello" "world")
- }|
+@section{Model Capabilities}
+
+@defproc[(get-model-types [model string?]) (listof symbol?)]{
+Returns a list of supported types for a specific model.
+Returns an empty list if the model is not found.
+
+@bold{Example:}
+@codeblock|{
+(get-model-types "gpt-4")
+; => '(text-to-text)
+
+(get-model-types "invalid-model")
+; => '()
+}|
 }
 
-@section{Rate Limiting}
+@defproc[(model-supports-type? [model string?]
+                              [type symbol?]) 
+         boolean?]{
+Checks if a model supports a specific capability type.
 
-@defproc[(make-rate-limiter [requests-per-minute exact-positive-integer?]) rate-limiter?]{ 
- Creates a new rate limiter with specified requests per minute.
- 
- @codeblock|{
- (define limiter (make-rate-limiter 60))
- }|
+@bold{Example:}
+@codeblock|{
+(model-supports-type? "gpt-4" 'text-to-text)
+; => #t
+
+(model-supports-type? "gpt-4" 'invalid-type)
+; => #f
+}|
 }
 
-@defproc[(wait-for-rate-limit [limiter rate-limiter?]) void?]{ 
- Blocks until a request can be made according to the rate limit.
- 
- @codeblock|{
- (define limiter (make-rate-limiter 60))
- (wait-for-rate-limit limiter)
- }|
+@section{Pricing and Cost Estimation}
+
+@defproc[(get-model-pricing [model string?]) 
+         (or/c model-pricing? #f)]{
+Retrieves pricing information for a specific model.
+Returns #f if the model is not found.
+
+@bold{Example:}
+@codeblock|{
+(get-model-pricing "gpt-4")
+; => (model-pricing 0.03 0.06 'USD)
+
+(get-model-pricing "invalid-model")
+; => #f
+}|
 }
 
-@defproc[(with-rate-limiting [limiter rate-limiter?]
-                            [thunk (-> any)]) 
-         any]{ 
- Executes a thunk with rate limiting applied.
- 
- @codeblock|{
- (define limiter (make-rate-limiter 60))
- (with-rate-limiting limiter
-   (λ () (make-api-request)))
- }|
+@defproc[(estimate-cost [model string?]
+                       [input-tokens exact-nonnegative-integer?]
+                       [output-tokens exact-nonnegative-integer?])
+         (or/c real? #f)]{
+Calculates estimated cost for a request based on input and output tokens.
+Returns #f if pricing information is unavailable.
+
+The cost is calculated as:
+@itemlist[
+  @item{(input-tokens / 1000) × input-price}
+  @item{+ (output-tokens / 1000) × output-price}
+]
+
+@bold{Example:}
+@codeblock|{
+(estimate-cost "gpt-4" 1000 500)
+; => 0.06 ; Example cost in USD
+
+(estimate-cost "invalid-model" 1000 500)
+; => #f
+}|
 }
 
-@section{Error Handling}
+@section{Contracts}
 
-@defproc[(with-llm-error-handling [thunk (-> any)]
-                                 [#:retry-count retry-count exact-nonnegative-integer? 3]
-                                 [#:backoff-ms backoff-ms exact-positive-integer? 1000])
-         any]{ 
- Executes a thunk with automatic retries and exponential backoff.
- 
- @codeblock|{
- (with-llm-error-handling
-   (λ () (make-api-request))
-   #:retry-count 5
-   #:backoff-ms 2000)
- }|
-}
+All exported functions are protected by contracts:
 
-@defstruct[(exn:fail:llm exn:fail) ([message string?]
-                                   [context hash?])]{ 
- Represents an LLM-specific exception with additional context.
- 
- @codeblock|{
- (raise (exn:fail:llm 
-         "API request failed"
-         (make-hash '((status . 429)))
-         (current-continuation-marks)))
- }|
-}
+@itemlist[
+  @item{@racket[validate-urn]: @racket[(-> llm-urn? boolean?)]}
+  @item{@racket[parse-llm-urn]: @racket[(-> string? llm-urn?)]}
+  @item{@racket[get-model-types]: @racket[(-> string? (listof symbol?))]}
+  @item{@racket[model-supports-type?]: @racket[(-> string? symbol? boolean?)]}
+  @item{@racket[get-model-pricing]: @racket[(-> string? (or/c model-pricing? #f))]}
+  @item{@racket[estimate-cost]: @racket[(-> string? exact-nonnegative-integer? exact-nonnegative-integer? (or/c real? #f))]}
+]
 
-@section{Caching}
+@section{Dependencies}
 
-@defproc[(cache-result! [key any/c]
-                       [value any/c]
-                       [#:ttl ttl exact-nonnegative-integer? 3600]) 
-         void?]{ 
- Caches a result with optional time-to-live in seconds.
- 
- @codeblock|{
- (cache-result! 'api-response 
-                "cached data"
-                #:ttl 7200)
- }|
-}
-
-@defproc[(get-cached-result [key any/c]) 
-         (or/c any/c #f)]{ 
- Retrieves a cached result, returns #f if not found or expired.
- 
- @codeblock|{
- (get-cached-result 'api-response)
- }|
-}
-
-@defproc[(clear-cache!) void?]{ 
- Clears all cached results.
- 
- @codeblock|{
- (clear-cache!)
- }|
-}
-
-@section{Logging}
-
-@defproc[(log-llm-event [event-type symbol?]
-                        [message string?]
-                        [#:data data hash? (hash)]) 
-         void?]{ 
- Logs an LLM-related event with optional structured data.
- 
- @codeblock|{
- (log-llm-event 'api-request 
-                "Making API call"
-                #:data (hash 'model "gpt-3.5-turbo"))
- }|
-}
-
-@section{Validation}
-
-@defproc[(validate-prompt [prompt string?]
-                         [#:max-length max-length exact-positive-integer? 4096]) 
-         boolean?]{ 
- Validates a prompt string against constraints.
- 
- @codeblock|{
- (validate-prompt "User prompt" 
-                 #:max-length 2048)
- }|
-}
-
-@defproc[(validate-response [response string?]
-                           [#:min-length min-length exact-nonnegative-integer? 1]
-                           [#:max-length max-length exact-positive-integer? 4096]) 
-         boolean?]{ 
- Validates an LLM response against constraints.
- 
- @codeblock|{
- (validate-response "Model response"
-                   #:min-length 10
-                   #:max-length 2048)
- }|
-}
-
-@section{Parameters}
-
-@defparam[current-cache-ttl seconds exact-nonnegative-integer? #:value 3600]{ 
- Parameter for the default cache time-to-live in seconds.
-}
-
-@defparam[current-rate-limiter limiter (or/c rate-limiter? #f) #:value #f]{ 
- Parameter for the current rate limiter instance.
-}
-
-@defparam[current-log-level level symbol? #:value 'info]{ 
- Parameter for the current logging level.
-}
-
-@section{Helper Functions}
-
-@defproc[(format-prompt [template string?]
-                       [args any/c] ...) 
-         string?]{ 
- Formats a prompt template with provided arguments.
- 
- @codeblock|{
- (format-prompt "Hello ~a" "world")
- }|
-}
-
-@defproc[(ensure-string [value any/c]) 
-         string?]{ 
- Converts any value to its string representation.
- 
- @codeblock|{
- (ensure-string 42) ; => "42"
- (ensure-string #t) ; => "#t"
- }|
-}
-
-@defproc[(compute-token-count [text string?]) 
-         exact-nonnegative-integer?]{ 
- Estimates the number of tokens in a text string.
- 
- @codeblock|{
- (compute-token-count "Hello, world!")
- }|
-}
+This module requires:
+@itemlist[
+  @item{@racket["types.rkt"] - For LLM type definitions}
+  @item{@racket["models.rkt"] - For model information}
+  @item{@racket["providers.rkt"] - For provider configurations}
+  @item{@racket[uri-old] - For URI parsing}
+  @item{@racket[racket/contract] - For contract definitions}
+  @item{@racket[racket/string] - For string operations}
+]

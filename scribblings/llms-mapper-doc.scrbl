@@ -4,177 +4,108 @@
 
 @section{Overview}
 
-This module provides functionality for mapping inputs to Language Learning Models (LLMs) and managing their responses. It includes utilities for batching requests, handling rate limits, and managing different LLM providers.
+This module provides functionality for mapping between AST structures and LLM conversations,
+as well as executing LLM chains.
 
-@section{Core Functions}
+@section{Constants}
 
-@defproc[(map-to-llm [inputs (listof string?)]
-                     [#:model model-name string? "gpt-3.5-turbo"]
-                     [#:system-prompt system-prompt string? "You are a helpful assistant."]
-                     [#:temperature temperature (real-in 0.0 2.0) 0.7]
-                     [#:batch-size batch-size exact-positive-integer? 20]
-                     [#:max-retries max-retries exact-nonnegative-integer? 3])
-         (listof string?)]{ 
- Maps a list of inputs to LLM responses using the specified model.
+@defthing[default-system-message string?]{
+ The default system message used in LLM conversations.
  
- @bold{Parameters:}
- @itemlist[
-   @item{@racket[inputs] - List of input strings to process}
-   @item{@racket[model-name] - Name of the LLM model to use}
-   @item{@racket[system-prompt] - System prompt for the LLM}
-   @item{@racket[temperature] - Sampling temperature for responses}
-   @item{@racket[batch-size] - Number of requests to process in parallel}
-   @item{@racket[max-retries] - Maximum number of retries for failed requests}
- ]
-
  @codeblock|{
- (define inputs 
-   '("What is 2+2?" 
-     "What is the capital of France?"))
- 
- (define responses 
-   (map-to-llm inputs
-               #:model "gpt-3.5-turbo"
-               #:system-prompt "You are a helpful teacher."
-               #:temperature 0.5))
+ "You are a helpful AI assistant. Respond directly and concisely."
  }|
 }
 
-@defproc[(batch-process [inputs (listof string?)]
-                       [processor (-> string? string?)]
-                       [batch-size exact-positive-integer?])
-         (listof string?)]{ 
- Processes inputs in batches using the provided processor function.
- 
- @bold{Parameters:}
- @itemlist[
-   @item{@racket[inputs] - List of input strings to process}
-   @item{@racket[processor] - Function that processes a single input}
-   @item{@racket[batch-size] - Size of each batch}
- ]
+@section{Functions}
 
- @codeblock|{
- (define (my-processor input)
-   (string-append "Processed: " input))
+@defproc[(ast-to-conversation [msg agent-message?]
+                             [system-msg string?])
+         conversation?]{
+ Converts an agent message to a conversation struct. Takes an agent message and a system
+ message as input and returns a conversation structure suitable for LLM interaction.
  
- (define results 
-   (batch-process 
-     '("input1" "input2" "input3")
-     my-processor
-     2))
+ @codeblock|{
+ (ast-to-conversation 
+   (agent-message ...)
+   "You are a helpful assistant")
  }|
 }
 
-@section{Rate Limiting}
-
-@defproc[(with-rate-limit [thunk (-> any)]
-                         [#:requests-per-minute rpm exact-positive-integer?])
-         any]{ 
- Executes a thunk with rate limiting applied.
+@defproc[(agent-to-llm-urn [agent (or/c agent? node-reference?)])
+         llm-urn?]{
+ Converts an agent or node reference to an LLM URN. The function determines the appropriate
+ LLM provider based on the agent's name prefix:
+ - "gpt-" for OpenAI
+ - "claude-" for Anthropic
+ - "gemini-" for Google
  
- @bold{Parameters:}
- @itemlist[
-   @item{@racket[thunk] - The function to execute}
-   @item{@racket[rpm] - Maximum requests per minute}
- ]
-
+ Defaults to OpenAI's GPT-4 if no matching prefix is found.
+ 
  @codeblock|{
- (with-rate-limit
-   (λ () (map-to-llm inputs))
-   #:requests-per-minute 60)
+ (agent-to-llm-urn (agent (agent-id "gpt-4")))
+ ; Returns (llm-urn 'openai "gpt-4")
  }|
 }
 
-@section{Error Handling}
-
-@defproc[(with-llm-error-handling [thunk (-> any)]
-                                 [#:on-error handler (-> string? any) raise])
-         any]{ 
- Executes a thunk with LLM-specific error handling.
+@defproc[(content-to-message [content any/c])
+         string?]{
+ Converts various content types to their string representation. Handles:
+ - text-content
+ - string-text
+ - links
+ - images
+ - comments
+ - escaped text
+ - newlines
+ - lists of content
  
- @bold{Parameters:}
- @itemlist[
-   @item{@racket[thunk] - The function to execute}
-   @item{@racket[handler] - Error handling function}
- ]
-
  @codeblock|{
- (with-llm-error-handling
-   (λ () (map-to-llm inputs))
-   #:on-error (λ (err) 
-                (log-error err)
-                'default-value))
+ (content-to-message (text-content "Hello"))
+ ; Returns "Hello"
+ 
+ (content-to-message (link "text" "url" "title"))
+ ; Returns "[text](url) \"title\""
  }|
 }
 
-@section{Response Processing}
-
-@defproc[(process-llm-response [response string?]
-                              [#:format format (or/c 'text 'json 'markdown) 'text])
-         any]{ 
- Processes an LLM response into the specified format.
+@defproc[(chain-to-conversations [chain agent-chain?])
+         (listof conversation?)]{
+ Converts an agent chain to a list of conversations. Each element in the chain
+ is transformed into a conversation structure with appropriate formatting.
  
- @bold{Parameters:}
- @itemlist[
-   @item{@racket[response] - Raw response from the LLM}
-   @item{@racket[format] - Desired output format}
- ]
-
  @codeblock|{
- (define formatted-response
-   (process-llm-response 
-     "Response text"
-     #:format 'json))
+ (chain-to-conversations 
+   (agent-chain 
+     (list (agent-element ...))))
  }|
 }
 
-@section{Configuration}
-
-@defproc[(configure-llm-client! [#:api-key api-key string?]
-                               [#:organization org (or/c string? #f) #f]
-                               [#:base-url url (or/c string? #f) #f])
-         void?]{ 
- Configures the LLM client with the provided settings.
+@defproc[(execute-llm-chain [chain agent-chain?])
+         (listof string?)]{
+ Executes an agent chain by:
+ 1. Converting the chain to conversations
+ 2. Sending each conversation to the appropriate LLM
+ 3. Collecting and returning the responses
  
- @bold{Parameters:}
- @itemlist[
-   @item{@racket[api-key] - API key for the LLM service}
-   @item{@racket[org] - Optional organization identifier}
-   @item{@racket[url] - Optional base URL for the API}
- ]
-
  @codeblock|{
- (configure-llm-client!
-   #:api-key "sk-..."
-   #:organization "org-...")
+ (execute-llm-chain 
+   (agent-chain 
+     (list (agent-element ...))))
  }|
 }
 
-@section{Parameters}
+@section{Usage Notes}
 
-@defparam[current-llm-client client llm-client?]{ 
- Parameter for the current LLM client instance.
-}
+The mapper module serves as a bridge between the AST representation of conversations
+and the actual LLM interactions. It handles:
 
-@defparam[current-rate-limiter limiter rate-limiter?]{ 
- Parameter for the current rate limiter instance.
-}
+@itemlist[
+ @item{Conversion of AST structures to LLM-compatible formats}
+ @item{Provider selection based on agent names}
+ @item{Content formatting and normalization}
+ @item{Chain execution and response collection}
+]
 
-@section{Structs}
-
-@defstruct[llm-client ([api-key string?]
-                       [organization (or/c string? #f)]
-                       [base-url string?])]{ 
- Represents a configured LLM client.
-}
-
-@defstruct[rate-limiter ([requests-per-minute exact-positive-integer?]
-                         [last-request-time exact-integer?]
-                         [request-count exact-nonnegative-integer?])]{ 
- Represents a rate limiter configuration.
-}
-
-@defstruct[(exn:fail:llm exn:fail) ([message string?]
-                                    [response (or/c hash? #f)])]{ 
- Represents an LLM-specific exception.
-}
+This module is typically used in conjunction with the parser and interpreter
+modules to create a complete LLM interaction pipeline.

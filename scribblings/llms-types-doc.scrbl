@@ -1,208 +1,238 @@
 #lang scribble/manual
 
-@title[#:tag "llm-types"]{LLM Types}
+@title[#:tag "llm-types"]{LLM Types and Structures}
+
+@author["Hugo O'Connor"]
 
 @section{Overview}
 
-This module provides type definitions and utilities for working with Language Learning Model (LLM) data structures, including model configurations, response formats, and message types.
+This module provides core types and structures for LLM (Language Learning Model) interactions,
+including provider configurations, model specifications, error handling, and input validation.
 
-@section{Model Configuration Types}
+@section{Constants}
 
-@defstruct[llm-config ([model-name string?]
-                       [temperature (real-in 0.0 2.0)]
-                       [max-tokens exact-positive-integer?]
-                       [top-p (real-in 0.0 1.0)]
-                       [frequency-penalty (real-in -2.0 2.0)]
-                       [presence-penalty (real-in -2.0 2.0)])]{ 
- Represents configuration settings for an LLM model.
- 
- @bold{Fields:}
- @itemlist[
-   @item{@racket[model-name] - Name of the LLM model to use}
-   @item{@racket[temperature] - Sampling temperature (0.0 to 2.0)}
-   @item{@racket[max-tokens] - Maximum number of tokens in the response}
-   @item{@racket[top-p] - Nucleus sampling parameter (0.0 to 1.0)}
-   @item{@racket[frequency-penalty] - Penalty for frequent token usage (-2.0 to 2.0)}
-   @item{@racket[presence-penalty] - Penalty for token presence (-2.0 to 2.0)}
- ]
+@defthing[model-types (listof symbol?)]{
+List of supported model types:
+@itemlist[
+  @item{@racket['text-to-text] - Traditional LLMs (input: text, output: text)}
+  @item{@racket['text-to-image] - Image generation (input: text, output: image)}
+  @item{@racket['image-to-text] - Image understanding (input: image, output: text)}
+  @item{@racket['text-to-speech] - TTS (input: text, output: audio)}
+  @item{@racket['speech-to-text] - STT (input: audio, output: text)}
+  @item{@racket['embedding] - Text embeddings (input: text, output: vector)}
+  @item{@racket['multimodal] - Multiple input/output types}
+]
 
- @codeblock|{
- (define config 
-   (llm-config "gpt-3.5-turbo"
-               0.7
-               150
-               1.0
-               0.0
-               0.0))
- }|
+@codeblock|{
+(require llm-types)
+model-types
+; => '(text-to-text text-to-image image-to-text 
+;     text-to-speech speech-to-text embedding multimodal)
+}|
 }
 
-@section{Message Types}
-
-@defstruct[llm-message ([role string?]
-                        [content string?])]{ 
- Represents a message in an LLM conversation.
- 
- @bold{Fields:}
- @itemlist[
-   @item{@racket[role] - Role of the message sender (e.g., "system", "user", "assistant")}
-   @item{@racket[content] - Content of the message}
- ]
-
- @codeblock|{
- (define msg 
-   (llm-message "user" 
-                "What is the weather like?"))
- }|
+@defthing[error-types (listof symbol?)]{
+Standard error types for consistent error handling:
+@itemlist[
+  @item{@racket['rate-limit-error] - Rate limiting errors}
+  @item{@racket['authentication-error] - Authentication failures}
+  @item{@racket['validation-error] - Input validation errors}
+  @item{@racket['context-length-error] - Context length exceeded}
+  @item{@racket['timeout-error] - Request timeout errors}
+  @item{@racket['api-error] - General API errors}
+]
 }
 
-@defstruct[llm-conversation ([messages (listof llm-message?)]
-                            [config llm-config?])]{ 
- Represents an LLM conversation with its configuration.
- 
- @bold{Fields:}
- @itemlist[
-   @item{@racket[messages] - List of messages in the conversation}
-   @item{@racket[config] - Configuration for the conversation}
- ]
-
- @codeblock|{
- (define conv
-   (llm-conversation 
-     (list (llm-message "system" "You are helpful.")
-           (llm-message "user" "Hello!"))
-     config))
- }|
+@defthing[provider-features (listof symbol?)]{
+Supported provider features:
+@itemlist[
+  @item{@racket['streaming] - Supports streaming responses}
+  @item{@racket['function-calling] - Supports function calling}
+  @item{@racket['vision] - Supports image input}
+  @item{@racket['tools] - Supports tool use}
+  @item{@racket['fine-tuning] - Supports model fine-tuning}
+  @item{@racket['embedding] - Supports text embeddings}
+]
 }
 
-@section{Response Types}
+@section{Core Structures}
 
-@defstruct[llm-response ([content string?]
-                         [usage response-usage?]
-                         [finish-reason string?])]{ 
- Represents a response from an LLM.
- 
- @bold{Fields:}
- @itemlist[
-   @item{@racket[content] - The response content}
-   @item{@racket[usage] - Token usage statistics}
-   @item{@racket[finish-reason] - Reason for response completion}
- ]
+@defstruct[provider-config ([endpoint string?]
+                          [api-key-env string?]
+                          [headers-fn (-> string? (listof string?))]
+                          [format-request-fn (-> (listof hash?) string? string? hash?)]
+                          [parse-response-fn (-> hash? any/c)]
+                          [supported-types (listof symbol?)]
+                          [api-version string?]
+                          [rate-limits provider-rate-limits?]
+                          [supports-streaming? boolean?]
+                          [token-counter (-> string? exact-nonnegative-integer?)]
+                          [features (listof symbol?)])]{
+Represents configuration for a provider's API.
 
- @codeblock|{
- (define response
-   (llm-response 
-     "The weather is sunny."
-     (response-usage 10 20 30)
-     "stop"))
- }|
+@codeblock|{
+(define config
+  (provider-config 
+    "https://api.example.com"
+    "API_KEY"
+    (λ (key) (list (format "Authorization: Bearer ~a" key)))
+    (λ (msgs model sys-prompt)
+      (hash 'messages msgs 'model model))
+    (λ (response) (hash-ref response 'choices))
+    '(text-to-text)
+    "v1"
+    (provider-rate-limits 60 250000 10)
+    #t
+    (λ (text) (string-length text))
+    '(streaming function-calling)))
+}|
 }
 
-@defstruct[response-usage ([prompt-tokens exact-nonnegative-integer?]
-                          [completion-tokens exact-nonnegative-integer?]
-                          [total-tokens exact-nonnegative-integer?])]{ 
- Represents token usage statistics for an LLM response.
- 
- @bold{Fields:}
- @itemlist[
-   @item{@racket[prompt-tokens] - Number of tokens in the prompt}
-   @item{@racket[completion-tokens] - Number of tokens in the completion}
-   @item{@racket[total-tokens] - Total number of tokens used}
- ]
+@defstruct[llm-urn ([provider symbol?]
+                    [model string?])]{
+Unique identifier for LLM models.
 
- @codeblock|{
- (define usage 
-   (response-usage 50 30 80))
- }|
+@codeblock|{
+(define urn (llm-urn 'openai "gpt-4"))
+(llm-urn-provider urn) ; => 'openai
+(llm-urn-model urn)    ; => "gpt-4"
+}|
 }
 
-@section{Utility Functions}
+@defstruct[provider-error ([type symbol?]
+                          [message string?]
+                          [details hash?])]{
+Standardized error representation.
 
-@defproc[(make-default-config [#:model model string? "gpt-3.5-turbo"]
-                             [#:temperature temp (real-in 0.0 2.0) 0.7]
-                             [#:max-tokens max exact-positive-integer? 150])
-         llm-config?]{ 
- Creates an LLM configuration with default values.
- 
- @bold{Parameters:}
- @itemlist[
-   @item{@racket[model] - Model name (default: "gpt-3.5-turbo")}
-   @item{@racket[temp] - Temperature (default: 0.7)}
-   @item{@racket[max] - Maximum tokens (default: 150)}
- ]
-
- @codeblock|{
- (define default-config 
-   (make-default-config))
- 
- (define custom-config
-   (make-default-config 
-     #:model "gpt-4"
-     #:temperature 0.5
-     #:max-tokens 200))
- }|
+@codeblock|{
+(define error
+  (provider-error 
+    'rate-limit-error
+    "Too many requests"
+    (hash 'retry-after 30)))
+}|
 }
 
-@defproc[(copy-config [config llm-config?]
-                      [#:temperature temp (or/c (real-in 0.0 2.0) #f) #f]
-                      [#:max-tokens max (or/c exact-positive-integer? #f) #f])
-         llm-config?]{ 
- Creates a copy of an LLM configuration with optional modifications.
- 
- @bold{Parameters:}
- @itemlist[
-   @item{@racket[config] - Original configuration to copy}
-   @item{@racket[temp] - Optional new temperature value}
-   @item{@racket[max] - Optional new max tokens value}
- ]
+@defstruct[model-io ([input-types (listof symbol?)]
+                     [output-types (listof symbol?)]
+                     [max-input-size exact-positive-integer?]
+                     [max-output-size exact-positive-integer?])]{
+Input/output specifications for models.
 
- @codeblock|{
- (define original-config 
-   (make-default-config))
- 
- (define modified-config
-   (copy-config original-config
-                #:temperature 0.8))
- }|
+@codeblock|{
+(define io
+  (model-io 
+    '(text) 
+    '(text) 
+    4096 
+    4096))
+}|
 }
 
-@section{Predicate Functions}
+@defstruct[model-pricing ([input-price (>=/c 0)]
+                         [output-price (>=/c 0)]
+                         [currency symbol?])]{
+Pricing information for model usage.
 
-@defproc[(valid-role? [role string?]) boolean?]{ 
- Checks if a role string is valid for LLM messages.
- 
- Valid roles are: "system", "user", "assistant"
-
- @codeblock|{
- (valid-role? "system") ; => #t
- (valid-role? "invalid") ; => #f
- }|
+@codeblock|{
+(define pricing
+  (model-pricing 
+    0.0015  ; $0.0015 per 1K input tokens
+    0.002   ; $0.002 per 1K output tokens
+    'USD))
+}|
 }
 
-@defproc[(valid-finish-reason? [reason string?]) boolean?]{ 
- Checks if a finish reason is valid for LLM responses.
- 
- Valid reasons are: "stop", "length", "content_filter"
+@defstruct[provider-rate-limits ([requests-per-minute exact-positive-integer?]
+                                [tokens-per-minute exact-positive-integer?]
+                                [concurrent-requests exact-positive-integer?])]{
+Rate limiting configuration.
 
- @codeblock|{
- (valid-finish-reason? "stop") ; => #t
- (valid-finish-reason? "unknown") ; => #f
- }|
+@codeblock|{
+(define limits
+  (provider-rate-limits 
+    60      ; 60 requests per minute
+    250000  ; 250K tokens per minute
+    10))    ; 10 concurrent requests
+}|
 }
 
-@defproc[(validate-config! [config llm-config?]) void?]{ 
- Validates an LLM configuration, raising an error if invalid.
- 
- Checks:
- @itemlist[
-   @item{Model name is non-empty}
-   @item{Temperature is within valid range}
-   @item{Max tokens is positive}
-   @item{Penalties are within valid ranges}
- ]
+@defstruct[model-metadata ([name string?]
+                          [provider symbol?]
+                          [capabilities (listof symbol?)]
+                          [context-window exact-positive-integer?]
+                          [pricing model-pricing?]
+                          [io-specs model-io?]
+                          [release-date string?]
+                          [deprecated? boolean?]
+                          [version string?])]{
+Comprehensive model metadata.
 
- @codeblock|{
- (define config (make-default-config))
- (validate-config! config) ; => void or error
- }|
+@codeblock|{
+(define metadata
+  (model-metadata 
+    "gpt-4"
+    'openai
+    '(text completion chat)
+    8192
+    (model-pricing 0.03 0.06 'USD)
+    (model-io '(text) '(text) 8192 8192)
+    "2023-03-14"
+    #f
+    "1.0"))
+}|
+}
+
+@section{Input Validation Functions}
+
+@defproc[(valid-text? [content any/c]) boolean?]{
+Validates text input. Returns @racket[#t] if @racket[content] is a non-empty string.
+
+@codeblock|{
+(valid-text? "hello")     ; => #t
+(valid-text? "")          ; => #f
+(valid-text? 123)         ; => #f
+}|
+}
+
+@defproc[(valid-image? [content any/c]) boolean?]{
+Validates image input. Returns @racket[#t] if @racket[content] is a byte string.
+
+@codeblock|{
+(valid-image? #"image-data")  ; => #t
+(valid-image? "not-bytes")    ; => #f
+}|
+}
+
+@defproc[(valid-audio? [content any/c]) boolean?]{
+Validates audio input. Returns @racket[#t] if @racket[content] is a byte string.
+
+@codeblock|{
+(valid-audio? #"audio-data")  ; => #t
+(valid-audio? "not-bytes")    ; => #f
+}|
+}
+
+@defproc[(valid-embedding? [content any/c]) boolean?]{
+Validates embedding vectors. Returns @racket[#t] if @racket[content] is a non-empty vector.
+
+@codeblock|{
+(valid-embedding? (vector 1 2 3))  ; => #t
+(valid-embedding? (vector))        ; => #f
+(valid-embedding? '(1 2 3))        ; => #f
+}|
+}
+
+@defproc[(validate-input [content any/c]
+                        [type symbol?])
+         boolean?]{
+Validates input based on type. Supports @racket['text], @racket['image], 
+@racket['audio], and @racket['embedding] types.
+
+@codeblock|{
+(validate-input "hello" 'text)           ; => #t
+(validate-input #"data" 'image)          ; => #t
+(validate-input (vector 1 2) 'embedding) ; => #t
+(validate-input "data" 'unknown)         ; => #f
+}|
 }
