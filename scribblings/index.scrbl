@@ -9,6 +9,9 @@
 
 @nested[#:style 'inset]{
   @italic{This is an alpha release. The API may change significantly.}
+  @codeblock|{
+     llm-md -i ./input.md
+  }|
 }
 
 @table-of-contents[]
