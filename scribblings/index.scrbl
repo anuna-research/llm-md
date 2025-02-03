@@ -41,6 +41,7 @@ It provides a structured way to:
 
 @include-section["parser-module.scrbl"]
 @include-section["interpreter-module.scrbl"]
+@include-section["llms-module.scrbl"] 
 
 @section{License}
 
