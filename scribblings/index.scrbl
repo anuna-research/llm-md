@@ -12,6 +12,7 @@
   @codeblock|{
      llm-md -i ./input.md
   }|
+  @hyperlink["https://gitlab.com/anuna/llm-md"]{llm-md git repo}        
 }
 
 @table-of-contents[]
@@ -45,6 +46,8 @@ It provides a structured way to:
 @include-section["parser-module.scrbl"]
 @include-section["interpreter-module.scrbl"]
 @include-section["llms-module.scrbl"] 
+
+@include-section["llm-md-bnf.scrbl"] 
 
 @section{License}
 

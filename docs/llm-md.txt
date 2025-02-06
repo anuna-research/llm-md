@@ -6,106 +6,124 @@ Hugo O'Connor
 
     llm-md -i ./input.md
 
-    1 Overview                                 
-                                               
-    2 Version History                          
-                                               
-    3 Parser Module                            
-      3.1 Abstract Syntax Tree (AST)           
-        3.1.1 Core Structures                  
-        3.1.2 Agent Elements                   
-        3.1.3 Operations and Chains            
-        3.1.4 Content Structures               
-        3.1.5 Commands and Operations          
-        3.1.6 Labels and References            
-        3.1.7 Control Flow Structures          
-        3.1.8 Helper Functions                 
-      3.2 Lexer                                
-        3.2.1 Overview                         
-        3.2.2 Exported Functions and Tokens    
-        3.2.3 Token Types                      
-          3.2.3.1 Syntax Tokens                
-          3.2.3.2 Value Tokens                 
-        3.2.4 Implementation Details           
-      3.3 Parser                               
-        3.3.1 Overview                         
-          3.3.1.1 Primary Functions            
-          3.3.1.2 Exceptions                   
-          3.3.1.3 Parser Implementation Details
-          3.3.1.4 Helper Functions             
-                                               
-    4 Interpreter Module                       
-      4.1 Interpreter                          
-        4.1.1 Overview                         
-        4.1.2 Main Interface                   
-        4.1.3 Initialization and Cleanup       
-        4.1.4 Helper Functions                 
-      4.2 Interpreter Types                    
-        4.2.1 Overview                         
-        4.2.2 Environment                      
-        4.2.3 Agent State                      
-        4.2.4 Execution Context                
-        4.2.5 Type Predicates                  
-      4.3 Agents                               
-        4.3.1 Overview                         
-        4.3.2 Agent State Management           
-        4.3.3 Agent Interpretation             
-        4.3.4 Agent Chain Processing           
-        4.3.5 Types                            
-      4.4 Commands                             
-        4.4.1 Overview                         
-        4.4.2 Command Interpretation           
-        4.4.3 Helper Functions                 
-      4.5 Context                              
-        4.5.1 Overview                         
-        4.5.2 Core Functions                   
-        4.5.3 Structure Types                  
-        4.5.4 Usage Examples                   
-        4.5.5 Contracts                        
-        4.5.6 Error Handling                   
-      4.6 Environment                          
-        4.6.1 Overview                         
-        4.6.2 Data Structures                  
-        4.6.3 Functions                        
-        4.6.4 Examples                         
-        4.6.5 Contracts                        
-      4.7 Interpreter Utilities                
-        4.7.1 Overview                         
-        4.7.2 Caching Functions                
-        4.7.3 Profiling Utilities              
-        4.7.4 Debug Utilities                  
-        4.7.5 Data Manipulation                
-        4.7.6 File Operations                  
-        4.7.7 Error Handling                   
-                                               
-    5 LLMs Module                              
-      5.1 LLM Types and Structures             
-        5.1.1 Overview                         
-        5.1.2 Constants                        
-        5.1.3 Core Structures                  
-        5.1.4 Input Validation Functions       
-      5.2 LLM Models Configuration             
-        5.2.1 Overview                         
-        5.2.2 Configuration Tables             
-        5.2.3 Helper Functions                 
-        5.2.4 Supported Models                 
-      5.3 LLM Providers                        
-        5.3.1 Overview                         
-        5.3.2 Core Functions                   
-        5.3.3 Provider Configurations          
-        5.3.4 Provider Features                
-        5.3.5 Rate Limits                      
-        5.3.6 Provider Configuration Structure 
-        5.3.7 Rate Limits Structure            
-      5.4 LLM Utilities                        
-        5.4.1 Overview                         
-        5.4.2 URN Handling                     
-        5.4.3 Model Capabilities               
-        5.4.4 Pricing and Cost Estimation      
-        5.4.5 Contracts                        
-        5.4.6 Dependencies                     
-                                               
-    6 License                                  
+  llm-md git repo
+
+    1 Overview                                   
+                                                 
+    2 Version History                            
+                                                 
+    3 Parser Module                              
+      3.1 Abstract Syntax Tree (AST)             
+        3.1.1 Core Structures                    
+        3.1.2 Agent Elements                     
+        3.1.3 Operations and Chains              
+        3.1.4 Content Structures                 
+        3.1.5 Commands and Operations            
+        3.1.6 Labels and References              
+        3.1.7 Control Flow Structures            
+        3.1.8 Helper Functions                   
+      3.2 Lexer                                  
+        3.2.1 Overview                           
+        3.2.2 Exported Functions and Tokens      
+        3.2.3 Token Types                        
+          3.2.3.1 Syntax Tokens                  
+          3.2.3.2 Value Tokens                   
+        3.2.4 Implementation Details             
+      3.3 Parser                                 
+        3.3.1 Overview                           
+          3.3.1.1 Primary Functions              
+          3.3.1.2 Exceptions                     
+          3.3.1.3 Parser Implementation Details  
+          3.3.1.4 Helper Functions               
+                                                 
+    4 Interpreter Module                         
+      4.1 Interpreter                            
+        4.1.1 Overview                           
+        4.1.2 Main Interface                     
+        4.1.3 Initialization and Cleanup         
+        4.1.4 Helper Functions                   
+      4.2 Interpreter Types                      
+        4.2.1 Overview                           
+        4.2.2 Environment                        
+        4.2.3 Agent State                        
+        4.2.4 Execution Context                  
+        4.2.5 Type Predicates                    
+      4.3 Agents                                 
+        4.3.1 Overview                           
+        4.3.2 Agent State Management             
+        4.3.3 Agent Interpretation               
+        4.3.4 Agent Chain Processing             
+        4.3.5 Types                              
+      4.4 Commands                               
+        4.4.1 Overview                           
+        4.4.2 Command Interpretation             
+        4.4.3 Helper Functions                   
+      4.5 Context                                
+        4.5.1 Overview                           
+        4.5.2 Core Functions                     
+        4.5.3 Structure Types                    
+        4.5.4 Usage Examples                     
+        4.5.5 Contracts                          
+        4.5.6 Error Handling                     
+      4.6 Environment                            
+        4.6.1 Overview                           
+        4.6.2 Data Structures                    
+        4.6.3 Functions                          
+        4.6.4 Examples                           
+        4.6.5 Contracts                          
+      4.7 Interpreter Utilities                  
+        4.7.1 Overview                           
+        4.7.2 Caching Functions                  
+        4.7.3 Profiling Utilities                
+        4.7.4 Debug Utilities                    
+        4.7.5 Data Manipulation                  
+        4.7.6 File Operations                    
+        4.7.7 Error Handling                     
+                                                 
+    5 LLMs Module                                
+      5.1 LLM Types and Structures               
+        5.1.1 Overview                           
+        5.1.2 Constants                          
+        5.1.3 Core Structures                    
+        5.1.4 Input Validation Functions         
+      5.2 LLM Models Configuration               
+        5.2.1 Overview                           
+        5.2.2 Configuration Tables               
+        5.2.3 Helper Functions                   
+        5.2.4 Supported Models                   
+      5.3 LLM Providers                          
+        5.3.1 Overview                           
+        5.3.2 Core Functions                     
+        5.3.3 Provider Configurations            
+        5.3.4 Provider Features                  
+        5.3.5 Rate Limits                        
+        5.3.6 Provider Configuration Structure   
+        5.3.7 Rate Limits Structure              
+      5.4 LLM Utilities                          
+        5.4.1 Overview                           
+        5.4.2 URN Handling                       
+        5.4.3 Model Capabilities                 
+        5.4.4 Pricing and Cost Estimation        
+        5.4.5 Contracts                          
+        5.4.6 Dependencies                       
+                                                 
+    6 LLM-MD Grammar Specification               
+      6.1 Overview                               
+      6.2 Grammar Rules                          
+        6.2.1 Terminal Definitions               
+        6.2.2 Top-Level Structure                
+        6.2.3 Context Messages                   
+        6.2.4 Agent Messages                     
+        6.2.5 Message Content                    
+        6.2.6 Escaped Content                    
+        6.2.7 Links and Images                   
+        6.2.8 Commands                           
+        6.2.9 Variable Operations and Assignments
+        6.2.10 Shell Commands                    
+        6.2.11 Control Statements                
+        6.2.12 Comments                          
+                                                 
+    7 License                                    
 
 1. Overview
 
@@ -2314,7 +2332,104 @@ This module requires:
 
 * racket/string - For string operations
 
-6. License
+6. LLM-MD Grammar Specification
+
+6.1. Overview
+
+This section specifies the formal grammar for LLM-MD (Large Language
+Model Markdown) format.
+
+The reference implementation is available at
+gitlab.com/anuna/llm-md/parser
+
+6.2. Grammar Rules
+
+6.2.1. Terminal Definitions
+
+* >text< - Any sequence of characters except special markers
+
+* >uri< - A valid URI string
+
+* >variable-name< - A valid variable identifier
+
+* >newline< - A line break character
+
+6.2.2. Top-Level Structure
+
+ >llm-md-file< ::= >messages<                           
+ >messages<    ::= >message<  |  >message< >messages<   
+ >message<     ::= >context-message<  |  >agent-message<
+
+6.2.3. Context Messages
+
+ >context-message< ::= ### context >>> >newline< >toml-section<          
+ >toml-section<    ::= >toml-lines<                                      
+ >toml-lines<      ::= >toml-line<  |  >toml-line< >newline< >toml-lines<
+
+ >toml-line<   ::= >toml-tokens<                              
+ >toml-tokens< ::= >toml-token<  |  >toml-token< >toml-tokens<
+
+ >toml-token< ::= >text<  |  >uri<  |  @ >variable-name<  |  >newline<  |  =  |  "  |  (  |  )  |  [  |  ](  |  :  |  >>>  |  >>=  |  =>>  |  {  |  }  |  !!  |  ??  |  ;;  |  ```  |  _  |  $
+
+6.2.4. Agent Messages
+
+ >agent-message<  ::= ### >agent-chain< >newline< >message-content<                  
+ >agent-chain<    ::= >agent-elements<  |  >agent-chain< >operation< >agent-elements<
+ >agent-elements< ::= >agent-element<  |  ( >agent-chain< )                          
+
+ >agent-element< ::= >agent-with-label<  |  @ >variable-name<  |  ε
+
+ >agent-with-label< ::= >text<  |  >text< : >text<
+
+ >operation< ::= >>= (Fan-Out)  |  >>> (Sequential Flow)  |  =>> (Fan-In)
+
+6.2.5. Message Content
+
+ >message-content< ::= >content-items<                                                                                                            
+ >content-items<   ::= ε  |  >content-item< >content-items<                                                                                       
+ >content-item<    ::= >text<  |  " >text< "  |  >link<  |  >image<  |  >llm-md-command<  |  >comment<  |  ``` >escaped-content< ```  |  >newline<
+
+6.2.6. Escaped Content
+
+ >escaped-content< ::= >escaped-lines<                                                                         
+ >escaped-lines<   ::= >escaped-line<  |  >escaped-line< >newline<  |  >escaped-line< >newline< >escaped-lines<
+ >escaped-line<    ::= >escaped-tokens<                                                                        
+ >escaped-tokens<  ::= >escaped-token<  |  >escaped-token< >escaped-tokens<                                    
+
+ >escaped-token< ::= >text<  |  >uri<  |  >variable-name<  |  =  |  "  |  (  |  )  |  [  |  ](  |  :  |  >>>  |  >>=  |  =>>  |  {  |  }  |  !!  |  ??  |  ;;  |  _  |  $
+
+6.2.7. Links and Images
+
+ >link<  ::= [ >text< ]( >uri< )  |  [ >text< ]( >uri< >text< )  
+ >image< ::= ![ >text< ]( >uri< )  |  ![ >text< ]( >uri< >text< )
+
+6.2.8. Commands
+
+ >llm-md-command<  ::= { [>force-modifier<] >command-content< }                                                                                               
+ >force-modifier<  ::= !!                                                                                                                                     
+ >command-content< ::= >control-statement<  |  >assignment<  |  >variable-operation<  |  >shell-command<  |  ??  |  >comment<  |  @ >variable-name<  |  >text<
+
+6.2.9. Variable Operations and Assignments
+
+ >assignment<         ::= @ >variable-name< = >expression<                                       
+ >variable-operation< ::= @ >variable-name< >expression<                                         
+ >expression<         ::= >text<  |  " >text< "  |  @ >variable-name<  |  ??  |  >llm-md-command<
+
+6.2.10. Shell Commands
+
+ >shell-command<  ::= $ >remaining-text<  |  @ >variable-name< $ >remaining-text<  |  >text< $ >remaining-text<                                                                           
+ >remaining-text< ::= >shell-token<  |  >shell-token< >remaining-text<                                                                                                                    
+ >shell-token<    ::= >text<  |  >uri<  |  >variable-name<  |  =  |  >newline<  |  "  |  (  |  )  |  [  |  ](  |  :  |  >>>  |  >>=  |  =>>  |  {  |  !!  |  ??  |  ;;  |  ```  |  _  |  $
+
+6.2.11. Control Statements
+
+ >control-statement< ::= @return >expression<  |  @break  |  @continue
+
+6.2.12. Comments
+
+ >comment< ::= ;; >text< >newline<
+
+7. License
 
 This documentation and the associated software are provided under the
 Apache License Version 2.0
