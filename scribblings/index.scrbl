@@ -35,13 +35,13 @@
 
 @title[#:style (style #f 
                      (make-meta-tags
-                       #:description "LLM-MD Developer Documentation"
+                       #:description "LLM-MD - a simple, powerful tool to use AI."
                        #:keywords "LLM, Markdown, Grammar, BNF"
                        #:author "Hugo O'Connor"
                        #:og-title "LLM-MD - Large Language Model Markdown"
                        #:og-type "documentation"
                        #:og-url "https://llm.md"
-                       #:og-image "https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/a56e392f-94ac-4ff5-ab0d-60888d086900/public"
+                       #:og-image "https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/c2b1aa50-0938-4721-178f-da2109c93100/public"
                        #:og-image-type "image/avif"
                        #:og-image-width "1200"
                        #:og-image-height "630"))
