@@ -2,9 +2,50 @@
 
 @require[@for-label[racket/base
                     racket/contract
-                   scribble/example]]
+                    scribble/example]]
 
-@title{LLM-MD: Large Language Model Markdown Documentation}
+@(require scribble/html-properties
+          scribble/core
+          (prefix-in xml: xml))
+
+@(define (make-meta-tags #:description [desc ""]
+                        #:keywords [keys ""]
+                        #:author [author ""]
+                        #:og-title [og-title ""]
+                        #:og-desc [og-desc desc]
+                        #:og-type [og-type "website"]
+                        #:og-url [og-url ""]
+                        #:og-image [og-image ""]
+                        #:og-image-type [og-image-type "image/png"]
+                        #:og-image-width [og-image-width "1200"]
+                        #:og-image-height [og-image-height "630"])
+   (list
+    (make-head-extra (xml:string->xexpr (format "<meta name=\"description\" content=\"~a\" />" desc)))
+    (make-head-extra (xml:string->xexpr (format "<meta name=\"keywords\" content=\"~a\" />" keys)))
+    (make-head-extra (xml:string->xexpr (format "<meta name=\"author\" content=\"~a\" />" author)))
+    (make-head-extra (xml:string->xexpr (format "<meta property=\"og:title\" content=\"~a\" />" og-title)))
+    (make-head-extra (xml:string->xexpr (format "<meta property=\"og:description\" content=\"~a\" />" og-desc)))
+    (make-head-extra (xml:string->xexpr (format "<meta property=\"og:type\" content=\"~a\" />" og-type)))
+    (make-head-extra (xml:string->xexpr (format "<meta property=\"og:url\" content=\"~a\" />" og-url)))
+    (make-head-extra (xml:string->xexpr (format "<meta property=\"og:image\" content=\"~a\" />" og-image)))
+    (make-head-extra (xml:string->xexpr (format "<meta property=\"og:image:type\" content=\"~a\" />" og-image-type)))
+    (make-head-extra (xml:string->xexpr (format "<meta property=\"og:image:width\" content=\"~a\" />" og-image-width)))
+    (make-head-extra (xml:string->xexpr (format "<meta property=\"og:image:height\" content=\"~a\" />" og-image-height)))
+    (make-head-extra (xml:string->xexpr "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />"))))
+
+@title[#:style (style #f 
+                     (make-meta-tags
+                       #:description "LLM-MD Developer Documentation"
+                       #:keywords "LLM, Markdown, Grammar, BNF"
+                       #:author "Hugo O'Connor"
+                       #:og-title "LLM-MD - Large Language Model Markdown"
+                       #:og-type "documentation"
+                       #:og-url "https://llm.md"
+                       #:og-image "https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/a56e392f-94ac-4ff5-ab0d-60888d086900/public"
+                       #:og-image-type "image/avif"
+                       #:og-image-width "1200"
+                       #:og-image-height "630"))
+      ]{LLM-MD: Large Language Model Markdown Documentation}
 @author{Hugo O'Connor}
 
 @nested[#:style 'inset]{
