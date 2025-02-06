@@ -1,6 +1,6 @@
 # llm-md
 
-![llm-md logo](./docs/img/llm-md-logo-2.png)
+![llm-md logo](./llm-md-logo-WIP.png)
 
 ## Overview
 
