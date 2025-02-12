@@ -2822,7 +2822,7 @@ The reference implementation is available at
 
 #### 6.2.11. Control Statements
 
- <_control-statement_>` ::= ``@return` <_expression_>`  |  @break  |  @continue`
+ <_control-statement_>` ::= ``@return` <_expression_>`  |  @break  |  @continue  |  @input`
 
 #### 6.2.12. Comments
 

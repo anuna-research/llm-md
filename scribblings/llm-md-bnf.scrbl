@@ -284,7 +284,8 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
            @BNF-alt[@BNF-seq[@litchar|{@return}| 
                             @nonterm{expression}]
                     @litchar|{@break}|
-                    @litchar|{@continue}|])]
+                    @litchar|{@continue}|
+                    @litchar|{@input}|])]
 
 @subsection{Comments}
 

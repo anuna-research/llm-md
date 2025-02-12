@@ -2423,7 +2423,7 @@ gitlab.com/anuna/llm-md/parser
 
 6.2.11. Control Statements
 
- >control-statement< ::= @return >expression<  |  @break  |  @continue
+ >control-statement< ::= @return >expression<  |  @break  |  @continue  |  @input
 
 6.2.12. Comments
 
