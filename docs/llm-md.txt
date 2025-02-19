@@ -71,14 +71,21 @@ Hugo O'Connor
         4.6.3 Functions                          
         4.6.4 Examples                           
         4.6.5 Contracts                          
-      4.7 Interpreter Utilities                  
+      4.7 LLM-MD Evaluation                      
         4.7.1 Overview                           
-        4.7.2 Caching Functions                  
-        4.7.3 Profiling Utilities                
-        4.7.4 Debug Utilities                    
-        4.7.5 Data Manipulation                  
-        4.7.6 File Operations                    
-        4.7.7 Error Handling                     
+        4.7.2 Data Structures                    
+        4.7.3 Main Functions                     
+        4.7.4 Constants                          
+        4.7.5 Usage                              
+        4.7.6 Error Handling                     
+      4.8 Interpreter Utilities                  
+        4.8.1 Overview                           
+        4.8.2 Caching Functions                  
+        4.8.3 Profiling Utilities                
+        4.8.4 Debug Utilities                    
+        4.8.5 Data Manipulation                  
+        4.8.6 File Operations                    
+        4.8.7 Error Handling                     
                                                  
     5 LLMs Module                                
       5.1 LLM Types and Structures               
@@ -1383,15 +1390,112 @@ All exported functions are protected by contracts:
 * find-defining-environment: (-> string? environment? (or/c environment?
   #f))
 
-4.7. Interpreter Utilities
+4.7. LLM-MD Evaluation
 
 4.7.1. Overview
+
+The evaluation module provides functionality for evaluating parsed
+LLM-MD abstract syntax trees (ASTs) and converting the resulting
+conversations to JSON format. It handles system messages from TOML
+context data and processes agent messages through the interpreter.
+
+4.7.2. Data Structures
+
+The module works with these core data structures:
+
+* llm-md-file? - Represents a parsed LLM-MD file AST
+
+* environment? - The interpreter environment
+
+* conversation? - The output conversation structure
+
+4.7.3. Main Functions
+
+(evaluate-llm-md ast env) -> conversation?
+  ast : llm-md-file?                      
+  env : environment?                      
+
+Evaluates a parsed LLM-MD file (AST) in the provided interpreter
+environment.
+
+The function:
+
+* Extracts the system message from TOML context data if present
+
+* Falls back to a default system message if none is specified
+
+* Processes all non-context messages through the interpreter
+
+* Constructs message hashes with ’role and ’content keys
+
+The evaluation process:
+
+* Scans for context messages containing a "system_message" key
+
+* Interprets each agent message using interpret-message
+
+* Converts interpreter results to role/content hash tables
+
+* Builds a final conversation struct with messages and system prompt
+
+(conversation->json conv) -> string?
+  conv : conversation?              
+
+Converts a conversation struct into a JSON string representation.
+
+The output JSON contains:
+
+* messages - Array of message objects with role/content
+
+* system_message - The conversation’s system message
+
+4.7.4. Constants
+
+default-system-message : string?
+
+The default system message used when no TOML context message is defined:
+
+  "You are a helpful AI assistant."
+
+4.7.5. Usage
+
+To use the evaluation module:
+
+  ;; Import the module                       
+  (require "evaluation.rkt")                 
+                                             
+  ;; Create environment and parse input      
+  (define env (make-environment))            
+  (define ast (parse-llm-md input-port))     
+                                             
+  ;; Evaluate the AST                        
+  (define conv (evaluate-llm-md ast env))    
+                                             
+  ;; Convert to JSON if needed               
+  (define json-str (conversation->json conv))
+
+4.7.6. Error Handling
+
+The module performs these validations:
+
+* Checks that evaluate-llm-md receives a valid AST
+
+* Verifies that conversation->json receives a valid conversation struct
+
+* Validates message structure during evaluation
+
+Invalid inputs will raise appropriate error messages with details about
+the failure.
+
+4.8. Interpreter Utilities
+
+4.8.1. Overview
 
 This module provides utility functions used throughout the interpreter
 implementation for handling common operations like caching, profiling,
 and data manipulation.
 
-4.7.2. Caching Functions
+4.8.2. Caching Functions
 
 (cache-get key) -> (or/c any/c #f)
   key : any/c                     
@@ -1415,7 +1519,7 @@ Removes all entries from the interpreter cache.
 
   (clear-cache!)
 
-4.7.3. Profiling Utilities
+4.8.3. Profiling Utilities
 
 (start-profile!) -> void?
 
@@ -1439,7 +1543,7 @@ of the thunk.
    (λ ()                  
      (perform-operation)))
 
-4.7.4. Debug Utilities
+4.8.4. Debug Utilities
 
 (debug-log message [#:level level]) -> void?  
   message : string?                           
@@ -1459,7 +1563,7 @@ result of the thunk.
    (λ ()                
      (process-content)))
 
-4.7.5. Data Manipulation
+4.8.5. Data Manipulation
 
 (deep-copy value) -> any/c
   value : any/c           
@@ -1488,7 +1592,7 @@ Sanitizes a string by removing or escaping unsafe characters.
   (define safe-string                            
     (sanitize-string "input<with>special&chars"))
 
-4.7.6. File Operations
+4.8.6. File Operations
 
 (ensure-directory! path) -> void?
   path : path-string?            
@@ -1515,7 +1619,7 @@ Reads the content of a file, returning #f if the file cannot be read.
   (define content                   
     (read-file-content "input.txt"))
 
-4.7.7. Error Handling
+4.8.7. Error Handling
 
 (with-error-handling  thunk                        
                      [#:on-error handler]) -> any/c

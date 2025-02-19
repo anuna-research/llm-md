@@ -7,4 +7,5 @@
 @include-section["commands-doc.scrbl"]
 @include-section["context-doc.scrbl"]
 @include-section["environment-doc.scrbl"]
+@include-section["interpreter-evaluation-doc.scrbl"] 
 @include-section["interpreter-utils-doc.scrbl"] 
