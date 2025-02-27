@@ -13,6 +13,7 @@
          racket/string
          "./src/parser/parser.rkt"
          "./src/llms/api.rkt"
+         "./src/interpreter/utils.rkt"
          "./src/interpreter/evaluation.rkt"
          "./src/interpreter/environment.rkt")
 
@@ -58,16 +59,24 @@
 ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
 ;; @param file-path [path-string?] Path to the input LLM-MD file
 ;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
-;; @param append-to-input? [boolean?] Whether to append assistant response to input file (default: #t)
+;; @param append-to-input? [boolean?] Whether to append assistant response to input file
+;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
 ;; @return [void?]
-(define/contract (process-llm-md file-path [output-path #f] [append-to-input? #t])
-  (->* (path-string?) ((or/c #f path-string?) boolean?) void?)
-  
+(define/contract (process-llm-md file-path [output-path #f] [append-to-input? #t]
+                                [provider 'anthropic] [model #f])
+  (->* (path-string?)
+       ((or/c #f path-string?) boolean? symbol? (or/c #f string?))
+       void?)
+
   (unless (file-exists? file-path)
     (raise-user-error 'process-llm-md "File does not exist: ~a" file-path))
-  
+
   (displayln (format "Processing file: ~a" file-path))
-  
+  (displayln (format "Using provider: ~a~a"
+                     provider
+                     (if model (format ", model: ~a" model) "")))
+
   (with-handlers ([exn:fail? (λ (e)
                                (eprintf "Error processing file: ~a\n" (exn-message e))
                                (raise e))])
@@ -76,61 +85,96 @@
         (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
           ;; Create environment and evaluate the AST
           (define env (make-environment))
+
+          ;; Set the provider and model in the environment
+          (set-variable! "llm-provider" (symbol->string provider) env)
+          (when model
+            (set-variable! "llm-model" model env))
+
+          ;; Evaluate the AST to get a conversation
           (define conv (evaluate-llm-md ast env))
-          (define json-response (conversation->json conv))
           
+          ;; Send the conversation to the LLM provider and get a response
+          (define response 
+            (send-prompt provider conv #:model model))
+          
+          ;; Add the response to the conversation
+          (define updated-conv 
+            (make-conversation
+             (append (conversation-messages conv)
+                    (list (hash 'role "assistant" 'content response)))
+             (conversation-system-message conv)))
+          
+          ;; Convert the updated conversation to JSON
+          (define json-response (conversation->json updated-conv))
+
           ;; Print to stdout
           (displayln json-response)
-          
+
           ;; Save to specified output file
           (when output-path
             (displayln (format "Saving response to: ~a" output-path))
             (with-output-to-file output-path
               #:exists 'replace
               (λ () (displayln json-response))))
-          
+
           ;; Append to input file by default unless disabled
           (when append-to-input?
             (displayln (format "Appending assistant response to: ~a" file-path))
             (with-output-to-file file-path
               #:exists 'append
-              (λ () (display (format-assistant-response conv))))))))))
+              (λ () (display (format-assistant-response updated-conv))))))))))
 
 (module+ main
   (define parse-only? #f)
   (define input-file #f)
   (define output-file #f)
-  (define no-append? #f)  ; Changed to no-append? from append-to-input?
-  
+  (define no-append? #f)
+  (define debug-mode? #f)
+  (define provider 'anthropic)  ;; Default provider
+  (define model #f)
+
   (command-line
    #:program "llm-md"
    #:once-each
    [("-i" "--input") file-path
-    "Input LLM-MD file to process"
-    (set! input-file file-path)]
-   [("-p" "--parse") 
+                     "Input LLM-MD file to process"
+                     (set! input-file file-path)]
+   [("-p" "--parse")
     "Only parse and print AST (don't evaluate)"
     (set! parse-only? #t)]
    [("-o" "--output") file-path
-    "Save output to specified file"
-    (set! output-file file-path)]
+                      "Save output to specified file"
+                      (set! output-file file-path)]
    [("--no-append")
     "Don't append response to input file (responses are appended by default)"
     (set! no-append? #t)]
-   #:args ([file-arg #f]) 
-   
+   [("-d" "--debug")
+    "Show detailed error information including stack traces"
+    (set! debug-mode? #t)]
+   [("--provider") provider-name
+                   "LLM provider to use (anthropic, openai)"
+                   (set! provider (string->symbol provider-name))]
+   [("--model") model-name
+                "Model to use (defaults to provider's default model)"
+                (set! model model-name)]
+   #:args ([file-arg #f])
+
    ;; If input file wasn't set with -i, use the positional argument
    (when (and (not input-file) file-arg)
      (set! input-file file-arg))
-   
+
    ;; Ensure we have an input file
    (unless input-file
      (raise-user-error 'llm-md "Input file is required (-i/--input or as positional argument)"))
-   
+
    ;; Process the file based on the specified mode
-   (if parse-only?
-       (parse-and-print-llm-md input-file)
-       (process-llm-md input-file output-file (not no-append?)))))  ; Inverting no-append?
+   (with-error-handling  ;; Use our enhanced error handler
+       (λ ()
+         (if parse-only?
+             (parse-and-print-llm-md input-file)
+             (process-llm-md input-file output-file (not no-append?) provider model)))
+     debug-mode?)))
 
 (module+ test
   (require rackunit)

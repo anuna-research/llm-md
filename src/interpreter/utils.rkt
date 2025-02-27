@@ -13,7 +13,7 @@
  (contract-out
   [format-error-message (-> (or/c exn? string?) boolean? string?)]
   [display-error (-> (or/c exn? string?) boolean? void?)]
-  [with-error-handling (-> (-> any) any)]
+  [with-error-handling (-> (-> any) boolean? any)] 
   [colored-text (-> string? symbol? string?)]
 
   ;; Logging functions
@@ -206,10 +206,11 @@
     (flush-output)))
 
 ;; Error handling wrapper
-(define (with-error-handling thunk)
+(define (with-error-handling thunk debug-mode?)
   (with-handlers
       ([exn:fail? (λ (e)
                     (log-error "Interpretation error: ~a" (exn-message e))
+                    (display-error e debug-mode?)  ;; Display error with debug info
                     (raise e))]
        [exn:break? (λ (e)
                      (log-info "Interpretation interrupted")
@@ -449,11 +450,11 @@
     (check-exn
      exn:fail?
      (λ () (with-error-handling
-             (λ () (error "Test error")))))
+             (λ () (error "Test error")) #f)))
     
     (check-not-exn
      (λ () (with-error-handling
-             (λ () 42)))))
+             (λ () 42) #f))))
   
   (test-case "Profiling"
     (parameterize ([enable-profiling? #t])

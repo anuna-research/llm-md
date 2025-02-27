@@ -1839,18 +1839,19 @@ Example:
 ```
 
 ```racket
-(with-error-handling thunk) -> any
-  thunk : (-> any)                
+(with-error-handling thunk debug-mode?) -> any?
+  thunk : thunk?                               
+  debug-mode? : boolean?                       
 ```
 
-Executes a thunk with basic error handling. Logs errors and passes them
-through.
+Executes a thunk with basic error handling, boolean (debug-mode?). Logs
+errors and passes them through.
 
 Example:
 
 ```racket
-> (with-error-handling (λ () (+ 1 2)))
-3                                     
+> (with-error-handling (λ () (+ 1 2)) |#f|)
+3                                          
 ```
 
 ```racket

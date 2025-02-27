@@ -50,14 +50,14 @@ This module provides utility functions used throughout the interpreter implement
   ]
 }
 
-@defproc[(with-error-handling [thunk (-> any)])
-         any]{
-  Executes a thunk with basic error handling. Logs errors and passes them through.
+@defproc[(with-error-handling [thunk thunk?] [debug-mode? boolean?])
+         any?]{
+  Executes a thunk with basic error handling, boolean (debug-mode?). Logs errors and passes them through.
   
   @examples[
     #:eval (make-base-eval)
     (eval:alts
-     (with-error-handling (λ () (+ 1 2)))
+     (with-error-handling (λ () (+ 1 2)) \#f)
      3)
   ]
 }
