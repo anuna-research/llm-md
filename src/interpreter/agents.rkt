@@ -2,6 +2,7 @@
 
 (require racket/contract
          racket/match
+         racket/future  ;; For concurrent execution
          "types.rkt"
          "environment.rkt"
          "context.rkt"
@@ -22,6 +23,9 @@
 
 ;; Agent states management
 (define agent-states (make-weak-hash))
+
+;; Chain execution state: (chain-id -> hash of results by agent)
+(define chain-results (make-hash))
 
 ;; @function make-agent-state
 ;; @description Creates a new agent state
@@ -62,6 +66,12 @@
   (set-agent-state-history!
    state
    (cons entry (agent-state-history state))))
+
+;; @function generate-chain-id
+;; @description Generates a unique ID for an agent chain
+;; @return A unique chain identifier
+(define (generate-chain-id)
+  (symbol->string (gensym 'chain)))
 
 ;; @function interpret-agent
 ;; @description Interprets an agent reference or definition
@@ -114,17 +124,67 @@
 ;; @description Interprets a single agent element in a chain
 ;; @param element The agent element to interpret
 ;; @param env The current environment
+;; @param chain-id Optional chain ID for tracking in fan-out/fan-in operations
 ;; @return The result of agent element interpretation
-(define (interpret-agent-element element env)
+(define (interpret-agent-element element env [chain-id #f])
   (match element
     [(? agent-element? e)
      (define agent-result (interpret-agent (agent-element-agent e) env))
      (define op-result (interpret-operation (agent-element-operation e) env))
      (define label-result (interpret-label (agent-element-label e) env))
+     
      (log-debug "Agent element interpreted: ~a ~a ~a"
                 agent-result op-result label-result)
+     
+     ;; Store the result in the chain results if we're tracking a chain
+     (when chain-id
+       (define results-hash 
+         (hash-ref! chain-results chain-id (λ () (make-hash))))
+       (hash-set! results-hash agent-result agent-result))
+     
+     ;; Record the operation in agent history
+     (add-to-agent-history! 
+      agent-result 
+      (list 'operation op-result 'in-chain (or chain-id 'standalone)))
+     
      agent-result]
     [_ (error 'interpret-agent-element "Invalid agent element: ~a" element)]))
+
+;; @function find-operation-boundaries
+;; @description Finds boundaries between different operations in a chain
+;; @param elements List of agent elements
+;; @param env The current environment
+;; @return List of (start-index operation-type end-index) triples
+(define (find-operation-boundaries elements env)
+  (define boundaries '())
+  (define current-op #f)
+  (define current-start 0)
+  
+  (for ([element elements]
+        [index (in-naturals)])
+    (define op (and (agent-element? element)
+                   (agent-element-operation element)))
+    (define op-type (and op (interpret-operation op env)))
+    
+    (when (and op-type (not (eq? op-type current-op)))
+      ;; Found a new operation type
+      (when current-op
+        ;; Record the previous operation boundary
+        (set! boundaries 
+              (cons (list current-start current-op index) boundaries)))
+      ;; Start a new boundary
+      (set! current-op op-type)
+      (set! current-start index)))
+  
+  ;; Add the final boundary
+  (when current-op
+    (set! boundaries 
+          (cons (list current-start current-op (length elements)) boundaries)))
+  
+  ;; If no operations were found, treat the whole chain as sequential
+  (if (null? boundaries)
+      (list (list 0 'sequential (length elements)))
+      (reverse boundaries)))
 
 ;; @function interpret-agent-chain
 ;; @description Interprets an agent chain and its operations
@@ -138,43 +198,160 @@
      (unless (pair? elements)
        (error 'interpret-agent-chain "Empty agent chain"))
      
-     (define first-element (car elements))
-     (define first-op (and (agent-element? first-element)
-                          (agent-element-operation first-element)))
+     ;; Generate a unique chain ID for this execution
+     (define chain-id (generate-chain-id))
      
-     (define flow-type 
-       (if first-op
-           (operation-type first-op)
-           'sequential))
+     ;; Find operation boundaries in the chain
+     (define boundaries (find-operation-boundaries elements env))
      
-     (case flow-type
-       [(fan-out) (handle-fan-out elements env)]
-       [(fan-in) (handle-fan-in elements env)]
-       [else (handle-sequential elements env)])]
+     ;; Process each operation segment
+     (define results '())
+     
+     (for ([boundary boundaries])
+       (match-define (list start-idx op-type end-idx) boundary)
+       (define segment-elements (take (drop elements start-idx) (- end-idx start-idx)))
+       
+       (define segment-results
+         (case op-type
+           [(fan-out) (handle-fan-out segment-elements env chain-id)]
+           [(fan-in) (handle-fan-in segment-elements env chain-id)]
+           [else (handle-sequential segment-elements env chain-id)]))
+       
+       (set! results (append results segment-results)))
+     
+     results]
     [_ (error 'interpret-agent-chain "Invalid agent chain: ~a" chain)]))
 
-;; Helper functions for chain interpretation
-(define (handle-fan-out elements env)
-  (log-debug "Handling fan-out operation")
-  (for/list ([element elements])
-    (interpret-agent-element element env)))
-
-(define (handle-fan-in elements env)
-  (log-debug "Handling fan-in operation")
-  (define results
+;; @function handle-fan-out
+;; @description Handles fan-out operations by processing elements concurrently
+;; @param elements List of agent elements to process
+;; @param env The current environment
+;; @param chain-id Unique identifier for this chain execution
+;; @return List of results from all elements
+(define (handle-fan-out elements env chain-id)
+  (log-debug "Handling fan-out operation for chain ~a" chain-id)
+  
+  ;; Store the operation type in each agent's history
+  (for ([element elements])
+    (match element
+      [(? agent-element? e)
+       (define agent-name 
+         (agent-id-name (agent-identifier (agent-element-agent e))))
+       (add-to-agent-history! agent-name (list 'fan-out-start chain-id))]))
+  
+  ;; Process elements concurrently using futures
+  (define futures
     (for/list ([element elements])
-      (interpret-agent-element element env)))
-  (combine-results results))
+      (future (λ () (interpret-agent-element element env chain-id)))))
+  
+  ;; Wait for all futures to complete and gather results
+  (define results (map touch futures))
+  
+  ;; Record completion in each agent's history
+  (for ([agent-name results])
+    (add-to-agent-history! agent-name (list 'fan-out-complete chain-id)))
+  
+  results)
 
-(define (handle-sequential elements env)
-  (log-debug "Handling sequential operation")
-  (for/list ([element elements])
-    (interpret-agent-element element env)))
+;; @function handle-fan-in
+;; @description Handles fan-in operations by collecting and combining results
+;; @param elements List of agent elements to process
+;; @param env The current environment
+;; @param chain-id Unique identifier for this chain execution
+;; @return Combined results from all input branches
+(define (handle-fan-in elements env chain-id)
+  (log-debug "Handling fan-in operation for chain ~a" chain-id)
+  
+  ;; Identify the target agent (last element)
+  (define target-element (last elements))
+  (define target-agent-name
+    (interpret-agent (agent-element-agent target-element) env))
+  
+  ;; Record fan-in start in target agent's history
+  (add-to-agent-history! 
+   target-agent-name 
+   (list 'fan-in-start chain-id))
+  
+  ;; Process all source elements (all but the last element)
+  (define source-elements (drop-right elements 1))
+  (define source-results
+    (for/list ([element source-elements])
+      (interpret-agent-element element env chain-id)))
+  
+  ;; Create a combined context for the target agent based on source agents
+  (for ([source-name source-results])
+    (define source-state (get-agent-state source-name))
+    (define source-context (agent-state-context source-state))
+    
+    ;; Merge this source agent's context into the target agent's context
+    (for ([(key value) (in-hash source-context)])
+      (update-agent-context! target-agent-name key value)))
+  
+  ;; Process the target element with the combined context
+  (define target-result 
+    (interpret-agent-element target-element env chain-id))
+  
+  ;; Record fan-in complete in target agent's history
+  (add-to-agent-history! 
+   target-agent-name 
+   (list 'fan-in-complete chain-id source-results))
+  
+  ;; Return all results with the target as the last element
+  (append source-results (list target-result)))
 
+;; @function handle-sequential
+;; @description Handles sequential operations by processing elements in order
+;; @param elements List of agent elements to process
+;; @param env The current environment
+;; @param chain-id Unique identifier for this chain execution
+;; @return List of results from all elements
+(define (handle-sequential elements env chain-id)
+  (log-debug "Handling sequential operation for chain ~a" chain-id)
+  
+  ;; Pass state from one agent to the next
+  (define results '())
+  (define previous-agent #f)
+  
+  (for ([element elements])
+    ;; Process this element
+    (define agent-name (interpret-agent-element element env chain-id))
+    
+    ;; If we have a previous agent, pass its context to this one
+    (when previous-agent
+      (define prev-state (get-agent-state previous-agent))
+      (define prev-context (agent-state-context prev-state))
+      
+      ;; Copy relevant context from previous to current
+      (for ([(key value) (in-hash prev-context)])
+        (when (and (string? key) (string-prefix? key "share:"))
+          (update-agent-context! agent-name key value))))
+    
+    ;; Record the sequence step
+    (add-to-agent-history! 
+     agent-name 
+     (list 'sequential-step chain-id 
+           (if previous-agent 
+               (list 'after previous-agent) 
+               'start)))
+    
+    ;; Update results and previous agent
+    (set! results (append results (list agent-name)))
+    (set! previous-agent agent-name))
+  
+  results)
+
+;; @function combine-results
+;; @description Combines results from multiple agents
+;; @param results List of results to combine
+;; @return Combined results
 (define (combine-results results)
-  (if (null? results)
-      '()
-      results))
+  (cond
+    [(null? results) '()]
+    [(= (length results) 1) (car results)]
+    [else 
+     ;; Simple concatenation for now
+     ;; In a real implementation, this might depend on the agent types
+     results]))
 
 (module+ test
   (require rackunit)
@@ -212,7 +389,7 @@
      exn:fail?
      (λ () (interpret-operation (operation 'invalid) env))))
 
-  (test-case "Agent Chain Interpretation"
+  (test-case "Sequential Agent Chain"
     (define env (make-environment))
     (define chain
       (agent-chain
@@ -220,6 +397,122 @@
         (agent-element (agent (agent-id "Agent1")) (operation 'sequential) #f)
         (agent-element (agent (agent-id "Agent2")) #f #f))))
     
-    (check-equal?
-     (interpret-agent-chain chain env)
-     (list "Agent1" "Agent2"))))
+    (define results (interpret-agent-chain chain env))
+    (check-equal? results (list "Agent1" "Agent2"))
+    
+    ;; Check agent history for sequential execution
+    (define agent1-state (get-agent-state "Agent1"))
+    (define agent2-state (get-agent-state "Agent2"))
+    
+    (check-true 
+     (ormap 
+      (λ (entry) (and (list? entry) (eq? (car entry) 'sequential-step)))
+      (agent-state-history agent1-state)))
+    
+    (check-true 
+     (ormap 
+      (λ (entry) (and (list? entry) (eq? (car entry) 'sequential-step)))
+      (agent-state-history agent2-state))))
+  
+  (test-case "Fan-out Agent Chain"
+    (define env (make-environment))
+    (define chain
+      (agent-chain
+       (list
+        (agent-element (agent (agent-id "SourceAgent")) (operation 'fan-out) #f)
+        (agent-element (agent (agent-id "TargetAgent1")) #f #f)
+        (agent-element (agent (agent-id "TargetAgent2")) #f #f))))
+    
+    (define results (interpret-agent-chain chain env))
+    
+    ;; Order might vary due to concurrency, so check membership individually
+    (check-not-false (member "SourceAgent" results))
+    (check-not-false (member "TargetAgent1" results))
+    (check-not-false (member "TargetAgent2" results))
+    (check-equal? (length results) 3)
+    
+    ;; Check that fan-out operations were recorded in history
+    (define source-state (get-agent-state "SourceAgent"))
+    (check-true 
+     (ormap 
+      (λ (entry) (and (list? entry) (eq? (car entry) 'fan-out-start)))
+      (agent-state-history source-state))))
+  
+  (test-case "Fan-in Agent Chain"
+    (define env (make-environment))
+    (define chain
+      (agent-chain
+       (list
+        (agent-element (agent (agent-id "SourceAgent1")) (operation 'fan-in) #f)
+        (agent-element (agent (agent-id "SourceAgent2")) #f #f)
+        (agent-element (agent (agent-id "TargetAgent")) #f #f))))
+    
+    ;; Set some context in source agents to test context merging
+    (update-agent-context! "SourceAgent1" "share:data" "value1")
+    (update-agent-context! "SourceAgent2" "share:data2" "value2")
+    
+    (define results (interpret-agent-chain chain env))
+    
+    ;; Check that all agents are in results
+    (check-equal? (length results) 3)
+    (check-equal? (last results) "TargetAgent")
+    (check-not-false (member "SourceAgent1" results))
+    (check-not-false (member "SourceAgent2" results))
+    
+    ;; Check that target agent received context from sources
+    (define target-state (get-agent-state "TargetAgent"))
+    (define target-context (agent-state-context target-state))
+    
+    (check-equal? (hash-ref target-context "share:data" #f) "value1")
+    (check-equal? (hash-ref target-context "share:data2" #f) "value2")
+    
+    ;; Check that fan-in operations were recorded in history
+    (check-true 
+     (ormap 
+      (λ (entry) (and (list? entry) (eq? (car entry) 'fan-in-complete)))
+      (agent-state-history target-state))))
+  
+  (test-case "Complex Agent Chain with Mixed Operations"
+    (define env (make-environment))
+    
+    ;; Create a chain with fan-out to two agents, then fan-in to one agent
+    (define chain
+      (agent-chain
+       (list
+        ;; First a fan-out from Coordinator to Worker1 and Worker2
+        (agent-element (agent (agent-id "Coordinator")) (operation 'fan-out) #f)
+        (agent-element (agent (agent-id "Worker1")) #f #f)
+        (agent-element (agent (agent-id "Worker2")) #f #f)
+        ;; Then fan-in from Worker1 and Worker2 to Aggregator
+        (agent-element (agent (agent-id "Worker1")) (operation 'fan-in) #f)
+        (agent-element (agent (agent-id "Worker2")) #f #f)
+        (agent-element (agent (agent-id "Aggregator")) #f #f))))
+    
+    ;; Add some context to workers
+    (update-agent-context! "Worker1" "share:data" "worker1-result")
+    (update-agent-context! "Worker2" "share:data" "worker2-result")
+    
+    (define results (interpret-agent-chain chain env))
+    
+    ;; Check that the expected agents are in the results
+    (check-not-false (member "Coordinator" results))
+    (check-not-false (member "Worker1" results))
+    (check-not-false (member "Worker2" results))
+    (check-not-false (member "Aggregator" results))
+    
+    ;; Check that aggregator received combined context
+    (define agg-state (get-agent-state "Aggregator"))
+    (define agg-context (agent-state-context agg-state))
+    
+    (check-equal? (hash-ref agg-context "share:data" #f) "worker2-result")
+    
+    ;; Check that operations were recorded in agent histories
+    (check-true 
+     (ormap 
+      (λ (entry) (and (list? entry) (eq? (car entry) 'fan-out-start)))
+      (agent-state-history (get-agent-state "Coordinator"))))
+    
+    (check-true 
+     (ormap 
+      (λ (entry) (and (list? entry) (eq? (car entry) 'fan-in-complete)))
+      (agent-state-history agg-state)))))
