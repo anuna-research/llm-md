@@ -1,198 +1,245 @@
 #lang scribble/manual
 
+@require[racket/sandbox
+         scribble/eval]
+
 @title[#:tag "interpreter-utils"]{Interpreter Utilities}
 
 @section{Overview}
 
-This module provides utility functions used throughout the interpreter implementation for handling common operations like caching, profiling, and data manipulation.
+This module provides utility functions used throughout the interpreter implementation including error handling, logging, profiling, and AST visualization.
 
-@section{Caching Functions}
+@section{Error Handling Functions}
 
-@defproc[(cache-get [key any/c]) (or/c any/c #f)]{ 
- Retrieves a value from the interpreter cache using the provided key.
- Returns #f if the key is not found.
- 
- @codeblock|{
- (define result (cache-get 'example-key))
- }|
+@defproc[(format-error-message [error (or/c exn? string?)]
+                              [include-stack? boolean?])
+         string?]{
+  Formats error messages with improved readability. 
+  
+  Handles specialized formatting for different error types:
+  @itemlist[
+    @item{LLM provider errors (rate limiting, authentication, context length)}
+    @item{Parser errors with line and column information}
+    @item{Generic errors}
+  ]
+  
+  If @racket[include-stack?] is true and @racket[error] is an exception, the formatted message includes a stack trace.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (require racket/exn)
+    (eval:alts
+     (format-error-message "Parse error at line 10, column 5: Unexpected token" #f)
+     "Parse Error: at line 10, column 5\n\nUnexpected token")
+    (eval:alts
+     (format-error-message (exn:fail:read "Read error" (current-continuation-marks)) #t)
+     "Error: Read error\n\nStack Trace:\n...")
+  ]
 }
 
-@defproc[(cache-set! [key any/c] 
-                     [value any/c]) 
-         void?]{ 
- Stores a value in the interpreter cache with the specified key.
- 
- @codeblock|{
- (cache-set! 'example-key "cached value")
- }|
+@defproc[(display-error [error (or/c exn? string?)]
+                       [include-stack? boolean?])
+         void?]{
+  Displays a formatted error message to stderr.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (display-error "API request failed" #f)
+     (void))
+  ]
 }
 
-@defproc[(clear-cache!) void?]{ 
- Removes all entries from the interpreter cache.
- 
- @codeblock|{
- (clear-cache!)
- }|
+@defproc[(with-error-handling [thunk (-> any)])
+         any]{
+  Executes a thunk with basic error handling. Logs errors and passes them through.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (with-error-handling (λ () (+ 1 2)))
+     3)
+  ]
+}
+
+@defproc[(colored-text [text string?]
+                      [color symbol?])
+         string?]{
+  Formats text with ANSI color codes if supported by the terminal.
+  
+  Supported colors: 'red, 'green, 'yellow, 'blue, 'magenta, 'cyan, 'bold.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (colored-text "Error message" 'red)
+     "\033[31mError message\033[0m")
+  ]
+}
+
+@section{Logging Functions}
+
+@defproc[(log-debug [fmt string?] 
+                   [arg any/c] ...)
+         void?]{
+  Logs a debug-level message using the interpreter's logger.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (log-debug "Processing item ~a" 42)
+     (void))
+  ]
+}
+
+@defproc[(log-info [fmt string?] 
+                  [arg any/c] ...)
+         void?]{
+  Logs an info-level message using the interpreter's logger.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (log-info "Operation completed in ~a ms" 150)
+     (void))
+  ]
+}
+
+@defproc[(log-error [fmt string?] 
+                   [arg any/c] ...)
+         void?]{
+  Logs an error-level message using the interpreter's logger.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (log-error "Failed to process: ~a" "invalid input")
+     (void))
+  ]
+}
+
+@defproc[(debug-print [fmt string?] 
+                     [arg any/c] ...)
+         void?]{
+  Conditionally prints debug information to current output port when debug output is enabled.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (parameterize ([enable-debug-output? #t])
+       (debug-print "Value: ~a" 42))
+     (void))
+  ]
+}
+
+@deftogether[(
+  @defparam[enable-debug-output? enabled? boolean? #:value #f]
+  @defparam[enable-profiling? enabled? boolean? #:value #f]
+)]{
+  Parameters that control debug output and profiling, respectively.
 }
 
 @section{Profiling Utilities}
 
-@defproc[(start-profile!) void?]{ 
- Begins performance profiling of interpreter operations.
- 
- @codeblock|{
- (start-profile!)
- }|
+@defform[(with-profiling name body ...)]{
+  Executes the body expressions with profiling enabled if @racket[enable-profiling?] is true.
+  Records execution time under the given name.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (parameterize ([enable-profiling? #t])
+       (with-profiling parse-operation
+         (sleep 0.1)
+         'result))
+     'result)
+  ]
 }
 
-@defproc[(stop-profile!) void?]{ 
- Stops performance profiling and returns collected metrics.
- 
- @codeblock|{
- (stop-profile!)
- }|
+@defproc[(print-profile-report) void?]{
+  Prints a summary of profiling data collected through @racket[with-profiling].
+  Shows calls, average time, maximum time, and minimum time for each operation.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (parameterize ([enable-profiling? #t])
+       (print-profile-report))
+     (void))
+  ]
 }
 
-@defproc[(with-profiling [thunk (-> any/c)]) 
-         any/c]{ 
- Executes the provided thunk with profiling enabled.
- Returns the result of the thunk.
- 
- @codeblock|{
- (with-profiling
-  (λ () 
-    (perform-operation)))
- }|
+@section{AST Visualization}
+
+@defproc[(pretty-print-ast [ast llm-md-file?]) void?]{
+  Pretty prints an LLM-MD AST for debugging purposes.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (pretty-print-ast some-ast)
+     (void))
+  ]
 }
 
-@section{Debug Utilities}
+@section{Cache Management}
 
-@defproc[(debug-log [message string?] 
-                    [#:level level (or/c 'info 'warning 'error) 'info])
-         void?]{ 
- Logs a debug message at the specified level.
- 
- @codeblock|{
- (debug-log "Processing started" #:level 'info)
- }|
+@defproc[(clear-caches!) void?]{
+  Clears the variable and expression caches used by the interpreter.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (clear-caches!)
+     (void))
+  ]
 }
 
-@defproc[(with-debug [thunk (-> any/c)]) 
-         any/c]{ 
- Executes the provided thunk with debug logging enabled.
- Returns the result of the thunk.
- 
- @codeblock|{
- (with-debug
-  (λ () 
-    (process-content)))
- }|
+@defproc[(with-clean-caches [thunk (-> any)]) any]{
+  Executes a thunk with fresh caches, clearing them before and after execution.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (with-clean-caches
+      (λ () (perform-operation)))
+     'result)
+  ]
 }
 
-@section{Data Manipulation}
+@section{Memory Management}
 
-@defproc[(deep-copy [value any/c]) 
-         any/c]{ 
- Creates a deep copy of the provided value.
- Handles nested structures including lists, vectors, and hash tables.
- 
- @codeblock|{
- (define original (hash 'a 1 'b (list 1 2 3)))
- (define copy (deep-copy original))
- }|
+@defproc[(cleanup-agent-states!) void?]{
+  Removes agent states that haven't been accessed for more than an hour.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (cleanup-agent-states!)
+     (void))
+  ]
 }
 
-@defproc[(merge-environments [env1 environment?] 
-                            [env2 environment?])
-         environment?]{ 
- Merges two environments, with env2 taking precedence for overlapping bindings.
- 
- @codeblock|{
- (define merged 
-   (merge-environments base-env override-env))
- }|
+@defproc[(touch-agent-state! [state agent-state?]) void?]{
+  Updates the last access timestamp of an agent state to prevent it from being cleaned up.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (touch-agent-state! some-agent-state)
+     (void))
+  ]
 }
 
-@defproc[(sanitize-string [input string?]) 
-         string?]{ 
- Sanitizes a string by removing or escaping unsafe characters.
- 
- @codeblock|{
- (define safe-string 
-   (sanitize-string "input<with>special&chars"))
- }|
-}
+@section{Environment Utilities}
 
-@section{File Operations}
-
-@defproc[(ensure-directory! [path path-string?]) 
-         void?]{ 
- Ensures that the specified directory exists, creating it if necessary.
- 
- @codeblock|{
- (ensure-directory! "cache/data")
- }|
-}
-
-@defproc[(safe-file-write [content any/c]
-                          [path path-string?])
-         void?]{ 
- Safely writes content to a file with atomic operations.
- 
- @codeblock|{
- (safe-file-write 
-  '(data structure) 
-  "output.dat")
- }|
-}
-
-@defproc[(read-file-content [path path-string?])
-         (or/c string? #f)]{ 
- Reads the content of a file, returning #f if the file cannot be read.
- 
- @codeblock|{
- (define content 
-   (read-file-content "input.txt"))
- }|
-}
-
-@section{Error Handling}
-
-@defproc[(with-error-handling [thunk (-> any/c)]
-                             [#:on-error handler (-> exn? any/c) raise])
-         any/c]{ 
- Executes a thunk with error handling, using the provided error handler.
- 
- @codeblock|{
- (with-error-handling
-  (λ () (risky-operation))
-  #:on-error (λ (e) 
-               (log-error e)
-               'default-value))
- }|
-}
-
-@defproc[(format-error-message [msg string?]
-                              [#:details details (or/c string? #f) #f])
-         string?]{ 
- Formats an error message with optional details.
- 
- @codeblock|{
- (define error-msg
-   (format-error-message 
-    "Operation failed"
-    #:details "Invalid input"))
- }|
-}
-
-@defstruct[(exn:fail:interpreter exn:fail) 
-           ([message string?]
-            [continuation-marks continuation-mark-set?])]{ 
- Represents an interpreter-specific exception.
- 
- @codeblock|{
- (raise (exn:fail:interpreter 
-         "Interpretation failed"
-         (current-continuation-marks)))
- }|
+@defproc[(make-scope [parent-env environment?]) environment?]{
+  Creates a new environment with the given parent, establishing a lexical scope for variable bindings.
+  
+  @examples[
+    #:eval (make-base-eval)
+    (eval:alts
+     (define child-scope (make-scope parent-env))
+     (void))
+  ]
 }

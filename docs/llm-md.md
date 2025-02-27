@@ -82,12 +82,13 @@ llm-md -i ./input.md
         4.7.6 Error Handling                     
       4.8 Interpreter Utilities                  
         4.8.1 Overview                           
-        4.8.2 Caching Functions                  
-        4.8.3 Profiling Utilities                
-        4.8.4 Debug Utilities                    
-        4.8.5 Data Manipulation                  
-        4.8.6 File Operations                    
-        4.8.7 Error Handling                     
+        4.8.2 Error Handling Functions           
+        4.8.3 Logging Functions                  
+        4.8.4 Profiling Utilities                
+        4.8.5 AST Visualization                  
+        4.8.6 Cache Management                   
+        4.8.7 Memory Management                  
+        4.8.8 Environment Utilities              
                                                  
     5 LLMs Module                                
       5.1 LLM Types and Structures               
@@ -95,26 +96,40 @@ llm-md -i ./input.md
         5.1.2 Constants                          
         5.1.3 Core Structures                    
         5.1.4 Input Validation Functions         
-      5.2 LLM Models Configuration               
+      5.2 LLM API                                
         5.2.1 Overview                           
-        5.2.2 Configuration Tables               
-        5.2.3 Helper Functions                   
-        5.2.4 Supported Models                   
-      5.3 LLM Providers                          
+        5.2.2 Core Structures                    
+        5.2.3 Creating Conversations             
+        5.2.4 Sending Prompts                    
+        5.2.5 Error Handling                     
+        5.2.6 Working with Streaming Responses   
+        5.2.7 Complete Example                   
+      5.3 LLM Models Configuration               
         5.3.1 Overview                           
-        5.3.2 Core Functions                     
-        5.3.3 Provider Configurations            
-        5.3.4 Provider Features                  
-        5.3.5 Rate Limits                        
-        5.3.6 Provider Configuration Structure   
-        5.3.7 Rate Limits Structure              
-      5.4 LLM Utilities                          
+        5.3.2 Configuration Tables               
+        5.3.3 Helper Functions                   
+        5.3.4 Supported Models                   
+      5.4 LLM Providers                          
         5.4.1 Overview                           
-        5.4.2 URN Handling                       
-        5.4.3 Model Capabilities                 
-        5.4.4 Pricing and Cost Estimation        
-        5.4.5 Contracts                          
-        5.4.6 Dependencies                       
+        5.4.2 Core Provider Functions            
+        5.4.3 Provider Configurations            
+        5.4.4 Enhanced Anthropic Support         
+        5.4.5 Provider Data Structures           
+        5.4.6 Provider Features                  
+        5.4.7 Provider Rate Limits               
+        5.4.8 Example Usage                      
+      5.5 LLM Mapper                             
+        5.5.1 Overview                           
+        5.5.2 Constants                          
+        5.5.3 Functions                          
+        5.5.4 Usage Notes                        
+      5.6 LLM Utilities                          
+        5.6.1 Overview                           
+        5.6.2 URN Handling                       
+        5.6.3 Model Capabilities                 
+        5.6.4 Pricing and Cost Estimation        
+        5.6.5 Contracts                          
+        5.6.6 Dependencies                       
                                                  
     6 LLM-MD Grammar Specification               
       6.1 Overview                               
@@ -1773,237 +1788,283 @@ the failure.
 #### 4.8.1. Overview
 
 This module provides utility functions used throughout the interpreter
-implementation for handling common operations like caching, profiling,
-and data manipulation.
+implementation including error handling, logging, profiling, and AST
+visualization.
 
-#### 4.8.2. Caching Functions
+#### 4.8.2. Error Handling Functions
 
 ```racket
-(cache-get key) -> (or/c any/c #f)
-  key : any/c                     
+(format-error-message error include-stack?) -> string?
+  error : (or/c exn? string?)                         
+  include-stack? : boolean?                           
 ```
 
-Retrieves a value from the interpreter cache using the provided key.
-Returns \#f if the key is not found.
+Formats error messages with improved readability.
+
+Handles specialized formatting for different error types:
+
+* LLM provider errors (rate limiting, authentication, context length)
+
+* Parser errors with line and column information
+
+* Generic errors
+
+If `include-stack?` is true and `error` is an exception, the formatted
+message includes a stack trace.
+
+Examples:
 
 ```racket
-(define result (cache-get 'example-key))
-```
-
-```racket
-(cache-set! key value) -> void?
-  key : any/c                  
-  value : any/c                
-```
-
-Stores a value in the interpreter cache with the specified key.
-
-```racket
-(cache-set! 'example-key "cached value")
-```
-
-```racket
-(clear-cache!) -> void?
-```
-
-Removes all entries from the interpreter cache.
-
-```racket
-(clear-cache!)
-```
-
-#### 4.8.3. Profiling Utilities
-
-```racket
-(start-profile!) -> void?
-```
-
-Begins performance profiling of interpreter operations.
-
-```racket
-(start-profile!)
+> (require racket/exn)                                               
+> (format-error-message "Parse error at line 10, column 5: Unexpected
+token" #f)                                                           
+"Parse Error: at line 10, column 5\n\nUnexpected token"              
+> (format-error-message (exn:fail:read "Read                         
+error" (current-continuation-marks)) #t)                             
+"Error: Read error\n\nStack Trace:\n..."                             
 ```
 
 ```racket
-(stop-profile!) -> void?
+(display-error error include-stack?) -> void?
+  error : (or/c exn? string?)                
+  include-stack? : boolean?                  
 ```
 
-Stops performance profiling and returns collected metrics.
+Displays a formatted error message to stderr.
+
+Example:
 
 ```racket
-(stop-profile!)
-```
-
-```racket
-(with-profiling thunk) -> any/c
-  thunk : (-> any/c)           
-```
-
-Executes the provided thunk with profiling enabled. Returns the result
-of the thunk.
-
-```racket
-(with-profiling         
- (λ ()                  
-   (perform-operation)))
-```
-
-#### 4.8.4. Debug Utilities
-
-```racket
-(debug-log message [#:level level]) -> void?  
-  message : string?                           
-  level : (or/c 'info 'warning 'error) = 'info
-```
-
-Logs a debug message at the specified level.
-
-```racket
-(debug-log "Processing started" #:level 'info)
+> (display-error "API request failed" #f)
 ```
 
 ```racket
-(with-debug thunk) -> any/c
-  thunk : (-> any/c)       
+(with-error-handling thunk) -> any
+  thunk : (-> any)                
 ```
 
-Executes the provided thunk with debug logging enabled. Returns the
-result of the thunk.
+Executes a thunk with basic error handling. Logs errors and passes them
+through.
+
+Example:
 
 ```racket
-(with-debug           
- (λ ()                
-   (process-content)))
-```
-
-#### 4.8.5. Data Manipulation
-
-```racket
-(deep-copy value) -> any/c
-  value : any/c           
-```
-
-Creates a deep copy of the provided value. Handles nested structures
-including lists, vectors, and hash tables.
-
-```racket
-(define original (hash 'a 1 'b (list 1 2 3)))
-(define copy (deep-copy original))           
+> (with-error-handling (λ () (+ 1 2)))
+3                                     
 ```
 
 ```racket
-(merge-environments env1 env2) -> environment?
-  env1 : environment?                         
-  env2 : environment?                         
+(colored-text text color) -> string?
+  text : string?                    
+  color : symbol?                   
 ```
 
-Merges two environments, with env2 taking precedence for overlapping
-bindings.
+Formats text with ANSI color codes if supported by the terminal.
+
+Supported colors: ’red, ’green, ’yellow, ’blue, ’magenta, ’cyan, ’bold.
+
+Example:
 
 ```racket
-(define merged                               
-  (merge-environments base-env override-env))
+> (colored-text "Error message" 'red)
+"\e[31mError message\e[0m"           
 ```
 
+#### 4.8.3. Logging Functions
+
 ```racket
-(sanitize-string input) -> string?
-  input : string?                 
+(log-debug fmt arg ...) -> void?
+  fmt : string?                 
+  arg : any/c                   
 ```
 
-Sanitizes a string by removing or escaping unsafe characters.
+Logs a debug-level message using the interpreter’s logger.
+
+Example:
 
 ```racket
-(define safe-string                            
-  (sanitize-string "input<with>special&chars"))
-```
-
-#### 4.8.6. File Operations
-
-```racket
-(ensure-directory! path) -> void?
-  path : path-string?            
-```
-
-Ensures that the specified directory exists, creating it if necessary.
-
-```racket
-(ensure-directory! "cache/data")
+> (log-debug "Processing item ~a" 42)
 ```
 
 ```racket
-(safe-file-write content path) -> void?
-  content : any/c                      
-  path : path-string?                  
+(log-info fmt arg ...) -> void?
+  fmt : string?                
+  arg : any/c                  
 ```
 
-Safely writes content to a file with atomic operations.
+Logs an info-level message using the interpreter’s logger.
+
+Example:
 
 ```racket
-(safe-file-write  
- '(data structure)
- "output.dat")    
-```
-
-```racket
-(read-file-content path) -> (or/c string? #f)
-  path : path-string?                        
-```
-
-Reads the content of a file, returning \#f if the file cannot be read.
-
-```racket
-(define content                   
-  (read-file-content "input.txt"))
-```
-
-#### 4.8.7. Error Handling
-
-```racket
-(with-error-handling  thunk                        
-                     [#:on-error handler]) -> any/c
-  thunk : (-> any/c)                               
-  handler : (-> exn? any/c) = raise                
-```
-
-Executes a thunk with error handling, using the provided error handler.
-
-```racket
-(with-error-handling          
- (λ () (risky-operation))     
- #:on-error (λ (e)            
-              (log-error e)   
-              'default-value))
+> (log-info "Operation completed in ~a ms" 150)
 ```
 
 ```racket
-(format-error-message  msg                           
-                      [#:details details]) -> string?
-  msg : string?                                      
-  details : (or/c string? #f) = #f                   
+(log-error fmt arg ...) -> void?
+  fmt : string?                 
+  arg : any/c                   
 ```
 
-Formats an error message with optional details.
+Logs an error-level message using the interpreter’s logger.
+
+Example:
 
 ```racket
-(define error-msg             
-  (format-error-message       
-   "Operation failed"         
-   #:details "Invalid input"))
+> (log-error "Failed to process: ~a" "invalid input")
 ```
 
 ```racket
-(struct exn:fail:interpreter exn:fail (message continuation-marks)
-    #:extra-constructor-name make-exn:fail:interpreter)           
-  message : string?                                               
-  continuation-marks : continuation-mark-set?                     
+(debug-print fmt arg ...) -> void?
+  fmt : string?                   
+  arg : any/c                     
 ```
 
-Represents an interpreter-specific exception.
+Conditionally prints debug information to current output port when debug
+output is enabled.
+
+Example:
 
 ```racket
-(raise (exn:fail:interpreter          
-        "Interpretation failed"       
-        (current-continuation-marks)))
+> (parameterize ([enable-debug-output? #t])
+    (debug-print "Value: ~a" 42))          
+```
+
+```racket
+(enable-debug-output?) -> boolean?      
+(enable-debug-output? enabled?) -> void?
+  enabled? : boolean?                   
+ = #f                                   
+(enable-profiling?) -> boolean?         
+(enable-profiling? enabled?) -> void?   
+  enabled? : boolean?                   
+ = #f                                   
+```
+
+Parameters that control debug output and profiling, respectively.
+
+#### 4.8.4. Profiling Utilities
+
+```racket
+(with-profiling name body ...)
+```
+
+Executes the body expressions with profiling enabled if
+`enable-profiling?` is true. Records execution time under the given
+name.
+
+Example:
+
+```racket
+> (parameterize ([enable-profiling? #t])
+    (with-profiling parse-operation     
+      (sleep 0.1)                       
+      'result))                         
+'result                                 
+```
+
+```racket
+(print-profile-report) -> void?
+```
+
+Prints a summary of profiling data collected through `with-profiling`.
+Shows calls, average time, maximum time, and minimum time for each
+operation.
+
+Example:
+
+```racket
+> (parameterize ([enable-profiling? #t])
+    (print-profile-report))             
+```
+
+#### 4.8.5. AST Visualization
+
+```racket
+(pretty-print-ast ast) -> void?
+  ast : llm-md-file?           
+```
+
+Pretty prints an LLM-MD AST for debugging purposes.
+
+Example:
+
+```racket
+> (pretty-print-ast some-ast)
+```
+
+#### 4.8.6. Cache Management
+
+```racket
+(clear-caches!) -> void?
+```
+
+Clears the variable and expression caches used by the interpreter.
+
+Example:
+
+```racket
+> (clear-caches!)
+```
+
+```racket
+(with-clean-caches thunk) -> any
+  thunk : (-> any)              
+```
+
+Executes a thunk with fresh caches, clearing them before and after
+execution.
+
+Example:
+
+```racket
+> (with-clean-caches          
+   (λ () (perform-operation)))
+'result                       
+```
+
+#### 4.8.7. Memory Management
+
+```racket
+(cleanup-agent-states!) -> void?
+```
+
+Removes agent states that haven’t been accessed for more than an hour.
+
+Example:
+
+```racket
+> (cleanup-agent-states!)
+```
+
+```racket
+(touch-agent-state! state) -> void?
+  state : agent-state?             
+```
+
+Updates the last access timestamp of an agent state to prevent it from
+being cleaned up.
+
+Example:
+
+```racket
+> (touch-agent-state! some-agent-state)
+```
+
+#### 4.8.8. Environment Utilities
+
+```racket
+(make-scope parent-env) -> environment?
+  parent-env : environment?            
+```
+
+Creates a new environment with the given parent, establishing a lexical
+scope for variable bindings.
+
+Example:
+
+```racket
+> (define child-scope (make-scope parent-env))
 ```
 
 ## 5. LLMs Module
@@ -2331,15 +2392,285 @@ Validates input based on type. Supports `'text`, `'image`, `'audio`, and
 (validate-input "data" 'unknown)         ; => #f
 ```
 
-### 5.2. LLM Models Configuration
+### 5.2. LLM API
 
 #### 5.2.1. Overview
+
+This module provides functionality for creating and managing
+conversations with Language Learning Models (LLMs) through various
+providers like OpenAI and Anthropic. It includes support for both
+standard and streaming responses, along with enhanced error handling.
+
+#### 5.2.2. Core Structures
+
+```racket
+(struct conversation (messages system-message)
+    #:extra-constructor-name make-conversation
+    #:transparent)                            
+  messages : (listof hash?)                   
+  system-message : string?                    
+```
+
+Represents a conversation with an LLM.
+
+**Fields:**
+
+* `messages` - List of message hashes, each containing ’role and
+  ’content keys
+
+* `system-message` - System prompt for the conversation
+
+Example:
+
+```racket
+> (define conv                                   
+    (conversation                                
+      (list (hash 'role "user" 'content "Hello"))
+      "Be helpful"))                             
+```
+
+#### 5.2.3. Creating Conversations
+
+```racket
+(make-conversation messages system-message) -> conversation?
+  messages : (listof hash?)                                 
+  system-message : string?                                  
+```
+
+Creates a validated conversation struct.
+
+**Parameters:**
+
+* `messages` - List of message hashes, each must contain ’role and
+  ’content keys
+
+* `system-message` - System prompt string
+
+Raises an error if any message hash doesn’t have the required keys.
+
+Example:
+
+```racket
+> (define conv                                
+    (make-conversation                        
+      (list (hash 'role "user" 'content "Hi"))
+      "You are a helpful assistant."))        
+```
+
+#### 5.2.4. Sending Prompts
+
+```racket
+(send-prompt  provider-or-urn                        
+              conv                                   
+             [#:model model                          
+              #:streaming? streaming?                
+              #:temperature temperature              
+              #:max-tokens max-tokens])              
+ -> (or/c string? async-channel?)                    
+  provider-or-urn : (or/c symbol? llm-urn?)          
+  conv : conversation?                               
+  model : (or/c #f string?) = #f                     
+  streaming? : boolean? = #f                         
+  temperature : (real-in 0 1) = 0.7                  
+  max-tokens : (or/c #f exact-positive-integer?) = #f
+```
+
+Sends a prompt to an LLM provider and returns the response.
+
+**Parameters:**
+
+* `provider-or-urn` - Either a provider symbol (e.g., ’openai) or an LLM
+  URN
+
+* `conv` - Conversation struct containing messages and system prompt
+
+* `model` - Optional model name to use
+
+* `streaming?` - Whether to use streaming mode if supported
+
+* `temperature` - Controls randomness (0-1)
+
+* `max-tokens` - Maximum tokens to generate
+
+**Returns:**
+
+* If `streaming?` is false: a string containing the model’s response
+
+* If `streaming?` is true: an async channel that yields response chunks
+
+**Errors:**
+
+* Provider doesn’t support streaming
+
+* Invalid provider or model
+
+* Missing API key
+
+* API request failures
+
+Examples:
+
+```racket
+> (define response                                
+    (send-prompt 'anthropic                       
+                my-conversation                   
+                #:model "claude-3-opus-20240229"))
+"Paris is the capital of France."                 
+> (define stream-channel                          
+    (send-prompt 'anthropic                       
+                my-conversation                   
+                #:streaming? #t                   
+                #:temperature 0.5))               
+#<async-channel>                                  
+```
+
+```racket
+(send-prompt/stream  provider-or-urn                            
+                     conv                                       
+                    [#:model model                              
+                     #:temperature temperature                  
+                     #:max-tokens max-tokens]) -> async-channel?
+  provider-or-urn : (or/c symbol? llm-urn?)                     
+  conv : conversation?                                          
+  model : (or/c #f string?) = #f                                
+  temperature : (real-in 0 1) = 0.7                             
+  max-tokens : (or/c #f exact-positive-integer?) = #f           
+```
+
+Convenience function for sending streaming requests. This is equivalent
+to calling `send-prompt` with `#:streaming? #t`.
+
+Returns an async channel that yields response chunks as they arrive from
+the provider. The final value in the channel will be `eof`.
+
+Examples:
+
+```racket
+> (define channel (send-prompt/stream 'anthropic my-conversation))
+#<async-channel>                                                  
+> (let loop ()                                                    
+    (define chunk (async-channel-get channel))                    
+    (unless (eof-object? chunk)                                   
+      (display chunk)                                             
+      (loop)))                                                    
+```
+
+#### 5.2.5. Error Handling
+
+```racket
+(format-provider-error provider error-data) -> provider-error?
+  provider : symbol?                                          
+  error-data : any/c                                          
+```
+
+Formats provider-specific error responses into standardized error
+objects.
+
+Handles different error formats from various providers (Anthropic,
+OpenAI, etc.) and maps them to consistent error types.
+
+Example:
+
+```racket
+> (define error-obj                       
+    (format-provider-error                
+     'anthropic                           
+     (hash 'type "rate_limit_error"       
+           'message "Too many requests")))
+```
+
+```racket
+(parse-streaming-response in                   
+                          provider             
+                          out-channel) -> void?
+  in : input-port?                             
+  provider : symbol?                           
+  out-channel : async-channel?                 
+```
+
+Processes a streaming response from an LLM provider and sends chunks to
+a channel.
+
+Handles the provider-specific streaming formats for:
+
+* Anthropic (Claude models)
+
+* OpenAI (GPT models)
+
+* Generic server-sent event streams
+
+This function is used internally by `send-prompt` when streaming is
+enabled.
+
+#### 5.2.6. Working with Streaming Responses
+
+When using streaming responses, you can process the chunks as they
+arrive:
+
+```racket
+(define channel                                
+  (send-prompt/stream 'anthropic conversation))
+                                               
+;; Process chunks as they arrive               
+(let loop ()                                   
+  (define chunk (async-channel-get channel))   
+  (cond                                        
+    [(eof-object? chunk)                       
+     ;; End of response                        
+     (displayln "\n--- Complete ---")]         
+    [else                                      
+     ;; Display chunk and continue             
+     (display chunk)                           
+     (flush-output)                            
+     (loop)]))                                 
+```
+
+#### 5.2.7. Complete Example
+
+Here’s a complete example showing how to use the module:
+
+```racket
+;; Create a conversation                                    
+(define messages                                            
+  (list (hash 'role "user"                                  
+              'content "What is the capital of France?")))  
+                                                            
+(define conv                                                
+  (make-conversation messages                               
+                    "You are a helpful geography teacher."))
+                                                            
+;; Option 1: Standard response                              
+(define response                                            
+  (send-prompt 'anthropic                                   
+              conv                                          
+              #:model "claude-3-opus-20240229"))            
+                                                            
+(displayln response)                                        
+                                                            
+;; Option 2: Streaming response                             
+(define channel                                             
+  (send-prompt/stream 'anthropic                            
+                     conv                                   
+                     #:model "claude-3-opus-20240229"))     
+                                                            
+;; Process the streaming response                           
+(let loop ()                                                
+  (define chunk (async-channel-get channel))                
+  (unless (eof-object? chunk)                               
+    (display chunk)                                         
+    (flush-output)                                          
+    (loop)))                                                
+```
+
+### 5.3. LLM Models Configuration
+
+#### 5.3.1. Overview
 
 This module provides configurations and metadata for various Language
 Learning Models (LLMs) and their providers. It includes context window
 sizes, pricing information, model capabilities, and groupings.
 
-#### 5.2.2. Configuration Tables
+#### 5.3.2. Configuration Tables
 
 ```racket
 model-context-windows                         
@@ -2419,7 +2750,7 @@ Example:
 ; => '("claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229")
 ```
 
-#### 5.2.3. Helper Functions
+#### 5.3.3. Helper Functions
 
 ```racket
 (get-model-context-window model-id)
@@ -2453,7 +2784,7 @@ Example:
 (model-pricing-output-price pricing) ; => 0.06
 ```
 
-#### 5.2.4. Supported Models
+#### 5.3.4. Supported Models
 
 The module currently supports models from the following providers:
 
@@ -2489,15 +2820,16 @@ The module currently supports models from the following providers:
 
   * Mistral Large (32,768 tokens)
 
-### 5.3. LLM Providers
+### 5.4. LLM Providers
 
-#### 5.3.1. Overview
+#### 5.4.1. Overview
 
 This module manages configurations and metadata for various Language
-Learning Model (LLM) service providers. It handles provider-specific
-settings, rate limits, features, and model configurations.
+Learning Model (LLM) service providers. It provides a centralized system
+for handling provider-specific settings, rate limits, API
+configurations, and model capabilities.
 
-#### 5.3.2. Core Functions
+#### 5.4.2. Core Provider Functions
 
 ```racket
 (get-provider-config urn) -> provider-config?
@@ -2506,13 +2838,14 @@ settings, rate limits, features, and model configurations.
 
 Gets configuration for a provider specified by URN or symbol.
 
-**Parameters:**
+If a URN is provided, extracts the provider from it. If the provider is
+not found, raises an error with a descriptive message.
 
-* `urn` - Provider identifier as URN or symbol
+Examples:
 
 ```racket
-(get-provider-config 'openai)                       
-(get-provider-config (make-llm-urn 'openai "gpt-4"))
+> (get-provider-config 'openai)                       
+> (get-provider-config (make-llm-urn 'openai "gpt-4"))
 ```
 
 ```racket
@@ -2522,9 +2855,15 @@ Gets configuration for a provider specified by URN or symbol.
 
 Retrieves rate limit settings for a provider.
 
+Returns a `provider-rate-limits` structure containing the provider’s
+requests per minute, tokens per minute, and concurrent request limits.
+
+Examples:
+
 ```racket
-(define limits (get-provider-rate-limits 'openai))
-(provider-rate-limits-requests-per-minute limits) 
+> (define limits (get-provider-rate-limits 'openai))
+> (provider-rate-limits-requests-per-minute limits) 
+3500                                                
 ```
 
 ```racket
@@ -2534,9 +2873,16 @@ Retrieves rate limit settings for a provider.
 
 Gets list of features supported by a provider.
 
+Returns an empty list if the provider is not found in the features
+table.
+
+Examples:
+
 ```racket
-(get-provider-features 'openai)                                           
-; Returns '(streaming function-calling vision tools fine-tuning embedding)
+> (get-provider-features 'openai)                               
+'(streaming function-calling vision tools fine-tuning embedding)
+> (get-provider-features 'anthropic)                            
+'(streaming vision tools)                                       
 ```
 
 ```racket
@@ -2546,8 +2892,13 @@ Gets list of features supported by a provider.
 
 Returns list of available models for a provider.
 
+Example:
+
 ```racket
-(get-available-models 'openai)
+> (get-available-models 'anthropic)
+'("claude-3-opus-20240229"         
+  "claude-3-sonnet-20240229"       
+  "claude-3-haiku-20240229")       
 ```
 
 ```racket
@@ -2558,18 +2909,27 @@ Returns list of available models for a provider.
 
 Checks if a model is valid for a provider.
 
+Returns `#t` if the model is in the provider’s list of available models,
+otherwise returns `#f`.
+
+Examples:
+
 ```racket
-(valid-model? 'openai "gpt-4")
+> (valid-model? 'openai "gpt-4")           
+#t                                         
+> (valid-model? 'anthropic "invalid-model")
+#f                                         
 ```
 
-#### 5.3.3. Provider Configurations
+#### 5.4.3. Provider Configurations
 
 ```racket
-provider-configs : hash?
+provider-configs : (hash/c symbol? provider-config?)
 ```
 
-Hash table mapping provider symbols to their configurations. Each
-configuration includes:
+Hash table mapping provider symbols to their configurations.
+
+Each configuration includes:
 
 * API endpoint URL
 
@@ -2593,113 +2953,66 @@ configuration includes:
 
 * Supported features
 
-Supported providers include:
+**Featured Providers:**
 
-* OpenAI (`'openai`)
+* `'openai` - OpenAI API (GPT models)
 
-* Azure OpenAI (`'azure-openai`)
+* `'anthropic` - Anthropic API (Claude models)
 
-* Anthropic (`'anthropic`)
+* `'google` - Google API (Gemini models)
 
-* Google (`'google`)
+* `'mistral` - Mistral AI API
 
-* Cohere (`'cohere`)
+* `'azure-openai` - Azure OpenAI Service
 
-* Mistral (`'mistral`)
+**Additional Supported Providers:**
 
-* Together (`'together`)
+Cohere, Together, Perplexity, Nomic, AI21, Stability, DeepInfra, Ollama,
+LemonFox AI, Moonshot, SiliconFlow, DeepBricks, Voyage, and Novita.
 
-* Perplexity (`'perplexity`)
+#### 5.4.4. Enhanced Anthropic Support
 
-* Nomic (`'nomic`)
+The Anthropic provider configuration includes specialized handling for
+Claude models:
 
-* AI21 (`'ai21`)
+* Proper versioning with `"anthropic-version: 2023-06-01"` header
 
-* Stability (`'stability`)
+* Role handling that correctly maps between standard and
+  Anthropic-specific formats
 
-* DeepInfra (`'deepinfra`)
+* Comprehensive response parsing that handles different Claude response
+  formats
 
-* Ollama (`'ollama`)
+* Improved token counting that better approximates Claude’s tokenization
 
-* LemonFox AI (`'lemonfox-ai`)
+* Full streaming support for incremental responses
 
-* Moonshot (`'moonshot`)
-
-* SiliconFlow (`'siliconflow`)
-
-* DeepBricks (`'deepbricks`)
-
-* Voyage (`'voyage`)
-
-* Novita (`'novita`)
-
-#### 5.3.4. Provider Features
+#### 5.4.5. Provider Data Structures
 
 ```racket
-provider-features-table : hash?
-```
-
-Hash table mapping providers to their supported features. Features
-include:
-
-* `'streaming` - Streaming response support
-
-* `'function-calling` - Function calling capability
-
-* `'vision` - Image processing capability
-
-* `'tools` - Tool use capability
-
-* `'fine-tuning` - Model fine-tuning support
-
-* `'embedding` - Text embedding support
-
-#### 5.3.5. Rate Limits
-
-```racket
-provider-rate-limits-table : hash?
-```
-
-Hash table containing rate limit configurations for each provider.
-Includes:
-
-* Requests per minute
-
-* Tokens per minute
-
-* Concurrent request limit
-
-```racket
-(hash-ref provider-rate-limits-table 'openai)  
-; Returns (provider-rate-limits 3500 250000 50)
-```
-
-#### 5.3.6. Provider Configuration Structure
-
-```racket
-(struct provider-config (endpoint                           
-                         api-key-env                        
-                         make-headers                       
-                         format-request                     
-                         parse-response                     
-                         capabilities                       
-                         api-version                        
-                         rate-limits                        
-                         supports-streaming?                
-                         count-tokens                       
-                         features)                          
-    #:extra-constructor-name make-provider-config)          
-  endpoint : string?                                        
-  api-key-env : string?                                     
-  make-headers : (-> string? (listof string?))              
-  format-request : (-> (listof hash?) string? string? hash?)
-  parse-response : (-> hash? any/c)                         
-  capabilities : (listof symbol?)                           
-  api-version : string?                                     
-  rate-limits : provider-rate-limits?                       
-  supports-streaming? : boolean?                            
-  count-tokens : (-> string? exact-nonnegative-integer?)    
-  features : (listof symbol?)                               
+(struct provider-config (endpoint                              
+                         api-key-env                           
+                         headers-fn                            
+                         format-request-fn                     
+                         parse-response-fn                     
+                         supported-types                       
+                         api-version                           
+                         rate-limits                           
+                         supports-streaming?                   
+                         token-counter                         
+                         features)                             
+    #:extra-constructor-name make-provider-config)             
+  endpoint : string?                                           
+  api-key-env : string?                                        
+  headers-fn : (-> string? (listof string?))                   
+  format-request-fn : (-> (listof hash?) string? string? hash?)
+  parse-response-fn : (-> hash? any/c)                         
+  supported-types : (listof symbol?)                           
+  api-version : string?                                        
+  rate-limits : provider-rate-limits?                          
+  supports-streaming? : boolean?                               
+  token-counter : (-> string? exact-nonnegative-integer?)      
+  features : (listof symbol?)                                  
 ```
 
 Represents complete configuration for an LLM provider.
@@ -2710,25 +3023,27 @@ Represents complete configuration for an LLM provider.
 
 * `api-key-env` - Environment variable name for API key
 
-* `make-headers` - Function to generate request headers
+* `headers-fn` - Function that generates request headers given an API
+  key
 
-* `format-request` - Function to format request payload
+* `format-request-fn` - Function that formats messages, system prompt,
+  and model into a request payload
 
-* `parse-response` - Function to parse API response
+* `parse-response-fn` - Function that extracts content from provider
+  responses
 
-* `capabilities` - List of provider capabilities
+* `supported-types` - List of model types supported by the provider
 
 * `api-version` - API version string
 
 * `rate-limits` - Rate limit configuration
 
-* `supports-streaming?` - Whether streaming is supported
+* `supports-streaming?` - Whether the provider supports streaming
+  responses
 
-* `count-tokens` - Function to count tokens in text
+* `token-counter` - Function that estimates token count for a given text
 
-* `features` - List of supported features
-
-#### 5.3.7. Rate Limits Structure
+* `features` - List of special features supported by the provider
 
 ```racket
 (struct provider-rate-limits (requests-per-minute      
@@ -2744,22 +3059,231 @@ Represents rate limit configuration for a provider.
 
 **Fields:**
 
-* `requests-per-minute` - Maximum requests per minute
+* `requests-per-minute` - Maximum number of requests allowed per minute
 
-* `tokens-per-minute` - Maximum tokens per minute
+* `tokens-per-minute` - Maximum number of tokens that can be processed
+  per minute
 
-* `concurrent-requests` - Maximum concurrent requests
+* `concurrent-requests` - Maximum number of concurrent requests allowed
 
-### 5.4. LLM Utilities
+Examples:
 
-#### 5.4.1. Overview
+```racket
+> (define openai-limits (provider-rate-limits 3500 250000 50))    
+> (define anthropic-limits (provider-rate-limits 5000 300000 100))
+```
+
+#### 5.4.6. Provider Features
+
+```racket
+provider-features-table : (hash/c symbol? (listof symbol?))
+```
+
+Hash table mapping providers to their supported features.
+
+**Common Features:**
+
+* `'streaming` - Support for streaming responses (incremental
+  generation)
+
+* `'function-calling` - Support for function calling/tool use
+
+* `'vision` - Support for image/visual inputs
+
+* `'tools` - Support for tool use
+
+* `'fine-tuning` - Support for model fine-tuning
+
+* `'embedding` - Support for generating embeddings/vectors
+
+Examples:
+
+```racket
+> (hash-ref provider-features-table 'openai)                    
+'(streaming function-calling vision tools fine-tuning embedding)
+> (hash-ref provider-features-table 'anthropic)                 
+'(streaming vision tools)                                       
+```
+
+#### 5.4.7. Provider Rate Limits
+
+```racket
+provider-rate-limits-table               
+ : (hash/c symbol? provider-rate-limits?)
+```
+
+Hash table containing rate limit configurations for each provider.
+
+Examples:
+
+```racket
+> (hash-ref provider-rate-limits-table 'openai)   
+> (hash-ref provider-rate-limits-table 'anthropic)
+```
+
+#### 5.4.8. Example Usage
+
+Creating a custom request to a provider:
+
+```racket
+;; Get the Anthropic provider configuration                                            
+(define anthropic-config (get-provider-config 'anthropic))                             
+                                                                                       
+;; Extract components from the config                                                  
+(define endpoint (provider-config-endpoint anthropic-config))                          
+(define headers-fn (provider-config-headers-fn anthropic-config))                      
+(define format-request (provider-config-format-request-fn anthropic-config))           
+                                                                                       
+;; Build a request                                                                     
+(define messages (list (hash 'role "user" 'content "Hello, Claude!")))                 
+(define system-message "You are Claude, a helpful AI assistant.")                      
+(define request-data (format-request messages system-message "claude-3-opus-20240229"))
+                                                                                       
+;; Check if provider supports streaming                                                
+(define supports-streaming? (provider-config-supports-streaming? anthropic-config))    
+```
+
+Checking model compatibility:
+
+```racket
+;; Check if a model is valid for a provider                            
+(define valid? (valid-model? 'anthropic "claude-3-opus-20240229"))     
+                                                                       
+;; Get all models for a provider                                       
+(define all-models (get-available-models 'anthropic))                  
+                                                                       
+;; Get rate limits                                                     
+(define rate-limits (get-provider-rate-limits 'anthropic))             
+(define max-rpm (provider-rate-limits-requests-per-minute rate-limits))
+```
+
+### 5.5. LLM Mapper
+
+#### 5.5.1. Overview
+
+This module provides functionality for mapping between AST structures
+and LLM conversations, as well as executing LLM chains.
+
+#### 5.5.2. Constants
+
+```racket
+default-system-message : string?
+```
+
+The default system message used in LLM conversations.
+
+```racket
+"You are a helpful AI assistant. Respond directly and concisely."
+```
+
+#### 5.5.3. Functions
+
+```racket
+(ast-to-conversation msg system-msg) -> conversation?
+  msg : agent-message?                               
+  system-msg : string?                               
+```
+
+Converts an agent message to a conversation struct. Takes an agent
+message and a system message as input and returns a conversation
+structure suitable for LLM interaction.
+
+```racket
+(ast-to-conversation            
+  (agent-message ...)           
+  "You are a helpful assistant")
+```
+
+```racket
+(agent-to-llm-urn agent) -> llm-urn?   
+  agent : (or/c agent? node-reference?)
+```
+
+Converts an agent or node reference to an LLM URN. The function
+determines the appropriate LLM provider based on the agent’s name
+prefix: - "gpt-" for OpenAI - "claude-" for Anthropic - "gemini-" for
+Google
+
+Defaults to OpenAI’s GPT-4 if no matching prefix is found.
+
+```racket
+(agent-to-llm-urn (agent (agent-id "gpt-4")))
+; Returns (llm-urn 'openai "gpt-4")          
+```
+
+```racket
+(content-to-message content) -> string?
+  content : any/c                      
+```
+
+Converts various content types to their string representation. Handles:
+- text-content - string-text - links - images - comments - escaped text
+- newlines - lists of content
+
+```racket
+(content-to-message (text-content "Hello"))     
+; Returns "Hello"                               
+                                                
+(content-to-message (link "text" "url" "title"))
+; Returns "[text](url) \"title\""               
+```
+
+```racket
+(chain-to-conversations chain) -> (listof conversation?)
+  chain : agent-chain?                                  
+```
+
+Converts an agent chain to a list of conversations. Each element in the
+chain is transformed into a conversation structure with appropriate
+formatting.
+
+```racket
+(chain-to-conversations         
+  (agent-chain                  
+    (list (agent-element ...))))
+```
+
+```racket
+(execute-llm-chain chain) -> (listof string?)
+  chain : agent-chain?                       
+```
+
+Executes an agent chain by: 1. Converting the chain to conversations 2.
+Sending each conversation to the appropriate LLM 3. Collecting and
+returning the responses
+
+```racket
+(execute-llm-chain              
+  (agent-chain                  
+    (list (agent-element ...))))
+```
+
+#### 5.5.4. Usage Notes
+
+The mapper module serves as a bridge between the AST representation of
+conversations and the actual LLM interactions. It handles:
+
+* Conversion of AST structures to LLM-compatible formats
+
+* Provider selection based on agent names
+
+* Content formatting and normalization
+
+* Chain execution and response collection
+
+This module is typically used in conjunction with the parser and
+interpreter modules to create a complete LLM interaction pipeline.
+
+### 5.6. LLM Utilities
+
+#### 5.6.1. Overview
 
 This module provides utility functions for working with LLM (Language
 Learning Model) URNs, model capabilities, and cost estimation. It
 includes validation, parsing, and analysis tools for LLM-related
 operations.
 
-#### 5.4.2. URN Handling
+#### 5.6.2. URN Handling
 
 ```racket
 (validate-urn urn) -> boolean?
@@ -2806,7 +3330,7 @@ error if the input is not a valid LLM URN string.
 ; => raises error                     
 ```
 
-#### 5.4.3. Model Capabilities
+#### 5.6.3. Model Capabilities
 
 ```racket
 (get-model-types model) -> (listof symbol?)
@@ -2844,7 +3368,7 @@ Checks if a model supports a specific capability type.
 ; => #f                                     
 ```
 
-#### 5.4.4. Pricing and Cost Estimation
+#### 5.6.4. Pricing and Cost Estimation
 
 ```racket
 (get-model-pricing model) -> (or/c model-pricing? #f)
@@ -2892,7 +3416,7 @@ The cost is calculated as:
 ; => #f                                 
 ```
 
-#### 5.4.5. Contracts
+#### 5.6.5. Contracts
 
 All exported functions are protected by contracts:
 
@@ -2909,7 +3433,7 @@ All exported functions are protected by contracts:
 * `estimate-cost`: `(-> string? exact-nonnegative-integer?
   exact-nonnegative-integer? (or/c real? #f))`
 
-#### 5.4.6. Dependencies
+#### 5.6.6. Dependencies
 
 This module requires:
 

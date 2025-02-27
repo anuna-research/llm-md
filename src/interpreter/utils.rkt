@@ -2,6 +2,7 @@
 
 (require racket/contract
          racket/match
+         racket/exn
          "types.rkt"
          "environment.rkt"
          "../parser/ast.rkt")
@@ -10,9 +11,11 @@
 (provide
  with-profiling
  (contract-out
-  ;; Error handling
+  [format-error-message (-> (or/c exn? string?) boolean? string?)]
+  [display-error (-> (or/c exn? string?) boolean? void?)]
   [with-error-handling (-> (-> any) any)]
-  
+  [colored-text (-> string? symbol? string?)]
+
   ;; Logging functions
   [debug-print (-> string? any/c ... void?)]
   [log-debug (-> string? any/c ... void?)]
@@ -35,6 +38,148 @@
   
   ;; Environment utilities
   [make-scope (-> environment? environment?)]))
+
+;; ANSI color codes
+(define color-codes
+  (hash 'red "\033[31m"
+        'green "\033[32m"
+        'yellow "\033[33m"
+        'blue "\033[34m"
+        'magenta "\033[35m"
+        'cyan "\033[36m"
+        'bold "\033[1m"
+        'reset "\033[0m"))
+
+;; @function color-supported?
+;; @description Checks if terminal supports color output
+;; @return Boolean indicating color support
+(define (color-supported?)
+  (and (not (equal? (getenv "NO_COLOR") "1"))
+       (not (equal? (getenv "TERM") "dumb"))))
+
+;; @function colored-text
+;; @description Formats text with ANSI color codes if supported
+;; @param text Text to format
+;; @param color Color name (red, green, yellow, blue, magenta, cyan, bold)
+;; @return Formatted text
+(define/contract (colored-text text color)
+  (-> string? symbol? string?)
+  (if (color-supported?)
+      (string-append 
+       (hash-ref color-codes color "")
+       text 
+       (hash-ref color-codes 'reset ""))
+      text))
+
+;; @function format-llm-error
+;; @description Formats LLM provider-specific errors
+;; @param msg Error message
+;; @return Formatted error message
+(define (format-llm-error msg)
+  (cond
+    ;; Rate limiting errors
+    [(regexp-match #rx"rate-limit-error: (.+)" msg)
+     => (λ (m) 
+          (string-append
+           (colored-text "Rate Limit Error: " 'bold)
+           (colored-text (second m) 'red)
+           "\n\nSuggestion: Reduce request frequency or wait before retrying."))]
+    
+    ;; Authentication errors
+    [(regexp-match #rx"authentication-error: (.+)" msg)
+     => (λ (m)
+          (string-append
+           (colored-text "Authentication Error: " 'bold)
+           (colored-text (second m) 'red)
+           "\n\nSuggestion: Check your API key environment variable."))]
+    
+    ;; Context length errors
+    [(regexp-match #rx"context-length-error: (.+)" msg)
+     => (λ (m)
+          (string-append
+           (colored-text "Context Length Error: " 'bold)
+           (colored-text (second m) 'red)
+           "\n\nSuggestion: Reduce your input size or use a model with larger context window."))]
+    
+    ;; Generic API errors
+    [(regexp-match #rx"API request failed \\(([0-9]+)\\): (.+)" msg)
+     => (λ (m)
+          (string-append
+           (colored-text (format "API Error (Status ~a): " (second m)) 'bold)
+           (colored-text (third m) 'red)))]
+    
+    [else #f]))
+
+;; @function format-parser-error
+;; @description Formats parser-specific errors
+;; @param msg Error message
+;; @return Formatted error message
+(define (format-parser-error msg)
+  (cond
+    ;; Parse errors with line/column
+    [(regexp-match #rx"Parse error at line ([0-9]+), column ([0-9]+):[ \n]*(.*)" msg)
+     => (λ (m)
+          (define line (second m))
+          (define col (third m))
+          (define details (string-trim (fourth m)))
+          
+          (string-append
+           (colored-text "Parse Error: " 'bold)
+           "at " 
+           (colored-text (format "line ~a, column ~a" line col) 'yellow)
+           "\n\n"
+           (colored-text details 'red)))]
+    
+    ;; Other parsing errors
+    [(regexp-match #rx"error while parsing" msg)
+     (string-append
+      (colored-text "Parse Error: " 'bold)
+      (colored-text msg 'red))]
+    
+    [else #f]))
+
+;; @function format-error-message
+;; @description Formats error messages with improved readability
+;; @param error An exception or error message string
+;; @param include-stack Whether to include stack trace
+;; @return Formatted error message
+(define/contract (format-error-message error include-stack?)
+  (-> (or/c exn? string?) boolean? string?)
+  
+  (define msg 
+    (cond [(string? error) error]
+          [(exn? error) (exn-message error)]
+          [else (format "~a" error)]))
+  
+  ;; Try specific formatters first
+  (define formatted 
+    (or (format-llm-error msg)
+        (format-parser-error msg)
+        
+        ;; Generic formatting
+        (string-append
+         (colored-text "Error: " 'bold)
+         msg)))
+  
+  ;; Add stack trace if requested and available
+  (if (and include-stack? (exn? error))
+      (string-append 
+       formatted
+       "\n\n"
+       (colored-text "Stack Trace:" 'bold)
+       "\n"
+       (exn->string error))  ;; Use built-in exn->string
+      formatted))
+
+;; @function display-error
+;; @description Displays a formatted error message to stderr
+;; @param error An exception or error message string
+;; @param include-stack Whether to include stack trace
+;; @return void
+(define/contract (display-error error include-stack?)
+  (-> (or/c exn? string?) boolean? void?)
+  (parameterize ([current-output-port (current-error-port)])
+    (displayln (format-error-message error include-stack?))))
 
 ;; Logger setup
 (define interpreter-logger
@@ -331,4 +476,26 @@
     (check-not-exn
      (λ () (touch-agent-state! test-state)))
     (check-not-exn
-     (λ () (cleanup-agent-states!)))))
+     (λ () (cleanup-agent-states!))))
+
+  (test-case "Error Formatting - LLM Errors"
+    (define rate-limit-error "rate-limit-error: Too many requests")
+    (define formatted (format-error-message rate-limit-error #f))
+    (check-true (string-contains? formatted "Rate Limit Error"))
+    (check-true (string-contains? formatted "Too many requests")))
+  
+  (test-case "Error Formatting - Parser Errors"
+    (define parse-error "Parse error at line 10, column 5: Unexpected token")
+    (define formatted (format-error-message parse-error #f))
+    (check-true (string-contains? formatted "Parse Error"))
+    (check-true (string-contains? formatted "line 10"))
+    (check-true (string-contains? formatted "column 5")))
+  
+  (test-case "Error Formatting - Generic Errors"
+    (define generic-error "Something went wrong")
+    (define formatted (format-error-message generic-error #f))
+    (check-true (string-contains? formatted "Error")))
+  
+  (test-case "Colored Text"
+    (define with-color (colored-text "test" 'red))
+    (check-true (string? with-color))))

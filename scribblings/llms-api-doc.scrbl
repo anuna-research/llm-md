@@ -1,11 +1,15 @@
-
 #lang scribble/manual
+
+@require[racket/sandbox scribble/eval]
+
+@(define evaluator (make-base-eval))
+@(evaluator '(require racket/async-channel))
 
 @title[#:tag "llm-api"]{LLM API}
 
 @section{Overview}
 
-This module provides functionality for creating and managing conversations with Language Learning Models (LLMs) through various providers like OpenAI, Anthropic, etc.
+This module provides functionality for creating and managing conversations with Language Learning Models (LLMs) through various providers like OpenAI and Anthropic. It includes support for both standard and streaming responses, along with enhanced error handling.
 
 @section{Core Structures}
 
@@ -20,17 +24,17 @@ This module provides functionality for creating and managing conversations with 
    @item{@racket[system-message] - System prompt for the conversation}
  ]
 
- @bold{Example:}
- @codeblock|{
- (define conv 
-   (conversation
-     (list (hash 'role "user" 
-                 'content "Hello"))
-     "Be helpful"))
- }|
+ @examples[#:eval evaluator
+  (eval:alts
+   (define conv 
+     (conversation
+       (list (hash 'role "user" 'content "Hello"))
+       "Be helpful"))
+   (void))
+ ]
 }
 
-@section{Functions}
+@section{Creating Conversations}
 
 @defproc[(make-conversation [messages (listof hash?)]
                            [system-message string?])
@@ -45,103 +49,188 @@ This module provides functionality for creating and managing conversations with 
 
  Raises an error if any message hash doesn't have the required keys.
 
- @bold{Example:}
- @codeblock|{
- (define conv 
-   (make-conversation
-     (list (hash 'role "user" 
-                 'content "Hi"))
-     "Be helpful"))
- }|
+ @examples[#:eval evaluator
+  (eval:alts
+   (define conv 
+     (make-conversation
+       (list (hash 'role "user" 'content "Hi"))
+       "You are a helpful assistant."))
+   (void))
+ ]
 }
+
+@section{Sending Prompts}
 
 @defproc[(send-prompt [provider-or-urn (or/c symbol? llm-urn?)]
                       [conv conversation?]
-                      [model-override string? #f])
-         any/c]{ 
+                      [#:model model (or/c #f string?) #f]
+                      [#:streaming? streaming? boolean? #f]
+                      [#:temperature temperature (real-in 0 1) 0.7]
+                      [#:max-tokens max-tokens (or/c #f exact-positive-integer?) #f])
+         (or/c string? async-channel?)]{ 
  Sends a prompt to an LLM provider and returns the response.
  
  @bold{Parameters:}
  @itemlist[
    @item{@racket[provider-or-urn] - Either a provider symbol (e.g., 'openai) or an LLM URN}
    @item{@racket[conv] - Conversation struct containing messages and system prompt}
-   @item{@racket[model-override] - Optional model name to override the URN's model}
+   @item{@racket[model] - Optional model name to use}
+   @item{@racket[streaming?] - Whether to use streaming mode if supported}
+   @item{@racket[temperature] - Controls randomness (0-1)}
+   @item{@racket[max-tokens] - Maximum tokens to generate}
  ]
 
- @bold{Behavior:}
+ @bold{Returns:}
  @itemlist[
-   @item{Validates the provider and model}
-   @item{Gets API key from environment variables}
-   @item{Makes HTTP request to provider's API}
-   @item{Handles response parsing and errors}
+   @item{If @racket[streaming?] is false: a string containing the model's response}
+   @item{If @racket[streaming?] is true: an async channel that yields response chunks}
  ]
 
- Raises errors for:
+ @bold{Errors:}
  @itemlist[
-   @item{Missing API keys}
-   @item{Invalid provider/model combinations}
-   @item{Failed API requests}
+   @item{Provider doesn't support streaming}
+   @item{Invalid provider or model}
+   @item{Missing API key}
+   @item{API request failures}
  ]
 
- @bold{Example:}
- @codeblock|{
- (define conv 
-   (make-conversation
-     (list (hash 'role "user" 
-                 'content "What is 2+2?"))
-     "You are a math tutor"))
+ @examples[#:eval evaluator
+  (eval:alts
+   (define response
+     (send-prompt 'anthropic 
+                 my-conversation 
+                 #:model "claude-3-opus-20240229"))
+   "Paris is the capital of France.")
 
- ; Using provider symbol
- (send-prompt 'openai conv "gpt-4")
-
- ; Using URN
- (define urn (llm-urn 'openai "gpt-4"))
- (send-prompt urn conv)
- }|
+  (eval:alts
+   (define stream-channel
+     (send-prompt 'anthropic 
+                 my-conversation 
+                 #:streaming? #t
+                 #:temperature 0.5))
+   (make-async-channel))
+ ]
 }
 
-@section{Example Usage}
+@defproc[(send-prompt/stream [provider-or-urn (or/c symbol? llm-urn?)]
+                            [conv conversation?]
+                            [#:model model (or/c #f string?) #f]
+                            [#:temperature temperature (real-in 0 1) 0.7]
+                            [#:max-tokens max-tokens (or/c #f exact-positive-integer?) #f])
+         async-channel?]{ 
+ Convenience function for sending streaming requests. This is equivalent to calling
+ @racket[send-prompt] with @racket[#:streaming? #t].
+ 
+ Returns an async channel that yields response chunks as they arrive from the provider.
+ The final value in the channel will be @racket[eof].
+ 
+ @examples[#:eval evaluator
+  (eval:alts
+   (define channel (send-prompt/stream 'anthropic my-conversation))
+   (make-async-channel))
+   
+  (eval:alts
+   (let loop ()
+     (define chunk (async-channel-get channel))
+     (unless (eof-object? chunk)
+       (display chunk)
+       (loop)))
+   (void))
+ ]
+}
+
+@section{Error Handling}
+
+@defproc[(format-provider-error [provider symbol?]
+                               [error-data any/c])
+         provider-error?]{ 
+ Formats provider-specific error responses into standardized error objects.
+ 
+ Handles different error formats from various providers (Anthropic, OpenAI, etc.)
+ and maps them to consistent error types.
+ 
+ @examples[#:eval evaluator
+  (eval:alts
+   (define error-obj
+     (format-provider-error 
+      'anthropic 
+      (hash 'type "rate_limit_error"
+            'message "Too many requests")))
+   (void))
+ ]
+}
+
+@defproc[(parse-streaming-response [in input-port?]
+                                  [provider symbol?]
+                                  [out-channel async-channel?])
+         void?]{ 
+ Processes a streaming response from an LLM provider and sends chunks to a channel.
+ 
+ Handles the provider-specific streaming formats for:
+ @itemlist[
+   @item{Anthropic (Claude models)}
+   @item{OpenAI (GPT models)}
+   @item{Generic server-sent event streams}
+ ]
+ 
+ This function is used internally by @racket[send-prompt] when streaming is enabled.
+}
+
+@section{Working with Streaming Responses}
+
+When using streaming responses, you can process the chunks as they arrive:
+
+@codeblock|{
+(define channel 
+  (send-prompt/stream 'anthropic conversation))
+
+;; Process chunks as they arrive
+(let loop ()
+  (define chunk (async-channel-get channel))
+  (cond
+    [(eof-object? chunk)
+     ;; End of response
+     (displayln "\n--- Complete ---")]
+    [else
+     ;; Display chunk and continue
+     (display chunk)
+     (flush-output)
+     (loop)]))
+}|
+
+@section{Complete Example}
 
 Here's a complete example showing how to use the module:
 
 @codeblock|{
-; Create a conversation
+;; Create a conversation
 (define messages
   (list (hash 'role "user" 
               'content "What is the capital of France?")))
 
 (define conv 
   (make-conversation messages 
-                    "You are a helpful geography teacher"))
+                    "You are a helpful geography teacher."))
 
-; Send to OpenAI's GPT-4
+;; Option 1: Standard response
 (define response 
-  (send-prompt 'openai conv "gpt-4"))
+  (send-prompt 'anthropic 
+              conv 
+              #:model "claude-3-opus-20240229"))
 
-; Using a URN
-(define anthropic-urn 
-  (llm-urn 'anthropic "claude-2"))
+(displayln response)
 
-(define response2
-  (send-prompt anthropic-urn conv))
-}|
+;; Option 2: Streaming response
+(define channel
+  (send-prompt/stream 'anthropic 
+                     conv 
+                     #:model "claude-3-opus-20240229"))
 
-@section{Error Handling}
-
-The module includes error handling for common scenarios:
-
-@codeblock|{
-; Missing API key
-(send-prompt 'openai conv)
-; Raises error: "API key not found in environment: OPENAI_API_KEY"
-
-; Invalid message format
-(make-conversation 
-  (list (hash 'invalid "key"))
-  "test")
-; Raises error: "message hash with 'role and 'content keys"
-
-; Failed API request
-(send-prompt 'openai conv "invalid-model")
-; Raises error with API response message
+;; Process the streaming response
+(let loop ()
+  (define chunk (async-channel-get channel))
+  (unless (eof-object? chunk)
+    (display chunk)
+    (flush-output)
+    (loop)))
 }|

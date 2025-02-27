@@ -142,27 +142,57 @@
     #t
     (λ (text) (* (string-length text) 4))
     (hash-ref provider-features-table 'azure-openai))
-
    'anthropic
    (provider-config
     "https://api.anthropic.com/v1/messages"
     "ANTHROPIC_API_KEY"
+    ;; Headers with versioning
     (λ (api-key)
       (list "Content-Type: application/json"
             (format "x-api-key: ~a" api-key)
             "anthropic-version: 2023-06-01"))
+    ;; Enhanced request formatting
     (λ (messages system-message model)
       (hash 'model (or model "claude-3-opus-20240229")
             'max_tokens 4096
             'system system-message
-            'messages messages))
+            'messages
+            (for/list ([msg messages])
+              (hash 'role (if (equal? (hash-ref msg 'role) "assistant")
+                              "assistant"
+                              "user")
+                    'content (hash-ref msg 'content)))))
+    ;; Enhanced response parsing with better error handling
     (λ (response)
-      (hash-ref (car (hash-ref response 'content)) 'text))
+      (cond
+        ;; Handle standard Claude response format
+        [(hash-has-key? response 'content)
+         (define content-blocks (hash-ref response 'content))
+         (cond
+           [(and (pair? content-blocks)
+                 (hash? (car content-blocks))
+                 (hash-has-key? (car content-blocks) 'text))
+            (hash-ref (car content-blocks) 'text)]
+           [else "No valid content in response"])]
+
+        ;; Handle legacy completion format just in case
+        [(hash-has-key? response 'completion)
+         (hash-ref response 'completion)]
+
+        ;; If we can't find the expected fields
+        [else "Unable to parse Claude response"]))
+
     '(text-to-text image-to-text multimodal)
     "2024-01"
     (provider-rate-limits 5000 300000 100)
-    #t
-    (λ (text) (* (string-length text) 4))
+    #t  ;; Supports streaming
+    ;; Better token counting for Claude models
+    (λ (text)
+      ;; Claude tokens are roughly 4 characters per token on average
+      ;; This is a simple approximation - more accurate would be to
+      ;; use Anthropic's tokenizer directly
+      (define char-count (string-length text))
+      (ceiling (/ char-count 4)))
     (hash-ref provider-features-table 'anthropic))
 
    'google

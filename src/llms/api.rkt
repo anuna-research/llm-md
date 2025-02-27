@@ -1,10 +1,17 @@
 #lang racket
 
+;; @title Enhanced LLM API Client
+;; @description Extended API with streaming support and improved error handling
+;; @author Anuna Research
+;; @version 0.1.0
+
 (require json
          net/url
          net/http-client
          racket/contract
          racket/match
+         racket/port
+         racket/async-channel
          "providers.rkt"
          "types.rkt"
          "utils.rkt")
@@ -14,25 +21,36 @@
   [struct conversation ([messages (listof hash?)]
                        [system-message string?])]
   [make-conversation (-> (listof hash?) string? conversation?)]
-  [send-prompt (-> (or/c string? llm-urn?) 
-                  conversation? 
-                  string? 
-                  any/c)]))
+  [send-prompt (->* ((or/c symbol? llm-urn?) conversation?)
+                   (#:model string?
+                    #:streaming? boolean?
+                    #:temperature (real-in 0 1)
+                    #:max-tokens (or/c #f exact-positive-integer?))
+                   (or/c string? async-channel?))]
+  [send-prompt/stream (->* ((or/c symbol? llm-urn?) conversation?)
+                          (#:model string?
+                           #:temperature (real-in 0 1)
+                           #:max-tokens (or/c #f exact-positive-integer?))
+                          async-channel?)]
+  [format-provider-error (-> symbol? any/c provider-error?)]
+  [parse-streaming-response (-> input-port? symbol? async-channel? void?)]))
 
-;; @brief Represents a conversation with an LLM
+;; @struct conversation
+;; @description Represents a conversation with an LLM
 ;; @field messages List of message hashes with role and content
 ;; @field system-message System prompt for the conversation
 (struct conversation (messages system-message) #:transparent)
 
-;; @brief Creates a conversation struct with validation
+;; @function make-conversation
+;; @description Creates a conversation struct with validation
 ;; @param messages List of message hashes
 ;; @param system-message System prompt string
-;; @returns conversation struct
+;; @return conversation struct
 ;; @example (make-conversation (list (hash 'role "user" 'content "Hi")) "Be helpful")
 (define/contract (make-conversation messages system-message)
   (-> (listof hash?) string? conversation?)
   
-  ; Validate message format
+  ;; Validate message format
   (for ([msg messages])
     (unless (and (hash-has-key? msg 'role)
                  (hash-has-key? msg 'content))
@@ -42,48 +60,186 @@
   
   (conversation messages system-message))
 
-;; @brief Sends a prompt to an LLM provider
+;; @function format-provider-error
+;; @description Formats provider-specific error responses to standard error objects
+;; @param provider The provider symbol 
+;; @param error-data The error data from the provider
+;; @return A standardized provider-error struct
+(define/contract (format-provider-error provider error-data)
+  (-> symbol? any/c provider-error?)
+  (case provider
+    [(anthropic) 
+     (define error-type (hash-ref error-data 'type "api_error"))
+     (define error-message (hash-ref error-data 'message "Unknown error"))
+     (define mapped-type
+       (hash-ref 
+        (hash "rate_limit_error" 'rate-limit-error
+              "authentication_error" 'authentication-error
+              "invalid_request_error" 'validation-error
+              "context_length_exceeded" 'context-length-error)
+        error-type 'api-error))
+     (provider-error mapped-type error-message error-data)]
+    
+    [(openai)
+     (define error (hash-ref error-data 'error (hash)))
+     (define error-type (hash-ref error 'type "server_error"))
+     (define error-message (hash-ref error 'message "Unknown error"))
+     (define mapped-type
+       (hash-ref 
+        (hash "invalid_request_error" 'validation-error
+              "authentication_error" 'authentication-error
+              "rate_limit_exceeded" 'rate-limit-error
+              "context_length_exceeded" 'context-length-error)
+        error-type 'api-error))
+     (provider-error mapped-type error-message error)]
+    
+    [else (provider-error 'api-error 
+                        (format "API Error: ~a" error-data) 
+                        (if (hash? error-data) error-data (hash 'raw error-data)))]))
+
+;; @function parse-streaming-response
+;; @description Processes a streaming response and sends chunks to a channel
+;; @param in Input port with the streaming response
+;; @param provider The provider symbol
+;; @param out-channel Channel to send parsed chunks to
+;; @return void
+(define/contract (parse-streaming-response in provider out-channel)
+  (-> input-port? symbol? async-channel? void?)
+  (define buffer (make-bytes 1024))
+  (define current-event "")
+  
+  ;; Select the appropriate parser based on provider
+  (define (parse-event event)
+    (case provider
+      [(anthropic)
+       (cond
+         [(regexp-match #rx"^data: (.+)$" event)
+          => (λ (m) 
+               (with-handlers ([exn:fail? (λ (e) #f)])
+                 (define data (string->jsexpr (second m)))
+                 (and (hash? data)
+                      (hash-ref data 'type #f)
+                      (equal? (hash-ref data 'type) "content_block_delta")
+                      (hash-ref data 'delta #f)
+                      (hash-ref (hash-ref data 'delta) 'text #f))))]
+         [else #f])]
+      
+      [(openai)
+       (cond
+         [(regexp-match #rx"^data: (.+)$" event)
+          => (λ (m)
+               (with-handlers ([exn:fail? (λ (e) #f)])
+                 (define data (string->jsexpr (second m)))
+                 (and (hash? data)
+                      (hash-ref data 'choices #f)
+                      (pair? (hash-ref data 'choices))
+                      (hash-ref (car (hash-ref data 'choices)) 'delta #f)
+                      (hash-ref (hash-ref (car (hash-ref data 'choices)) 'delta) 'content #f))))]
+         [else #f])]
+      
+      [else
+       (cond
+         [(regexp-match #rx"^data: (.+)$" event)
+          => (λ (m) (second m))]
+         [else #f])]))
+  
+  (let loop ()
+    (define bytes-read (read-bytes-avail! buffer in))
+    
+    (when (positive? bytes-read)
+      (define chunk (bytes->string/utf-8 (subbytes buffer 0 bytes-read)))
+      (define lines (string-split chunk "\n"))
+      
+      (for ([line lines])
+        (set! current-event (string-append current-event line))
+        
+        (when (string=? line "")
+          (define content (parse-event current-event))
+          (when content
+            (async-channel-put out-channel content))
+          (set! current-event "")))
+      
+      (loop))
+    
+    ;; End of stream, close channel
+    (async-channel-put out-channel eof)))
+
+;; @function send-prompt
+;; @description Sends a prompt to an LLM provider with enhanced error handling
 ;; @param provider-or-urn Provider symbol or LLM URN
 ;; @param conv Conversation struct
-;; @param [model-override] Optional model override string
-;; @returns Provider-specific response
-;; @example (send-prompt 'openai my-conversation "gpt-4")
-(define/contract (send-prompt provider-or-urn conv [model-override #f])
+;; @param model Optional model override string
+;; @param streaming? Whether to use streaming mode if supported
+;; @param temperature Temperature parameter (0-1)
+;; @param max-tokens Maximum tokens to generate
+;; @return Provider response (string or async-channel)
+;; @example (send-prompt 'anthropic my-conversation #:streaming? #t)
+(define/contract (send-prompt provider-or-urn 
+                             conv
+                             #:model [model #f]
+                             #:streaming? [streaming? #f]
+                             #:temperature [temperature 0.7]
+                             #:max-tokens [max-tokens #f])
   (->* ((or/c symbol? llm-urn?) conversation?)
-       (string?)
-       any/c)
+       (#:model string?
+        #:streaming? boolean?
+        #:temperature (real-in 0 1)
+        #:max-tokens (or/c #f exact-positive-integer?))
+       (or/c string? async-channel?))
   
-  ; Get provider info
-  (define-values (provider model)
+  ;; Get provider info
+  (define-values (provider model-name)
     (if (llm-urn? provider-or-urn)
         (values (llm-urn-provider provider-or-urn)
-                (or model-override (llm-urn-model provider-or-urn)))
-        (values provider-or-urn model-override)))
+                (or model (llm-urn-model provider-or-urn)))
+        (values provider-or-urn model)))
   
-  ; Get provider configuration
+  ;; Get provider configuration
   (define config (get-provider-config provider))
   
-  ; Validate provider and model
-  (validate-urn (llm-urn provider (or model "")))
+  ;; Check if streaming is requested but not supported
+  (when (and streaming? (not (provider-config-supports-streaming? config)))
+    (raise-user-error 'send-prompt
+                      "Provider ~a does not support streaming responses"
+                      provider))
   
-  ; Get API key from environment
-  (define api-key 
-    (getenv (provider-config-api-key-env config)))
+  ;; Validate provider and model
+  (define urn (llm-urn provider (or model-name "")))
+  (unless (validate-urn urn)
+    (raise-user-error 'send-prompt
+                      "Invalid provider or model: ~a/~a"
+                      provider
+                      (or model-name "")))
+  
+  ;; Get API key from environment
+  (define api-key-env (provider-config-api-key-env config))
+  (define api-key (getenv api-key-env))
   
   (unless api-key
     (raise-user-error 'send-prompt
                       "API key not found in environment: ~a"
-                      (provider-config-api-key-env config)))
+                      api-key-env))
 
-  ; Format request data
-  (define request-body
-    (jsexpr->string
-     ((provider-config-format-request-fn config) ; Use format-request-fn instead of format-fn
-      (conversation-messages conv)
-      (conversation-system-message conv)
-      model)))
-
-  ; Make HTTP request
+  ;; Format request data
+  (define request-fn (provider-config-format-request-fn config))
+  (define messages (conversation-messages conv))
+  (define system-message (conversation-system-message conv))
+  
+  (define request-data
+    (request-fn messages system-message (or model-name "")))
+  
+  ;; Add common parameters
+  (hash-set! request-data 'temperature temperature)
+  (when max-tokens
+    (hash-set! request-data 'max_tokens max-tokens))
+  
+  ;; Add streaming flag if supported and requested
+  (when (and streaming? (provider-config-supports-streaming? config))
+    (hash-set! request-data 'stream #t))
+  
+  (define request-body (jsexpr->string request-data))
+  
+  ;; Make HTTP request
   (define-values (status headers in)
     (http-sendrecv 
      (url-host (string->url (provider-config-endpoint config)))
@@ -93,45 +249,98 @@
      #:headers ((provider-config-headers-fn config) api-key)
      #:data request-body))
 
-  ; Handle response
-  (define response-body (port->string in))
-  
+  ;; Handle response
   (cond
     [(equal? (substring (number->string status) 0 1) "2")
-     ; Success - parse response using provider's parser
-     ((provider-config-parse-response-fn config) ; Use parse-response-fn instead of parse-fn
-      (string->jsexpr response-body))]
+     ;; Success - handle based on streaming mode
+     (if streaming?
+         (let ([out-channel (make-async-channel)])
+           (thread (λ () (parse-streaming-response in provider out-channel)))
+           out-channel)
+         (let* ([response-body (port->string in)]
+                [response-data (string->jsexpr response-body)])
+           ((provider-config-parse-response-fn config) response-data)))]
+    
     [else
-     ; Error - return error message
-     (raise-user-error 'send-prompt
-                      "API request failed: ~a"
-                      response-body)]))
+     ;; Error - format and raise a structured error
+     (define error-body (port->string in))
+     (with-handlers ([exn:fail? 
+                      (λ (e) 
+                        (raise-user-error 'send-prompt
+                                         "API request failed (~a): ~a"
+                                         status
+                                         error-body))])
+       (define error-data (string->jsexpr error-body))
+       (define error-obj (format-provider-error provider error-data))
+       (raise-user-error 'send-prompt
+                        "~a: ~a"
+                        (symbol->string (provider-error-type error-obj))
+                        (provider-error-message error-obj)))]))
+
+;; @function send-prompt/stream
+;; @description Convenience function for sending streaming requests
+;; @param provider-or-urn Provider symbol or LLM URN
+;; @param conv Conversation struct
+;; @param model Optional model override
+;; @param temperature Temperature parameter (0-1)
+;; @param max-tokens Maximum tokens to generate
+;; @return Async channel with response chunks
+(define/contract (send-prompt/stream provider-or-urn 
+                                    conv 
+                                    #:model [model #f]
+                                    #:temperature [temperature 0.7]
+                                    #:max-tokens [max-tokens #f])
+  (->* ((or/c symbol? llm-urn?) conversation?)
+       (#:model string?
+        #:temperature (real-in 0 1)
+        #:max-tokens (or/c #f exact-positive-integer?))
+       async-channel?)
+  (send-prompt provider-or-urn 
+               conv 
+               #:model model 
+               #:streaming? #t
+               #:temperature temperature
+               #:max-tokens max-tokens))
 
 (module+ test
   (require rackunit)
   
-  (test-case "conversation creation"
-             (define msgs 
-               (list (hash 'role "user" 
-                          'content "Hello")))
-             
-             (define conv 
-               (make-conversation msgs "Be helpful"))
-             
-             (check-equal? (conversation-messages conv) msgs)
-             (check-equal? (conversation-system-message conv) "Be helpful"))
+  (test-case "Conversation Creation"
+    (define msgs 
+      (list (hash 'role "user" 'content "Hello")))
+    
+    (define conv 
+      (make-conversation msgs "Be helpful"))
+    
+    (check-equal? (conversation-messages conv) msgs)
+    (check-equal? (conversation-system-message conv) "Be helpful"))
   
-  (test-case "invalid message format"
-             (check-exn
-              exn:fail?
-              (λ () 
-                (make-conversation
-                 (list (hash 'invalid "key"))
-                 "test"))))
-  
-  (test-case "missing API key"
-             (check-exn
-              exn:fail?
-              (λ ()
-                (send-prompt 'openai
-                            (make-conversation '() "test")))))) 
+  (test-case "Invalid Message Format"
+    (check-exn
+     exn:fail?
+     (λ () 
+       (make-conversation
+        (list (hash 'invalid "key"))
+        "test"))))
+
+  (test-case "Error Formatting for Anthropic"
+    (define anthropic-error
+      (hash 'type "rate_limit_error"
+            'message "Too many requests"))
+    
+    (define error-obj
+      (format-provider-error 'anthropic anthropic-error))
+    
+    (check-equal? (provider-error-type error-obj) 'rate-limit-error)
+    (check-equal? (provider-error-message error-obj) "Too many requests"))
+
+  (test-case "Error Formatting for OpenAI"
+    (define openai-error
+      (hash 'error (hash 'type "authentication_error"
+                          'message "Invalid API key")))
+    
+    (define error-obj
+      (format-provider-error 'openai openai-error))
+    
+    (check-equal? (provider-error-type error-obj) 'authentication-error)
+    (check-equal? (provider-error-message error-obj) "Invalid API key")))

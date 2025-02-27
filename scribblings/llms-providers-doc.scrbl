@@ -1,184 +1,270 @@
 #lang scribble/manual
 
+@require[racket/sandbox scribble/eval]
+
+@(define evaluator (make-base-eval))
+
 @title[#:tag "llm-providers"]{LLM Providers}
 
 @section{Overview}
 
-This module manages configurations and metadata for various Language Learning Model (LLM) service providers. It handles provider-specific settings, rate limits, features, and model configurations.
+This module manages configurations and metadata for various Language Learning Model (LLM) service providers. It provides a centralized system for handling provider-specific settings, rate limits, API configurations, and model capabilities.
 
-@section{Core Functions}
+@section{Core Provider Functions}
 
 @defproc[(get-provider-config [urn (or/c llm-urn? symbol?)]) 
          provider-config?]{ 
-Gets configuration for a provider specified by URN or symbol.
-
-@bold{Parameters:}
-@itemlist[
-  @item{@racket[urn] - Provider identifier as URN or symbol}
-]
-
-@codeblock|{
-(get-provider-config 'openai)
-(get-provider-config (make-llm-urn 'openai "gpt-4"))
-}|
+  Gets configuration for a provider specified by URN or symbol.
+  
+  If a URN is provided, extracts the provider from it. If the provider is not found,
+  raises an error with a descriptive message.
+  
+  @examples[#:eval evaluator
+    (eval:alts 
+     (get-provider-config 'openai)
+     (void))
+    (eval:alts 
+     (get-provider-config (make-llm-urn 'openai "gpt-4"))
+     (void))
+  ]
 }
 
 @defproc[(get-provider-rate-limits [provider symbol?]) 
          provider-rate-limits?]{ 
-Retrieves rate limit settings for a provider.
-
-@codeblock|{
-(define limits (get-provider-rate-limits 'openai))
-(provider-rate-limits-requests-per-minute limits)
-}|
+  Retrieves rate limit settings for a provider.
+  
+  Returns a @racket[provider-rate-limits] structure containing the provider's 
+  requests per minute, tokens per minute, and concurrent request limits.
+  
+  @examples[#:eval evaluator
+    (eval:alts 
+     (define limits (get-provider-rate-limits 'openai))
+     (void))
+    (eval:alts 
+     (provider-rate-limits-requests-per-minute limits)
+     3500)
+  ]
 }
 
 @defproc[(get-provider-features [provider symbol?]) 
          (listof symbol?)]{ 
-Gets list of features supported by a provider.
-
-@codeblock|{
-(get-provider-features 'openai)
-; Returns '(streaming function-calling vision tools fine-tuning embedding)
-}|
+  Gets list of features supported by a provider.
+  
+  Returns an empty list if the provider is not found in the features table.
+  
+  @examples[#:eval evaluator
+    (eval:alts 
+     (get-provider-features 'openai)
+     '(streaming function-calling vision tools fine-tuning embedding))
+    (eval:alts 
+     (get-provider-features 'anthropic)
+     '(streaming vision tools))
+  ]
 }
 
 @defproc[(get-available-models [provider symbol?]) 
          (listof string?)]{ 
-Returns list of available models for a provider.
-
-@codeblock|{
-(get-available-models 'openai)
-}|
+  Returns list of available models for a provider.
+  
+  @examples[#:eval evaluator
+    (eval:alts 
+     (get-available-models 'anthropic)
+     '("claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229"))
+  ]
 }
 
 @defproc[(valid-model? [provider symbol?]
                       [model string?]) 
          boolean?]{ 
-Checks if a model is valid for a provider.
-
-@codeblock|{
-(valid-model? 'openai "gpt-4")
-}|
+  Checks if a model is valid for a provider.
+  
+  Returns @racket[#t] if the model is in the provider's list of available models,
+  otherwise returns @racket[#f].
+  
+  @examples[#:eval evaluator
+    (eval:alts 
+     (valid-model? 'openai "gpt-4")
+     #t)
+    (eval:alts 
+     (valid-model? 'anthropic "invalid-model")
+     #f)
+  ]
 }
 
 @section{Provider Configurations}
 
-@defthing[provider-configs hash?]{
-Hash table mapping provider symbols to their configurations. Each configuration includes:
-
-@itemlist[
-  @item{API endpoint URL}
-  @item{API key environment variable name}
-  @item{Header generation function}
-  @item{Request formatting function}
-  @item{Response parsing function}
-  @item{Supported capabilities}
-  @item{API version}
-  @item{Rate limits}
-  @item{Streaming support flag}
-  @item{Token counting function}
-  @item{Supported features}
-]
-
-Supported providers include:
-@itemlist[
-  @item{OpenAI (@racket['openai])}
-  @item{Azure OpenAI (@racket['azure-openai])}
-  @item{Anthropic (@racket['anthropic])}
-  @item{Google (@racket['google])}
-  @item{Cohere (@racket['cohere])}
-  @item{Mistral (@racket['mistral])}
-  @item{Together (@racket['together])}
-  @item{Perplexity (@racket['perplexity])}
-  @item{Nomic (@racket['nomic])}
-  @item{AI21 (@racket['ai21])}
-  @item{Stability (@racket['stability])}
-  @item{DeepInfra (@racket['deepinfra])}
-  @item{Ollama (@racket['ollama])}
-  @item{LemonFox AI (@racket['lemonfox-ai])}
-  @item{Moonshot (@racket['moonshot])}
-  @item{SiliconFlow (@racket['siliconflow])}
-  @item{DeepBricks (@racket['deepbricks])}
-  @item{Voyage (@racket['voyage])}
-  @item{Novita (@racket['novita])}
-]
+@defthing[provider-configs (hash/c symbol? provider-config?)]{
+  Hash table mapping provider symbols to their configurations.
+  
+  Each configuration includes:
+  
+  @itemlist[
+    @item{API endpoint URL}
+    @item{API key environment variable name}
+    @item{Header generation function}
+    @item{Request formatting function}
+    @item{Response parsing function}
+    @item{Supported capabilities}
+    @item{API version}
+    @item{Rate limits}
+    @item{Streaming support flag}
+    @item{Token counting function}
+    @item{Supported features}
+  ]
+  
+  @bold{Featured Providers:}
+  
+  @itemlist[
+    @item{@racket['openai] - OpenAI API (GPT models)}
+    @item{@racket['anthropic] - Anthropic API (Claude models)}
+    @item{@racket['google] - Google API (Gemini models)}
+    @item{@racket['mistral] - Mistral AI API}
+    @item{@racket['azure-openai] - Azure OpenAI Service}
+  ]
+  
+  @bold{Additional Supported Providers:}
+  
+  Cohere, Together, Perplexity, Nomic, AI21, Stability, DeepInfra, Ollama, LemonFox AI,
+  Moonshot, SiliconFlow, DeepBricks, Voyage, and Novita.
 }
 
-@section{Provider Features}
+@section{Enhanced Anthropic Support}
 
-@defthing[provider-features-table hash?]{
-Hash table mapping providers to their supported features. Features include:
-
-@itemlist[
-  @item{@racket['streaming] - Streaming response support}
-  @item{@racket['function-calling] - Function calling capability}
-  @item{@racket['vision] - Image processing capability}
-  @item{@racket['tools] - Tool use capability}
-  @item{@racket['fine-tuning] - Model fine-tuning support}
-  @item{@racket['embedding] - Text embedding support}
-]
-}
-
-@section{Rate Limits}
-
-@defthing[provider-rate-limits-table hash?]{
-Hash table containing rate limit configurations for each provider. Includes:
+The Anthropic provider configuration includes specialized handling for Claude models:
 
 @itemlist[
-  @item{Requests per minute}
-  @item{Tokens per minute}
-  @item{Concurrent request limit}
+  @item{Proper versioning with @racket["anthropic-version: 2023-06-01"] header}
+  @item{Role handling that correctly maps between standard and Anthropic-specific formats}
+  @item{Comprehensive response parsing that handles different Claude response formats}
+  @item{Improved token counting that better approximates Claude's tokenization}
+  @item{Full streaming support for incremental responses}
 ]
 
-@codeblock|{
-(hash-ref provider-rate-limits-table 'openai)
-; Returns (provider-rate-limits 3500 250000 50)
-}|
-}
-
-@section{Provider Configuration Structure}
+@section{Provider Data Structures}
 
 @defstruct[provider-config ([endpoint string?]
                            [api-key-env string?]
-                           [make-headers (-> string? (listof string?))]
-                           [format-request (-> (listof hash?) string? string? hash?)]
-                           [parse-response (-> hash? any/c)]
-                           [capabilities (listof symbol?)]
+                           [headers-fn (-> string? (listof string?))]
+                           [format-request-fn (-> (listof hash?) string? string? hash?)]
+                           [parse-response-fn (-> hash? any/c)]
+                           [supported-types (listof symbol?)]
                            [api-version string?]
                            [rate-limits provider-rate-limits?]
                            [supports-streaming? boolean?]
-                           [count-tokens (-> string? exact-nonnegative-integer?)]
+                           [token-counter (-> string? exact-nonnegative-integer?)]
                            [features (listof symbol?)])]{
-Represents complete configuration for an LLM provider.
-
-@bold{Fields:}
-@itemlist[
-  @item{@racket[endpoint] - API endpoint URL}
-  @item{@racket[api-key-env] - Environment variable name for API key}
-  @item{@racket[make-headers] - Function to generate request headers}
-  @item{@racket[format-request] - Function to format request payload}
-  @item{@racket[parse-response] - Function to parse API response}
-  @item{@racket[capabilities] - List of provider capabilities}
-  @item{@racket[api-version] - API version string}
-  @item{@racket[rate-limits] - Rate limit configuration}
-  @item{@racket[supports-streaming?] - Whether streaming is supported}
-  @item{@racket[count-tokens] - Function to count tokens in text}
-  @item{@racket[features] - List of supported features}
-]
+  Represents complete configuration for an LLM provider.
+  
+  @bold{Fields:}
+  @itemlist[
+    @item{@racket[endpoint] - API endpoint URL}
+    @item{@racket[api-key-env] - Environment variable name for API key}
+    @item{@racket[headers-fn] - Function that generates request headers given an API key}
+    @item{@racket[format-request-fn] - Function that formats messages, system prompt, and model into a request payload}
+    @item{@racket[parse-response-fn] - Function that extracts content from provider responses}
+    @item{@racket[supported-types] - List of model types supported by the provider}
+    @item{@racket[api-version] - API version string}
+    @item{@racket[rate-limits] - Rate limit configuration}
+    @item{@racket[supports-streaming?] - Whether the provider supports streaming responses}
+    @item{@racket[token-counter] - Function that estimates token count for a given text}
+    @item{@racket[features] - List of special features supported by the provider}
+  ]
 }
-
-@section{Rate Limits Structure}
 
 @defstruct[provider-rate-limits ([requests-per-minute exact-positive-integer?]
                                 [tokens-per-minute exact-positive-integer?]
                                 [concurrent-requests exact-positive-integer?])]{
-Represents rate limit configuration for a provider.
-
-@bold{Fields:}
-@itemlist[
-  @item{@racket[requests-per-minute] - Maximum requests per minute}
-  @item{@racket[tokens-per-minute] - Maximum tokens per minute}
-  @item{@racket[concurrent-requests] - Maximum concurrent requests}
-]
+  Represents rate limit configuration for a provider.
+  
+  @bold{Fields:}
+  @itemlist[
+    @item{@racket[requests-per-minute] - Maximum number of requests allowed per minute}
+    @item{@racket[tokens-per-minute] - Maximum number of tokens that can be processed per minute}
+    @item{@racket[concurrent-requests] - Maximum number of concurrent requests allowed}
+  ]
+  
+  @examples[#:eval evaluator
+    (eval:alts 
+     (define openai-limits (provider-rate-limits 3500 250000 50))
+     (void))
+    (eval:alts 
+     (define anthropic-limits (provider-rate-limits 5000 300000 100))
+     (void))
+  ]
 }
+
+@section{Provider Features}
+
+@defthing[provider-features-table (hash/c symbol? (listof symbol?))]{
+  Hash table mapping providers to their supported features.
+  
+  @bold{Common Features:}
+  @itemlist[
+    @item{@racket['streaming] - Support for streaming responses (incremental generation)}
+    @item{@racket['function-calling] - Support for function calling/tool use}
+    @item{@racket['vision] - Support for image/visual inputs}
+    @item{@racket['tools] - Support for tool use}
+    @item{@racket['fine-tuning] - Support for model fine-tuning}
+    @item{@racket['embedding] - Support for generating embeddings/vectors}
+  ]
+  
+  @examples[#:eval evaluator
+    (eval:alts 
+     (hash-ref provider-features-table 'openai)
+     '(streaming function-calling vision tools fine-tuning embedding))
+    (eval:alts 
+     (hash-ref provider-features-table 'anthropic)
+     '(streaming vision tools))
+  ]
+}
+
+@section{Provider Rate Limits}
+
+@defthing[provider-rate-limits-table (hash/c symbol? provider-rate-limits?)]{
+  Hash table containing rate limit configurations for each provider.
+  
+  @examples[#:eval evaluator
+    (eval:alts 
+     (hash-ref provider-rate-limits-table 'openai)
+     (void))
+    (eval:alts 
+     (hash-ref provider-rate-limits-table 'anthropic)
+     (void))
+  ]
+}
+
+@section{Example Usage}
+
+Creating a custom request to a provider:
+
+@codeblock|{
+;; Get the Anthropic provider configuration
+(define anthropic-config (get-provider-config 'anthropic))
+
+;; Extract components from the config
+(define endpoint (provider-config-endpoint anthropic-config))
+(define headers-fn (provider-config-headers-fn anthropic-config))
+(define format-request (provider-config-format-request-fn anthropic-config))
+
+;; Build a request
+(define messages (list (hash 'role "user" 'content "Hello, Claude!")))
+(define system-message "You are Claude, a helpful AI assistant.")
+(define request-data (format-request messages system-message "claude-3-opus-20240229"))
+
+;; Check if provider supports streaming
+(define supports-streaming? (provider-config-supports-streaming? anthropic-config))
+}|
+
+Checking model compatibility:
+
+@codeblock|{
+;; Check if a model is valid for a provider
+(define valid? (valid-model? 'anthropic "claude-3-opus-20240229"))
+
+;; Get all models for a provider
+(define all-models (get-available-models 'anthropic))
+
+;; Get rate limits
+(define rate-limits (get-provider-rate-limits 'anthropic))
+(define max-rpm (provider-rate-limits-requests-per-minute rate-limits))
+}|
