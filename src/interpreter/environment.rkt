@@ -6,18 +6,74 @@
 (provide
  (contract-out
   [make-environment (->* () ((or/c environment? #f)) environment?)]
+  [make-global-environment (-> environment?)]
   [lookup-variable (-> string? environment? any/c)]
+  [lookup-variable/default (-> string? environment? any/c any/c)]
   [set-variable! (-> string? any/c environment? void?)]
   [extend-environment (-> (listof string?) (listof any/c) environment? environment?)]
   [define-variable! (-> string? any/c environment? void?)]
-  [find-defining-environment (-> string? environment? (or/c environment? #f))]))
+  [find-defining-environment (-> string? environment? (or/c environment? #f))]
+  [delete-variable! (-> string? environment? boolean?)]
+  [variable-exists? (-> string? environment? boolean?)]
+  [get-environment-chain (-> environment? (listof environment?))]
+  [get-all-bindings (-> environment? (hash/c string? any/c))]
+  [merge-environments! (-> environment? environment? boolean? void?)]
+  [with-extended-environment (-> environment? (listof string?) (listof any/c) (-> environment? any) any)]))
+
+;; Special keys for environment metadata (using strings that are unlikely to conflict)
+(define ENV-NAME-KEY "__env:name__")
+(define ENV-ID-KEY "__env:id__")
+(define ENV-TIMESTAMP-KEY "__env:timestamp__")
+
+;; Global environment singleton
+(define global-environment-instance #f)
+
+;; @function make-global-environment
+;; @description Creates or returns the global environment singleton
+;; @return The global environment instance
+(define (make-global-environment)
+  (if global-environment-instance
+      global-environment-instance
+      (begin
+        (set! global-environment-instance (environment (make-hash) #f))
+        (set-env-metadata! global-environment-instance ENV-NAME-KEY "global")
+        global-environment-instance)))
 
 ;; @function make-environment
 ;; @description Creates a new environment with optional parent
 ;; @param parent Optional parent environment
 ;; @return A new environment instance
 (define (make-environment [parent #f])
-  (environment (make-hash) parent))
+  (define env (environment (make-hash) parent))
+  
+  ;; Set basic metadata
+  (set-env-metadata! env ENV-TIMESTAMP-KEY (current-inexact-milliseconds))
+  (set-env-metadata! env ENV-ID-KEY (gensym 'env))
+  
+  ;; Set name if parent exists
+  (when parent
+    (define parent-name (get-env-metadata parent ENV-NAME-KEY "unnamed"))
+    (set-env-metadata! env ENV-NAME-KEY 
+      (format "child-of-~a-~a" parent-name (gensym 'env))))
+  
+  env)
+
+;; @function set-env-metadata!
+;; @description Sets a metadata value in the environment
+;; @param env The environment to update
+;; @param key The metadata key
+;; @param value The metadata value
+(define (set-env-metadata! env key value)
+  (hash-set! (environment-bindings env) key value))
+
+;; @function get-env-metadata
+;; @description Gets a metadata value from the environment
+;; @param env The environment to query
+;; @param key The metadata key
+;; @param default The default value if key isn't found
+;; @return The metadata value or default
+(define (get-env-metadata env key [default #f])
+  (hash-ref (environment-bindings env) key default))
 
 ;; @function lookup-variable
 ;; @description Looks up a variable in the environment chain
@@ -26,15 +82,43 @@
 ;; @return The variable's value or #f if not found
 (define (lookup-variable name env)
   (printf "lookup-variable called with name: ~a\n" name)
-  (printf "Current environment bindings: ~a\n" (hash->list (environment-bindings env)))
+  
+  ;; Skip metadata keys
+  (when (or (equal? name ENV-NAME-KEY)
+            (equal? name ENV-ID-KEY)
+            (equal? name ENV-TIMESTAMP-KEY))
+    (if (environment-parent env)
+        (lookup-variable name (environment-parent env))
+        #f))
+  
+  (printf "Current environment: ~a\n" 
+          (get-env-metadata env ENV-NAME-KEY "unnamed"))
+  (printf "Current environment bindings: ~a\n" 
+          (filter 
+           (lambda (pair) 
+             (not (or (equal? (car pair) ENV-NAME-KEY)
+                      (equal? (car pair) ENV-ID-KEY)
+                      (equal? (car pair) ENV-TIMESTAMP-KEY))))
+           (hash->list (environment-bindings env))))
+  
   (define result
     (cond
       [(hash-ref (environment-bindings env) name #f) => values]
       [(environment-parent env) 
        (lookup-variable name (environment-parent env))]
       [else #f]))
+  
   (printf "lookup-variable result for ~a: ~a\n" name result)
   result)
+
+;; @function lookup-variable/default
+;; @description Looks up a variable with a default value if not found
+;; @param name The variable name to look up
+;; @param env The environment to start searching from
+;; @param default Value to return if variable is not found
+;; @return The variable's value or default if not found
+(define (lookup-variable/default name env default)
+  (or (lookup-variable name env) default))
 
 ;; @function find-defining-environment
 ;; @description Finds the environment where a variable is defined
@@ -48,12 +132,18 @@
     [else #f]))
 
 ;; @function set-variable!
-;; @description Sets a variable's value in the current environment
+;; @description Sets a variable's value in the environment chain
 ;; @param name The variable name
 ;; @param value The value to set
 ;; @param env The target environment
+;; @note This will set the value in the defining environment if it exists in the chain
 (define (set-variable! name value env)
-  (hash-set! (environment-bindings env) name value))
+  (define defining-env (find-defining-environment name env))
+  (if defining-env
+      ;; If the variable is already defined in the chain, update there
+      (hash-set! (environment-bindings defining-env) name value)
+      ;; Otherwise set in the current environment
+      (hash-set! (environment-bindings env) name value)))
 
 ;; @function extend-environment
 ;; @description Creates a new environment with given bindings and parent
@@ -72,8 +162,19 @@
           [val (in-list vals)])
       (unless (string? var)
         (error 'extend-environment "Variable name must be a string: ~v" var))
-      (set-variable! var val new-env))
+      (hash-set! (environment-bindings new-env) var val))
     new-env))
+
+;; @function with-extended-environment
+;; @description Executes a thunk in an extended environment
+;; @param base-env The base environment to extend
+;; @param vars List of variable names
+;; @param vals List of corresponding values
+;; @param thunk Function to execute with the extended environment
+;; @return Result of executing the thunk
+(define (with-extended-environment base-env vars vals thunk)
+  (define extended-env (extend-environment vars vals base-env))
+  (thunk extended-env))
 
 ;; @function define-variable!
 ;; @description Defines a new variable in the current environment
@@ -83,7 +184,71 @@
 (define (define-variable! var val env)
   (unless (string? var)
     (error 'define-variable! "Variable name must be a string: ~v" var))
-  (set-variable! var val env))
+  (hash-set! (environment-bindings env) var val))
+
+;; @function variable-exists?
+;; @description Check if a variable exists in the environment chain
+;; @param name The variable name to check
+;; @param env The environment to start checking from
+;; @return Boolean indicating whether the variable exists
+(define (variable-exists? name env)
+  (and (find-defining-environment name env) #t))
+
+;; @function delete-variable!
+;; @description Removes a variable from its defining environment
+;; @param name The variable name to delete
+;; @param env The environment to start from
+;; @return Boolean indicating success of deletion
+(define (delete-variable! name env)
+  (define defining-env (find-defining-environment name env))
+  (if defining-env
+      (begin
+        (hash-remove! (environment-bindings defining-env) name)
+        #t)
+      #f))
+
+;; @function get-environment-chain
+;; @description Gets a list of environments in the chain from current to root
+;; @param env The starting environment
+;; @return List of environments in the chain
+(define (get-environment-chain env)
+  (if (environment-parent env)
+      (cons env (get-environment-chain (environment-parent env)))
+      (list env)))
+
+;; @function get-all-bindings
+;; @description Gets all bindings visible from the current environment
+;; @param env The environment to start from
+;; @return Hash table of all visible bindings
+(define (get-all-bindings env)
+  (define result (make-hash))
+  (define chain (get-environment-chain env))
+  
+  ;; Process environments from root to current to ensure proper shadowing
+  (for ([e (reverse chain)])
+    (for ([(k v) (in-hash (environment-bindings e))])
+      ;; Skip metadata keys
+      (unless (or (equal? k ENV-NAME-KEY)
+                  (equal? k ENV-ID-KEY)
+                  (equal? k ENV-TIMESTAMP-KEY))
+        (hash-set! result k v))))
+  
+  result)
+
+;; @function merge-environments!
+;; @description Merges all bindings from source into target environment
+;; @param target Target environment to merge into
+;; @param source Source environment to merge from
+;; @param shadow? Whether to override existing bindings in target
+;; @return void
+(define (merge-environments! target source shadow?)
+  (for ([(name val) (in-hash (environment-bindings source))])
+    ;; Skip metadata keys
+    (unless (or (equal? name ENV-NAME-KEY)
+                (equal? name ENV-ID-KEY)
+                (equal? name ENV-TIMESTAMP-KEY))
+      (when (or shadow? (not (hash-has-key? (environment-bindings target) name)))
+        (hash-set! (environment-bindings target) name val)))))
 
 (module+ test
   (require rackunit)
@@ -131,7 +296,90 @@
     (define-variable! "y" 100 parent-env)
     (check-equal? (lookup-variable "y" child-env) 100)
     (check-equal? (find-defining-environment "y" child-env) parent-env))
-
+    
+  (test-case "Enhanced Environment Operations"
+    ;; Test shadowing
+    (define parent (make-environment))
+    (define child (make-environment parent))
+    (define-variable! "x" "parent-value" parent)
+    (define-variable! "x" "child-value" child)
+    
+    ;; Test if lookup works correctly with shadowing
+    (check-equal? (lookup-variable "x" child) "child-value")
+    (check-equal? (lookup-variable "x" parent) "parent-value")
+    
+    ;; Test set-variable! updates in current env by default
+    (set-variable! "z" "new-value" child)
+    (check-equal? (lookup-variable "z" child) "new-value")
+    (check-false (lookup-variable "z" parent))
+    
+    ;; Test variable deletion
+    (check-true (delete-variable! "x" child))
+    (check-equal? (lookup-variable "x" child) "parent-value")
+    
+    ;; Test variable existence
+    (check-true (variable-exists? "x" parent))
+    (check-false (variable-exists? "nonexistent" parent)))
+    
+  (test-case "Environment Chain and Merging"
+    (define global (make-global-environment))
+    (define module-env (make-environment global))
+    (define function-env (make-environment module-env))
+    
+    ;; Set variables at different levels
+    (define-variable! "global-var" "global" global)
+    (define-variable! "module-var" "module" module-env)
+    (define-variable! "local-var" "local" function-env)
+    
+    ;; Test environment chain
+    (define chain (get-environment-chain function-env))
+    (check-equal? (length chain) 3)
+    (check-eq? (first chain) function-env)
+    (check-eq? (second chain) module-env)
+    (check-eq? (third chain) global)
+    
+    ;; Test all-bindings collection
+    (define all-bindings (get-all-bindings function-env))
+    (check-equal? (hash-ref all-bindings "global-var") "global")
+    (check-equal? (hash-ref all-bindings "module-var") "module")
+    (check-equal? (hash-ref all-bindings "local-var") "local")
+    
+    ;; Test environment merging
+    (define target (make-environment))
+    (define source (make-environment))
+    (define-variable! "a" 1 source)
+    (define-variable! "b" 2 source)
+    (define-variable! "c" 3 target)
+    
+    ;; Merge without shadowing
+    (merge-environments! target source #f)
+    (check-equal? (lookup-variable "a" target) 1)
+    (check-equal? (lookup-variable "b" target) 2)
+    (check-equal? (lookup-variable "c" target) 3)
+    
+    ;; Check merging with shadowing
+    (define-variable! "c" 4 source)
+    (merge-environments! target source #t)
+    (check-equal? (lookup-variable "c" target) 4))
+    
+  (test-case "With Extended Environment"
+    (define base-env (make-environment))
+    (define-variable! "base-var" 42 base-env)
+    
+    (define result
+      (with-extended-environment
+        base-env
+        '("x" "y")
+        '(1 2)
+        (lambda (ext-env)
+          (check-equal? (lookup-variable "x" ext-env) 1)
+          (check-equal? (lookup-variable "y" ext-env) 2)
+          (check-equal? (lookup-variable "base-var" ext-env) 42)
+          (+ (lookup-variable "x" ext-env)
+             (lookup-variable "y" ext-env)))))
+    
+    (check-equal? result 3))
+    
   (test-case "Environment Predicates and Accessors"
     (define env (make-environment))
     (check-true (environment? env))
