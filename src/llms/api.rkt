@@ -186,17 +186,19 @@
         #:temperature (real-in 0 1)
         #:max-tokens (or/c #f exact-positive-integer?))
        (or/c string? async-channel?))
-  
+
   ;; Get provider info
   (define-values (provider model-name)
     (if (llm-urn? provider-or-urn)
         (values (llm-urn-provider provider-or-urn)
                 (or model (llm-urn-model provider-or-urn)))
         (values provider-or-urn model)))
+
+  (displayln (format "send-prompt received model: ~a" model-name))
   
   ;; Get provider configuration
   (define config (get-provider-config provider))
-  
+
   ;; Check if streaming is requested but not supported
   (when (and streaming? (not (provider-config-supports-streaming? config)))
     (raise-user-error 'send-prompt
@@ -220,14 +222,18 @@
                       "API key not found in environment: ~a"
                       api-key-env))
 
-  ;; Format request data
+    ; Format request data
   (define request-fn (provider-config-format-request-fn config))
   (define messages (conversation-messages conv))
   (define system-message (conversation-system-message conv))
-  
+
   ;; Get the original request data and create a mutable copy
   (define original-request-data
     (request-fn messages system-message (or model-name "")))
+
+  (displayln (format "Model after request formatting: ~a"
+                     (hash-ref original-request-data 'model)))
+
   (define request-data
     (make-hash (hash->list original-request-data)))
   
@@ -239,16 +245,20 @@
   ;; Add streaming flag if supported and requested
   (when (and streaming? (provider-config-supports-streaming? config))
     (hash-set! request-data 'stream #t))
-  
-  ;; For Anthropic: validate the model against known models
+
+  ; For Anthropic: validate the model against known models
   (when (eq? provider 'anthropic)
     (define valid-models (get-available-models 'anthropic))
+    (displayln (format "Checking model '~a' against valid models: ~a"
+                       (hash-ref request-data 'model)
+                       valid-models))
     (unless (member (hash-ref request-data 'model) valid-models)
       (displayln (format "Warning: Model '~a' is not in the list of known Anthropic models."
-                        (hash-ref request-data 'model)))
+                         (hash-ref request-data 'model)))
       ;; If model is invalid, fall back to a known model
-      (hash-set! request-data 'model "claude-3-sonnet-20240229")))
-  
+      ;; Update this to use Claude 3.7 as the fallback
+      (hash-set! request-data 'model "claude-3-7-sonnet-20250219")))
+
   (define request-body (jsexpr->string request-data))
   
   ;; Debug output for troubleshooting

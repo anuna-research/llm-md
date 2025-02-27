@@ -145,6 +145,12 @@
       (check-equal? (llm-urn-provider parsed) 'openai
                     "Provider should be parsed correctly")
       (check-equal? (llm-urn-model parsed) "gpt-4"
+                    "Model should be parsed correctly"))
+
+    (let ([parsed (parse-llm-urn "urn:llm:anthropic:claude-3-7-sonnet-20250219")])
+      (check-equal? (llm-urn-provider parsed) 'anthropic
+                    "Provider should be parsed correctly")
+      (check-equal? (llm-urn-model parsed) "claude-3-7-sonnet-20250219"
                     "Model should be parsed correctly")))
 
   (test-case "Invalid URNs"

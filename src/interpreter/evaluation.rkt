@@ -64,7 +64,18 @@
                    (not (string=? (hash-ref (context-message-toml-data (first contexts)) "system_message") "")))
               (hash-ref (context-message-toml-data (first contexts)) "system_message")
               default-system-message)))
-      
+
+      (define context-model
+        (let ([contexts (filter context-message? (llm-md-file-messages ast))])
+          (if (and (pair? contexts)
+                   (hash-has-key? (context-message-toml-data (first contexts)) "model"))
+              (hash-ref (context-message-toml-data (first contexts)) "model")
+              #f)))
+
+      ;; Set model in environment if found in context
+      (when context-model
+        (set-variable! "llm-model" context-model env))
+
       ;; Process non-context (agent) messages.
       (define message-hashes
         (for/list ([msg (llm-md-file-messages ast)]

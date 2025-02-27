@@ -163,7 +163,9 @@
            (when profile?
              (print-profile-report))
            
-           result))))))
+           result))
+        #f
+        ))))
 
 ;; @function interpret-string
 ;; @description Interprets an LLM-MD string
@@ -194,7 +196,9 @@
            (when profile?
              (print-profile-report))
            
-           result))))))
+           result))
+        #f
+        ))))
 
 ;; @function fetch-url-content
 ;; @description Fetches and processes content from a URL

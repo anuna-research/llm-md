@@ -142,6 +142,7 @@
     #t
     (λ (text) (* (string-length text) 4))
     (hash-ref provider-features-table 'azure-openai))
+
    'anthropic
    (provider-config
     "https://api.anthropic.com/v1/messages"
@@ -153,7 +154,7 @@
             "anthropic-version: 2023-06-01"))
     ;; Enhanced request formatting
     (λ (messages system-message model)
-      (hash 'model (or model "claude-3-opus-20240229")
+      (hash 'model (or model "claude-3-5-sonnet-20241022")
             'max_tokens 4096
             'system system-message
             'messages
@@ -162,7 +163,7 @@
                               "assistant"
                               "user")
                     'content (hash-ref msg 'content)))))
-    ;; Enhanced response parsing with better error handling
+    ;; Response parsing logic (unchanged)
     (λ (response)
       (cond
         ;; Handle standard Claude response format
@@ -189,12 +190,10 @@
     ;; Better token counting for Claude models
     (λ (text)
       ;; Claude tokens are roughly 4 characters per token on average
-      ;; This is a simple approximation - more accurate would be to
-      ;; use Anthropic's tokenizer directly
       (define char-count (string-length text))
       (ceiling (/ char-count 4)))
     (hash-ref provider-features-table 'anthropic))
-
+   
    'google
    (provider-config
     "https://generativelanguage.googleapis.com/v1/models/gemini-pro:generateContent"

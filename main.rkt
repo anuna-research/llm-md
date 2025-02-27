@@ -105,33 +105,47 @@
           ;; Evaluate the AST to get a conversation
           (define conv (evaluate-llm-md ast env))
           
-          ;; Try to extract model from TOML context data
+         ;; Try to extract model from TOML context data
           (define context-model
             (let* ([contexts (filter context-message? (llm-md-file-messages ast))])
               (if (and (pair? contexts)
                        (hash-has-key? (context-message-toml-data (first contexts)) "model"))
-                  (hash-ref (context-message-toml-data (first contexts)) "model")
+                  (let ([model-value (hash-ref (context-message-toml-data (first contexts)) "model")])
+                    (displayln (format "Found model in context: ~a" model-value))
+                    model-value)
                   #f)))
-          
+
           ;; Parse URN if present
-          (define extracted-model 
-            (if (and context-model 
+          (define extracted-model
+            (if (and context-model
                      (string? context-model)
                      (string-prefix? context-model "urn:llm:"))
                 (let ([parsed-urn (parse-llm-urn context-model)])
+                  (displayln (format "Parsed URN: provider=~a, model=~a"
+                                     (llm-urn-provider parsed-urn)
+                                     (llm-urn-model parsed-urn)))
+                  ;; If provider in URN is different, consider updating 'provider' variable
                   (llm-urn-model parsed-urn))
-                context-model))
-          
+                (begin
+                  (displayln (format "Using context model directly: ~a" context-model))
+                  context-model)))
+
           ;; Command-line model takes precedence over context model
           (define effective-model
             (cond
-              [model model]                   ;; Command-line argument takes precedence
-              [extracted-model extracted-model]   ;; Context model as fallback
-              [else (case provider            ;; Default model per provider
-                      [(anthropic) "claude-3-sonnet-20240229"]
-                      [(openai) "gpt-4"]
-                      [else #f])]))
-          
+              [model (begin
+                       (displayln "Using command-line model")
+                       model)]
+              [extracted-model (begin
+                                 (displayln (format "Using extracted model from context: ~a" extracted-model))
+                                 extracted-model)]
+              [else (begin
+                      (displayln "Using default model for provider")
+                      (case provider
+                        [(anthropic) "claude-3-7-sonnet-20250219"]
+                        [(openai) "gpt-4"]
+                        [else #f]))]))
+
           (displayln (format "Using model: ~a" effective-model))
           
           ;; Send the conversation to the LLM provider and get a response
