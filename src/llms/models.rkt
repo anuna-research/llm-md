@@ -61,7 +61,7 @@
   (hash 
    'openai '("gpt-4" "gpt-4-turbo-preview" "gpt-3.5-turbo")
    'azure-openai '("gpt-4" "gpt-35-turbo" "gpt-4-turbo")
-   'anthropic '("claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229")
+   'anthropic '("claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229" "claude-3-7-sonnet-20250219")
    'google '("gemini-pro" "gemini-pro-vision" "chat-bison")
    'mistral '("mistral-tiny" "mistral-small" "mistral-medium" "mistral-large")))
 
@@ -98,7 +98,7 @@
 (define model-families
   (hash
    'gpt (list "gpt-4" "gpt-4-turbo-preview" "gpt-3.5-turbo")
-   'claude (list "claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229")
+   'claude (list "claude-3-opus-20240229" "claude-3-sonnet-20240229" "claude-3-haiku-20240229" "claude-3-7-sonnet-20250219")
    'gemini (list "gemini-pro" "gemini-pro-vision")
    'mistral (list "mistral-tiny" "mistral-small" "mistral-medium" "mistral-large")
    'llama (list "llama2" "llama-2-70b-chat" "codellama")))

@@ -12,7 +12,10 @@
          racket/file
          racket/string
          "./src/parser/parser.rkt"
+         "./src/parser/ast.rkt"
          "./src/llms/api.rkt"
+         "./src/llms/utils.rkt"
+         "./src/llms/types.rkt"
          "./src/interpreter/utils.rkt"
          "./src/interpreter/evaluation.rkt"
          "./src/interpreter/environment.rkt")
@@ -63,6 +66,14 @@
 ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
 ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
 ;; @return [void?]
+; @function process-llm-md
+;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
+;; @param file-path [path-string?] Path to the input LLM-MD file
+;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
+;; @param append-to-input? [boolean?] Whether to append assistant response to input file
+;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+;; @return [void?]
 (define/contract (process-llm-md file-path [output-path #f] [append-to-input? #t]
                                 [provider 'anthropic] [model #f])
   (->* (path-string?)
@@ -94,9 +105,42 @@
           ;; Evaluate the AST to get a conversation
           (define conv (evaluate-llm-md ast env))
           
+          ;; Try to extract model from TOML context data
+          (define context-model
+            (let* ([contexts (filter context-message? (llm-md-file-messages ast))])
+              (if (and (pair? contexts)
+                       (hash-has-key? (context-message-toml-data (first contexts)) "model"))
+                  (hash-ref (context-message-toml-data (first contexts)) "model")
+                  #f)))
+          
+          ;; Parse URN if present
+          (define extracted-model 
+            (if (and context-model 
+                     (string? context-model)
+                     (string-prefix? context-model "urn:llm:"))
+                (let ([parsed-urn (parse-llm-urn context-model)])
+                  (llm-urn-model parsed-urn))
+                context-model))
+          
+          ;; Command-line model takes precedence over context model
+          (define effective-model
+            (cond
+              [model model]                   ;; Command-line argument takes precedence
+              [extracted-model extracted-model]   ;; Context model as fallback
+              [else (case provider            ;; Default model per provider
+                      [(anthropic) "claude-3-sonnet-20240229"]
+                      [(openai) "gpt-4"]
+                      [else #f])]))
+          
+          (displayln (format "Using model: ~a" effective-model))
+          
           ;; Send the conversation to the LLM provider and get a response
           (define response 
-            (send-prompt provider conv #:model model))
+            (cond
+              [effective-model
+               (send-prompt provider conv #:model effective-model)]
+              [else
+               (send-prompt provider conv)]))
           
           ;; Add the response to the conversation
           (define updated-conv 
@@ -124,6 +168,7 @@
             (with-output-to-file file-path
               #:exists 'append
               (λ () (display (format-assistant-response updated-conv))))))))))
+
 
 (module+ main
   (define parse-only? #f)

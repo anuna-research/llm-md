@@ -11,6 +11,7 @@
          racket/contract
          racket/match
          racket/port
+         racket/string
          racket/async-channel
          "providers.rkt"
          "types.rkt"
@@ -173,7 +174,6 @@
 ;; @param temperature Temperature parameter (0-1)
 ;; @param max-tokens Maximum tokens to generate
 ;; @return Provider response (string or async-channel)
-;; @example (send-prompt 'anthropic my-conversation #:streaming? #t)
 (define/contract (send-prompt provider-or-urn 
                              conv
                              #:model [model #f]
@@ -225,8 +225,11 @@
   (define messages (conversation-messages conv))
   (define system-message (conversation-system-message conv))
   
-  (define request-data
+  ;; Get the original request data and create a mutable copy
+  (define original-request-data
     (request-fn messages system-message (or model-name "")))
+  (define request-data
+    (make-hash (hash->list original-request-data)))
   
   ;; Add common parameters
   (hash-set! request-data 'temperature temperature)
@@ -237,45 +240,77 @@
   (when (and streaming? (provider-config-supports-streaming? config))
     (hash-set! request-data 'stream #t))
   
+  ;; For Anthropic: validate the model against known models
+  (when (eq? provider 'anthropic)
+    (define valid-models (get-available-models 'anthropic))
+    (unless (member (hash-ref request-data 'model) valid-models)
+      (displayln (format "Warning: Model '~a' is not in the list of known Anthropic models."
+                        (hash-ref request-data 'model)))
+      ;; If model is invalid, fall back to a known model
+      (hash-set! request-data 'model "claude-3-sonnet-20240229")))
+  
   (define request-body (jsexpr->string request-data))
   
+  ;; Debug output for troubleshooting
+  (displayln (format "Sending request to ~a API with model: ~a" 
+                    provider (hash-ref request-data 'model)))
+  
   ;; Make HTTP request
+  (define endpoint-url (string->url (provider-config-endpoint config)))
+  (define host (url-host endpoint-url))
+  (define path-string
+    (string-join
+     (map path/param-path (url-path endpoint-url))
+     "/"
+     #:before-first "/"))
+  
   (define-values (status headers in)
-    (http-sendrecv 
-     (url-host (string->url (provider-config-endpoint config)))
-     (url-path (string->url (provider-config-endpoint config)))
+    (http-sendrecv
+     host
+     path-string
      #:ssl? #t
      #:method "POST"
      #:headers ((provider-config-headers-fn config) api-key)
      #:data request-body))
-
-  ;; Handle response
+  
+  ;; Read the response body regardless of status code
+  (define response-body (port->string in))
+  
+  ;; Try to parse the response as JSON
+  (define response-data
+    (with-handlers ([exn:fail? (λ (e) #f)])
+      (string->jsexpr response-body)))
+  
+  ;; If we have a valid JSON response with content, use it
   (cond
-    [(equal? (substring (number->string status) 0 1) "2")
-     ;; Success - handle based on streaming mode
-     (if streaming?
-         (let ([out-channel (make-async-channel)])
-           (thread (λ () (parse-streaming-response in provider out-channel)))
-           out-channel)
-         (let* ([response-body (port->string in)]
-                [response-data (string->jsexpr response-body)])
-           ((provider-config-parse-response-fn config) response-data)))]
+    ;; Handle Anthropic specific response format
+    [(and (eq? provider 'anthropic)
+          (hash? response-data)
+          (hash-has-key? response-data 'content))
+     ;; We have content, even if status code was an error
+     (define content-blocks (hash-ref response-data 'content))
+     (cond
+       [(and (pair? content-blocks)
+             (hash? (car content-blocks))
+             (hash-has-key? (car content-blocks) 'text))
+        (hash-ref (car content-blocks) 'text)]
+       [else "Error: Unable to extract text from response"])]
     
-    [else
-     ;; Error - format and raise a structured error
-     (define error-body (port->string in))
+    ;; Try standard response parsing
+    [(hash? response-data)
      (with-handlers ([exn:fail? 
                       (λ (e) 
-                        (raise-user-error 'send-prompt
-                                         "API request failed (~a): ~a"
-                                         status
-                                         error-body))])
-       (define error-data (string->jsexpr error-body))
-       (define error-obj (format-provider-error provider error-data))
-       (raise-user-error 'send-prompt
-                        "~a: ~a"
-                        (symbol->string (provider-error-type error-obj))
-                        (provider-error-message error-obj)))]))
+                        (displayln "Failed to parse response with standard parser")
+                        (displayln response-body)
+                        "Error: Unable to parse provider response")])
+       ((provider-config-parse-response-fn config) response-data))]
+    
+    ;; If we can't parse it as JSON, it's a real error
+    [else
+     (displayln (format "Error response: ~a" response-body))
+     (raise-user-error 'send-prompt
+                      "API request failed: ~a"
+                      response-body)]))
 
 ;; @function send-prompt/stream
 ;; @description Convenience function for sending streaming requests
