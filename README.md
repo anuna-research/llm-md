@@ -302,7 +302,7 @@ To properly analyze this data, I recommend:
    ```
 
 Would you like me to suggest more specific analyses based on your research questions?
-```
+````
 
 ## Advanced Features
 
