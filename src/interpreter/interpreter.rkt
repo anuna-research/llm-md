@@ -226,26 +226,33 @@
 ;; @param env Current environment
 ;; @return Processed link structure
 (define (process-link text url title env)
-  (define fetch-urls-value (lookup-variable "fetch-urls" env))
+  (define fetch-urls-value (lookup-variable/default "fetch-urls" env #t))
   
-  ;; Default to true, only disable if explicitly set to false, "false", or 0
-  (define fetch-urls? 
-    (or (equal? fetch-urls-value #f)
-             (equal? fetch-urls-value "false")
-             (equal? fetch-urls-value 0)))
-
-  (printf "fetch-urls ~a \n\n" fetch-urls?)
+  (printf "fetch-urls value: ~a\n" fetch-urls-value)
   
-  (define url-content 
-    (and fetch-urls?
-         (fetch-url-content url)))
-
-  (printf "url-content ~a \n\n" url-content)
-  
-  `(link (@ (text ,text) 
-           (url ,url) 
-           ,@(if title `((title ,title)) '())
-           ,@(if url-content `((content ,url-content)) '()))))
+  ;; Only include URL content if fetching is explicitly enabled
+  (if (and fetch-urls-value
+           (not (equal? fetch-urls-value #f))
+           (not (equal? fetch-urls-value "false"))
+           (not (equal? fetch-urls-value 0))
+           (string? url)
+           (or (string-prefix? url "http://")
+               (string-prefix? url "https://")))
+      
+      ;; Fetching is enabled - try to get content
+      (let ([url-content (fetch-url-content url)])
+        (printf "URL content fetched: ~a\n" url-content)
+        `(link (@ (text ,text) 
+                  (url ,url) 
+                  ,@(if title `((title ,title)) '())
+                  ,@(if url-content `((content ,url-content)) '()))))
+      
+      ;; Fetching is disabled - skip content entirely
+      (begin
+        (printf "URL fetching disabled or invalid URL\n")
+        `(link (@ (text ,text) 
+                  (url ,url) 
+                  ,@(if title `((title ,title)) '()))))))
 
 ;; @function initialize-interpreter!
 ;; @description Initializes the interpreter
@@ -280,6 +287,8 @@
 
   (test-case "Content Item Interpretation"
     (define env (make-environment))
+    
+    (set-variable! "fetch-urls" #f env)
     
     (check-equal? 
      (interpret-content-item (text-content "hello") env)

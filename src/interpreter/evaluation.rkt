@@ -50,37 +50,47 @@
 ;; @param ast A parsed LLM‑MD file (llm-md-file?)
 ;; @param env The interpreter environment (environment?)
 ;; @return A conversation? struct containing evaluated message hashes and a system message.
-;;
 (define (evaluate-llm-md ast env)
   (unless (llm-md-file? ast)
     (error 'evaluate-llm-md "Expected llm-md-file? instance, got: ~v" ast))
   (with-new-context "global"
     (lambda ()
-      ;; Extract system message from context messages, if available.
-      (define system-msg
+      ;; Extract context message from the AST
+      (define context-msg
         (let ([contexts (filter context-message? (llm-md-file-messages ast))])
-          (if (and (pair? contexts)
-                   (hash-has-key? (context-message-toml-data (first contexts)) "system_message")
-                   (not (string=? (hash-ref (context-message-toml-data (first contexts)) "system_message") "")))
-              (hash-ref (context-message-toml-data (first contexts)) "system_message")
-              default-system-message)))
+          (and (pair? contexts) (first contexts))))
+      
+      (define system-msg
+        (if (and context-msg
+                 (hash-has-key? (context-message-toml-data context-msg) "system_message")
+                 (not (string=? (hash-ref (context-message-toml-data context-msg) "system_message") "")))
+            (hash-ref (context-message-toml-data context-msg) "system_message")
+            default-system-message))
 
       (define context-model
-        (let ([contexts (filter context-message? (llm-md-file-messages ast))])
-          (if (and (pair? contexts)
-                   (hash-has-key? (context-message-toml-data (first contexts)) "model"))
-              (hash-ref (context-message-toml-data (first contexts)) "model")
-              #f)))
+        (if (and context-msg
+                 (hash-has-key? (context-message-toml-data context-msg) "model"))
+            (hash-ref (context-message-toml-data context-msg) "model")
+            #f))
 
+      ;; Get the environment from the current execution context
+      (define ctx-env (execution-context-variables (current-execution-context)))
+      
       ;; Set model in environment if found in context
       (when context-model
-        (set-variable! "llm-model" context-model env))
+        (set-variable! "llm-model" context-model ctx-env))
+      
+      ;; Set all context variables in the environment
+      (when context-msg
+        (for ([(key value) (in-hash (context-message-toml-data context-msg))])
+          (define var-name (if (symbol? key) (symbol->string key) key))
+          (set-variable! var-name value ctx-env)))
 
       ;; Process non-context (agent) messages.
       (define message-hashes
         (for/list ([msg (llm-md-file-messages ast)]
                    #:when (not (context-message? msg)))
-          (let* ([result (interpret-message msg env)]
+          (let* ([result (interpret-message msg ctx-env)]
                  ;; If result is a list, assume its first element is agent info and second element is content.
                  [agent-part (if (list? result) (first result) result)]
                  [content-part (if (and (list? result)

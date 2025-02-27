@@ -34,13 +34,22 @@
   (match cmd
 
     [(? variable? v)
-     (define var-id 
+     (define var-id
        (match v
          [(? variable? v) (variable-id v)]
          [_ v]))
      (define value (lookup-variable var-id env))
-     (or value
-         (error 'interpret-command "Undefined variable: ~a" var-id))]
+     (cond
+       [value
+        ;; Check if this could be a file path and try to read the file
+        (define file-content (read-file-content value))
+        (printf "Variable ~a resolved to: ~a\n" var-id
+                (if (equal? file-content value)
+                    value  ;; If unchanged, just show the value
+                    "file content (loaded successfully)"))  ;; Otherwise indicate file was loaded
+        file-content]
+       [else (error 'interpret-command "Undefined variable: ~a" var-id)])]
+
 
     [(? shell-command? sc)
      (if force?
@@ -168,6 +177,59 @@
                     (error 'convert-to-number
                            "Cannot convert to number: ~a" val))])
     (try-convert val)))
+
+;; @function read-file-content
+;; @param value [string?] File path or string content
+;; @return [string?] File content or the original string
+;; @desc Reads file content if value is a valid file path
+(define (read-file-content value)
+  (cond
+    [(not (string? value)) value]  ;; Return non-string values unchanged
+    
+    [else
+     (define cwd (current-directory))
+     (printf "read-file-content: Current directory is ~a\n" 
+             (path->string cwd))
+     (printf "read-file-content: Attempting to read file: ~a\n" value)
+     
+     ;; Calculate paths to try (as strings to avoid path->string issues)
+     (define paths-to-try
+       (list 
+        ;; Try exact path as given
+        value
+        
+        ;; Try relative path based on current directory
+        (if (string-prefix? value "./")
+            (path->string (build-path cwd (substring value 2)))
+            (path->string (build-path cwd value)))
+            
+        ;; Try path in examples directory
+        (path->string (build-path cwd "examples" 
+                                (if (string-prefix? value "./")
+                                    (substring value 2)
+                                    value)))))
+     
+     ;; Try each path
+     (define result
+       (for/first ([path (in-list paths-to-try)]
+                   #:when (file-exists? path))
+         (printf "read-file-content: Found file at: ~a\n" path)
+         (with-handlers ([exn:fail? 
+                          (λ (e) 
+                            (printf "read-file-content: Error reading file: ~a\n" 
+                                   (exn-message e))
+                            #f)])
+           (file->string path))))
+     
+     ;; Return content or original value
+     (if result
+         (begin
+           (printf "read-file-content: Successfully read ~a characters\n" 
+                  (string-length result))
+           result)
+         (begin
+           (printf "read-file-content: No file found, returning original value\n")
+           value))]))
 
 ;; Unit Tests for Shell Command Execution
 (module+ test
