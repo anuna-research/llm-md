@@ -1,35 +1,111 @@
 # llm-md
 
-![llm-md logo](./llm-md-logo-WIP.png)
+![Apache License 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
+![Version](https://img.shields.io/badge/version-0.1.0--alpha-orange)
+
+<div align="center">
+  <img src="./llm-md-logo-WIP.png" alt="llm-md logo" width="200px">
+  <p><em>Define AI agent conversations as version-controlled, plain text workflows</em></p>
+</div>
 
 ## Overview
 
-LLM-MD is a markdown-based domain-specific language for defining, sharing, and version-controlling conversations between AI agents in plain text files. It supports;
+LLM-MD is a markdown-based domain-specific language for defining, sharing, and version-controlling conversations between AI agents in plain text files. It lets you define AI workflows just like you manage code - as text files in your favorite editor, under version control, with full visibility and control.
 
-- Complex agent chains and routing
-- Variable management and state control
-- System integration (shell commands)
-- Context configuration via TOML
-- Rich content types (text, links, images, code blocks)
+The core idea is simple yet powerful: AI workflows should be as manageable as your source code. No proprietary formats, no special GUIs, just markdown files that define exactly how your AI agents should interact.
 
-LLM-MD is a markdown-based DSL that treats AI agent workflows like any other code - plain text files you can edit in your editor of choice. The core idea is simple: AI workflows should be as manageable as your source code, using familiar concepts to define conversations between AI agents without forcing you into yet another web UI or proprietary format. With just a handful of markdown-based primitives, you can orchestrate complex agent interactions, including the ability to seamlessly incorporate local system resources and network resources into your agent workflows. No vendor lock-in, no magic - just text files defining exactly how your AI agents should interact.
+````markdown
+### context >>>
+model = "urn:llm:openai:gpt-4"
+system = "You are a helpful programming assistant."
 
-Imagine if working with AI was as simple as writing a document - no complex interfaces, no special software to install, just your favorite text editor. LLM-MD makes this possible by turning AI conversations into readable text files, similar to how you might write a script or a story. Instead of wrestling with complicated AI platforms, you can write out exactly how you want AI agents to work together, using a simple format based on everyday writing. Think of it like writing stage directions for actors, but for AI: you can describe who talks to whom, what resources they need, and how they should work together. This approach puts you in control - you can save your AI workflows, share them with others, and modify them just like any other document. Rather than being limited by what AI tools can do, you're free to create your own solutions using familiar tools. It's the difference between being handed a pre-made solution and crafting one that fits your exact needs. By making AI more accessible and understandable, LLM-MD helps you build better solutions while actually understanding how they work, instead of just hoping the AI gets it right.
+### user >>> assistant
+How can I implement a simple linked list in Python?
 
-### Key Features
+### assistant >>> 
+Here's a simple implementation of a linked list in Python:
 
-- **Agent Chains**: Support for sequential, fan-out, and fan-in operations
-- **Context Management**: TOML-based configuration
-- **Command Integration**: 
-  - Forced execution with `!!`
-  - Shell commands with `{{@shell $ command}}`
-  - Variable operations
-  - Control statements
-- **Rich Content Support**: Markdown-style formatting including links, images, and code blocks
+```python
+class Node:
+    def __init__(self, data):
+        self.data = data
+        self.next = None
 
-## Syntax Examples
+class LinkedList:
+    def __init__(self):
+        self.head = None
+    
+    def append(self, data):
+        new_node = Node(data)
+        if not self.head:
+            self.head = new_node
+            return
+        
+        current = self.head
+        while current.next:
+            current = current.next
+        current.next = new_node
+```
+````
+## Key Features
+
+- **Plain Text Workflows** - Define complex agent interactions in markdown files
+- **Agent Chain Patterns** - Support for sequential flows, fan-out and fan-in operations
+- **Composable Agents** - Use external files as agents, enabling modularity and reuse
+- **Context Management** - TOML-based configuration for models, parameters and system prompts
+- **System Integration** - Execute shell commands and seamlessly incorporate their output
+- **Variable Management** - Assign, manipulate and use variables throughout conversations
+- **Rich Content Support** - Markdown-style formatting with links, images, and code blocks
+- **Command Line Interface** - Simple execution with detailed control options
+
+## Installation
+
+```bash
+# Install via raco (Racket's package manager)
+raco pkg install llm-md
+```
+
+## Basic Usage
+
+1. Create a markdown file with your agent conversation:
+
+```markdown
+### context >>>
+model = "urn:llm:anthropic:claude-3-opus-20240229"
+temperature = 0.7
+system = "You are a helpful assistant with expertise in data science."
+
+### user >>> assistant
+What's the difference between a decision tree and random forest?
+
+### assistant >>> 
+```
+
+2. Run the file through llm-md:
+
+```bash
+llm-md -i conversation.md
+```
+
+The response will be appended to your file, maintaining a complete record of the conversation.
+
+### Command Line Options
+
+```bash
+llm-md -i input.md                # Process an input file
+llm-md -p -i input.md             # Parse only (don't evaluate)
+llm-md -i input.md -o output.md   # Save output to a different file
+llm-md --no-append -i input.md    # Don't append to the original file
+llm-md -d -i input.md             # Show detailed debug information
+llm-md --provider anthropic -i input.md  # Specify LLM provider
+llm-md --model claude-3-opus-20240229 -i input.md  # Specify model
+```
+
+## Syntax Guide
 
 ### Context Configuration
+
+The context block defines settings for the conversation:
 
 ```markdown
 ### context >>>
@@ -37,7 +113,7 @@ Imagine if working with AI was as simple as writing a document - no complex inte
 model = "urn:llm:openai:gpt-4"
 temperature = 0.7
 system = """
-You are a helpful assistant
+You are a helpful assistant with expertise in Python programming.
 """
 
 [tools]
@@ -47,14 +123,16 @@ database = true
 
 ### Agent Chain Patterns
 
+LLM-MD supports multiple patterns for agent interaction:
+
 ```markdown
-# Sequential Flow
+# Sequential Flow (A → B → C)
 ### user >>> assistant >>> validator >>> formatter
 
-# Fan-Out Pattern
+# Fan-Out Pattern (one to many)
 ### source >>= (collector1 >>> processor1) (collector2 >>> processor2)
 
-# Fan-In Pattern
+# Fan-In Pattern (many to one)
 ### (analyzer1) (analyzer2) =>> aggregator
 
 # Complex Routing
@@ -71,11 +149,11 @@ database = true
 {{@count = 1}}
 {{@name = "Alice"}}
 
-# Shell Integration
-{{@shell $ echo "Hello World"}}
+# Shell Integration (execute command and incorporate output)
+{{@shell $ ls -la}}
 
-# Forced Execution
-{{!!@important_command}}
+# Forced Execution (always execute)
+!!{{@important_command}}
 
 # Control Statements
 {{@return @result}}
@@ -83,78 +161,23 @@ database = true
 {{@continue}}
 ```
 
-### Content Types
+### Agent as a File
 
-```markdown
-# Regular Text
-This is regular text content.
+LLM-MD supports using external files as modular, reusable agents:
 
-# Links
-[Link Text](https://example.com "Title")
-
-# Images
-![Alt Text](image.png "Image Title")
-
-# Code Blocks
-```python
-def hello():
-    print("Hello World")
-```
-
-# Comments
-```
-;; This is a comment
-```
-
-## Agent as a File
-
-LLM-MD supports using external LLM-MD files as agents within conversations. This allows for modular, reusable agent definitions that can be composed into larger conversations.
-
-### Basic Usage
-
-1. Define the agent file path in the context:
-```md
+````markdown
 ### context >>>
-reviewer = "../agents/reviewer.md"
+reviewer = "../agents/code_reviewer.md"
 expert = "https://llm.md/expert.md"
-```
-
-2. Reference the agent in the conversation:
-```md
-### user >>> @reviewer
-Please review this code:
-
-def hello():
-    print("Hello, World!")
-```
-
-When this conversation is processed:
-1. The message content is sent as input to the referenced LLM-MD file
-2. The external file is evaluated with this input in place of `{{@input}}`
-3. The response is returned and integrated into the current conversation
-
-Code reviewer agent (`reviewer.md`):
-```md
-### context >>>
-system  = "You are an amazing Python Code Reviewer"
-style = "professional"
-
-### user >>> assistant
-{{@input}}
-```
-When processed, the reviewer's response becomes part of the main conversation flow.
-
-```md
-### context >>>
-reviewer = "../agents/reviewer.md"
-expert = "./expert.md"
 
 ### user >>> @reviewer
-Please review this code:
+Please review this Python code:
 
-def hello():
-    print("Hello, World!")
-    
+```python
+def add(a, b):
+    return a + b
+```
+
 ### @reviewer >>> 
 Here's my review of the code:
 
@@ -165,49 +188,187 @@ Here's my review of the code:
 
 Suggested improvement:
 
+```python
 def add_numbers(x: float, y: float) -> float:
     """Add two numbers and return their sum."""
     return x + y
 ```
+````
 
-This modular approach allows:
-- Reusable agent definitions
-- Organized agent libraries
-- Separation of concerns
-- Easy agent switching via context configuration
+## Real-World Examples
 
-## Implementation Details
+### Multi-Agent Workflow: Code Generation and Review
 
-The parser is implemented using Racket's parser-tools/yacc with:
+````markdown
+### context >>>
+model = "urn:llm:openai:gpt-4"
+system = "You are a helpful coding assistant."
+reviewer = "./agents/code_reviewer.md"
 
-- Comprehensive token handling
-- Error recovery and reporting
-- Position tracking
-- TOML parsing for context blocks
-- Structured AST generation
+### user >>> assistant
+Write a Python function to check if a string is a palindrome.
 
-### Key Parser Features
-
-- Full support for agent chain operations (>>>, >>=, =>>)
-- Nested agent chain grouping with parentheses
-- Rich content parsing including escaped text blocks
-- Command parsing with modifiers
-- Variable and expression handling
-- Robust error reporting with line/column information
-
-## Installation and Usage
-
-```bash
-# Install
-raco pkg install llm-md
-
-# Use
-llm-md input.md
+### assistant >>> @reviewer
+```python
+def is_palindrome(string):
+    # Remove spaces and convert to lowercase
+    string = string.replace(" ", "").lower()
+    # Check if the string equals its reverse
+    return string == string[::-1]
 ```
+
+### @reviewer >>> user
+The code is correct and efficient, but I have a few suggestions:
+
+1. Add a docstring to explain the function's purpose
+2. Add type hints for better IDE support
+3. Handle edge cases like empty strings or non-string inputs
+
+Here's an improved version:
+
+```python
+def is_palindrome(text: str) -> bool:
+    """
+    Check if a string is a palindrome (reads the same forward and backward).
+    
+    Args:
+        text: The string to check
+        
+    Returns:
+        True if the string is a palindrome, False otherwise
+        
+    Raises:
+        TypeError: If input is not a string
+    """
+    if not isinstance(text, str):
+        raise TypeError("Input must be a string")
+        
+    if not text:
+        return True
+        
+    # Remove spaces and convert to lowercase
+    clean_text = text.replace(" ", "").lower()
+    # Check if the string equals its reverse
+    return clean_text == clean_text[::-1]
+```
+````
+
+### Research Workflow with External Data
+
+````markdown
+### context >>>
+model = "urn:llm:anthropic:claude-3-opus-20240229"
+system = "You are a research assistant helping with data analysis."
+
+### user >>> assistant
+I need to analyze this CSV data about climate change.
+
+{{@shell $ head -n 10 climate_data.csv}}
+
+### assistant >>> 
+Based on the first 10 rows of your CSV data, I can see this contains climate measurements with the following columns:
+
+1. Date - Timestamp of measurement
+2. Temperature - Likely in Celsius
+3. CO2_Level - Carbon dioxide concentration (probably in ppm)
+4. Sea_Level - Sea level measurement
+5. Arctic_Ice - Arctic ice coverage area
+
+To properly analyze this data, I recommend:
+
+1. Loading it into pandas for statistical analysis:
+   ```python
+   import pandas as pd
+   climate_df = pd.read_csv('climate_data.csv')
+   ```
+
+2. Checking for missing values:
+   ```python
+   climate_df.isna().sum()
+   ```
+
+3. Creating time series visualizations:
+   ```python
+   import matplotlib.pyplot as plt
+   plt.figure(figsize=(12, 6))
+   plt.plot(climate_df['Date'], climate_df['Temperature'])
+   plt.title('Temperature Trends')
+   plt.xlabel('Date')
+   plt.ylabel('Temperature (°C)')
+   ```
+
+Would you like me to suggest more specific analyses based on your research questions?
+```
+
+## Advanced Features
+
+### Shell Command Integration
+
+Execute shell commands and use their output in conversations:
+
+```markdown
+### user >>> assistant
+What's in this directory?
+
+{{@shell $ ls -la}}
+
+### assistant >>> 
+Based on the directory listing, I can see you have...
+````
+
+### Variables and State Management
+
+```markdown
+### context >>>
+model = "urn:llm:openai:gpt-4"
+
+### user >>> assistant
+{{@counter = 1}}
+This is message {{@counter}}
+
+### assistant >>> user
+I see this is message 1.
+
+### user >>> assistant
+{{@counter = @counter + 1}}
+Now this is message {{@counter}}
+
+### assistant >>> 
+Yes, this is message 2.
+```
+
+### Dynamic Context
+
+```markdown
+### context >>>
+model = "urn:llm:openai:gpt-4"
+system = """You are a helpful assistant who speaks in the style of {{@style}}"""
+
+### user >>> assistant
+{{@style = "Shakespeare"}}
+Tell me about machine learning.
+
+### assistant >>> 
+Hark! What light through yonder algorithm breaks? 'Tis machine learning, and artificial intelligence is the sun!
+
+O noble art of machine learning, wherein computers learn without explicit instructions! Like a student of great ambition, these algorithms feed upon data, finding patterns where human eyes see not.
+
+The gradient descent, like a hero's journey, seeks the lowest valley of error. Neural networks, layered like the players upon a stage, each performing their role in the grand computation...
+```
+
+## Technical Details
+
+LLM-MD is implemented in Racket and uses:
+
+- **Parser Module**: Lexical analysis and parsing for LLM-MD syntax
+- **Interpreter Module**: Execution of LLM-MD files and interaction with LLM providers
+- **LLMs Module**: Management of provider configurations and model specifications
+
+The parser builds an Abstract Syntax Tree (AST) from your markdown file, which the interpreter then executes to manage conversation flow between agents.
 
 ## Contributing
 
-Contributions are welcome! Please see our contributing guidelines for more information.
+Contributions to llm-md are welcome! This is an alpha release, so the API may change significantly.
 
 ## License
 
