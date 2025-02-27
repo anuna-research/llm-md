@@ -300,18 +300,22 @@
      [(TEXT) $1]
      [(STRING-DELIMITER TEXT STRING-DELIMITER) $2]
      [(VARIABLE-NAME) $1])
-    
+
     (link
      [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
       (link $2 $4 #f)]
      [(LINK-START TEXT LINK-END URI TEXT RIGHT-PAREN)
-      (link $2 $4 $5)])
+      (link $2 $4 $5)]
+     [(LINK-START LINK-END URI RIGHT-PAREN)
+      (link "" $3 #f)])
     
     (image
      [(IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
       (image $2 $4 #f)]
      [(IMAGE-START TEXT LINK-END URI TEXT RIGHT-PAREN)
-      (image $2 $4 $5)])
+      (image $2 $4 $5)]
+     [(IMAGE-START LINK-END URI RIGHT-PAREN)
+      (image "" $3 #f)])
     
     (llm-md-command
      [(COMMAND-START force-modifier? command-content COMMAND-END)

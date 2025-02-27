@@ -201,14 +201,12 @@
         ))))
 
 ;; @function fetch-url-content
-;; @description Fetches and processes content from a URL
-;; @param url-string The URL to fetch from
-;; @return Processed text content from the URL
+;; @description Fetches HTML content from URL and extracts readable text
+;; @param url-string The URL to fetch content from
+;; @return Text content extracted from the URL
 (define (fetch-url-content url-string)
-  (with-handlers ([exn:fail? 
-                   (λ (e) 
-                     (log-error "Failed to fetch URL content: ~a" (exn-message e))
-                     #f)])
+  (with-handlers ([exn:fail? (lambda (e) 
+                              (format "Error fetching URL: ~a" (exn-message e)))])
     (let* ([url (string->url url-string)]
            [port (get-pure-port url)]
            [html (port->string port)])
@@ -220,7 +218,6 @@
                 sxml) " ")])
         text))))
 
-
 ;; @function process-link
 ;; @description Processes a link and optionally fetches its content
 ;; @param text Link text
@@ -229,9 +226,21 @@
 ;; @param env Current environment
 ;; @return Processed link structure
 (define (process-link text url title env)
+  (define fetch-urls-value (lookup-variable "fetch-urls" env))
+  
+  ;; Default to true, only disable if explicitly set to false, "false", or 0
+  (define fetch-urls? 
+    (or (equal? fetch-urls-value #f)
+             (equal? fetch-urls-value "false")
+             (equal? fetch-urls-value 0)))
+
+  (printf "fetch-urls ~a \n\n" fetch-urls?)
+  
   (define url-content 
-    (and (lookup-variable "fetch-urls" env)
+    (and fetch-urls?
          (fetch-url-content url)))
+
+  (printf "url-content ~a \n\n" url-content)
   
   `(link (@ (text ,text) 
            (url ,url) 
