@@ -70,9 +70,9 @@ llm-md -i ./input.md
       4.6 Environment                            
         4.6.1 Overview                           
         4.6.2 Data Structures                    
-        4.6.3 Functions                          
-        4.6.4 Examples                           
-        4.6.5 Contracts                          
+        4.6.3 Environment Creation               
+        4.6.4 Variable Operations                
+        4.6.5 Environment Manipulation           
       4.7 LLM-MD Evaluation                      
         4.7.1 Overview                           
         4.7.2 Data Structures                    
@@ -1413,8 +1413,10 @@ The module includes proper error checking:
 
 #### 4.6.1. Overview
 
-This module implements a lexical environment system for managing
-variable bindings with support for nested scopes.
+The environment module provides a structured way to manage variable
+bindings in the interpreter. It implements a hierarchical environment
+system where variables can be defined, looked up, and modified across
+different scopes.
 
 #### 4.6.2. Data Structures
 
@@ -1425,28 +1427,45 @@ variable bindings with support for nested scopes.
   parent : (or/c environment? #f)             
 ```
 
-Represents an environment that holds variable bindings.
+Represents an environment for variable bindings.
 
-* `bindings` - A hash table containing the variable bindings
+* **bindings** - A hash table mapping variable names to values
 
-* `parent` - Reference to parent environment or `#f` if none
+* **parent** - The parent environment or \#f if this is a root
+  environment
 
-#### 4.6.3. Functions
-
-```racket
-(make-environment parent) -> environment?
-  parent : (or/c environment? #f)        
-```
-
-Creates a new environment with an optional parent environment.
+#### 4.6.3. Environment Creation
 
 ```racket
-; Create a base environment                   
-(define base-env (make-environment #f))       
-                                              
-; Create a child environment                  
-(define child-env (make-environment base-env))
+(make-environment [parent]) -> environment?
+  parent : (or/c environment? #f) = #f     
 ```
+
+Creates a new environment with an optional parent.
+
+The new environment includes metadata like a unique ID, timestamp of
+creation, and a generated name that reflects its relationship to any
+parent environment.
+
+```racket
+(define global-env (make-environment))          
+(define local-env (make-environment global-env))
+```
+
+```racket
+(make-global-environment) -> environment?
+```
+
+Creates or returns the global environment singleton.
+
+This function ensures there is only one global environment instance.
+Subsequent calls return the same instance.
+
+```racket
+(define global-env (make-global-environment))
+```
+
+#### 4.6.4. Variable Operations
 
 ```racket
 (lookup-variable name env) -> any/c
@@ -1454,14 +1473,30 @@ Creates a new environment with an optional parent environment.
   env : environment?               
 ```
 
-Looks up a variable’s value in the environment chain. Searches the
-current environment and then proceeds up through parent environments if
-not found.
+Looks up a variable in the environment chain, starting from the given
+environment and proceeding up through parent environments until the
+variable is found or the chain ends.
+
+Returns the variable’s value or \#f if not found.
 
 ```racket
-(define env (make-environment #f))    
-(set-variable! "x" 42 env)            
-(lookup-variable "x" env) ; Returns 42
+(lookup-variable "x" my-env)
+```
+
+```racket
+(lookup-variable/default name env default) -> any/c
+  name : string?                                   
+  env : environment?                               
+  default : any/c                                  
+```
+
+Looks up a variable with a default value if not found in the environment
+chain.
+
+Returns the variable’s value or the provided default if not found.
+
+```racket
+(lookup-variable/default "x" my-env 0)
 ```
 
 ```racket
@@ -1471,31 +1506,14 @@ not found.
   env : environment?                   
 ```
 
-Sets a variable’s value in the specified environment.
+Sets a variable’s value in the environment chain.
+
+If the variable is already defined in the environment chain, updates its
+value in the defining environment. Otherwise, adds the variable to the
+current environment.
 
 ```racket
-(define env (make-environment #f))
-(set-variable! "x" 42 env)        
-```
-
-```racket
-(extend-environment vars vals base-env) -> environment?
-  vars : (listof string?)                              
-  vals : (listof any/c)                                
-  base-env : environment?                              
-```
-
-Creates a new environment extending `base-env` with the given variables
-and values. Raises an error if the number of variables doesn’t match the
-number of values.
-
-```racket
-(define base-env (make-environment #f))
-(define extended-env                   
-  (extend-environment                  
-    '("x" "y")                         
-    '(1 2)                             
-    base-env))                         
+(set-variable! "x" 42 my-env)
 ```
 
 ```racket
@@ -1505,12 +1523,13 @@ number of values.
   env : environment?                   
 ```
 
-Defines a new variable with the given value in the specified
-environment. Raises an error if the variable name is not a string.
+Defines a new variable in the current environment.
+
+This always creates or updates the variable in the specified
+environment, regardless of whether it exists in parent environments.
 
 ```racket
-(define env (make-environment #f))
-(define-variable! "x" 42 env)     
+(define-variable! "x" 42 my-env)
 ```
 
 ```racket
@@ -1519,67 +1538,129 @@ environment. Raises an error if the variable name is not a string.
   env : environment?                                          
 ```
 
-Finds and returns the environment where the specified variable is
-defined. Returns `#f` if the variable is not found in the environment
-chain.
+Finds the environment where a variable is defined.
+
+Returns the environment containing the variable definition or \#f if not
+found in the environment chain.
 
 ```racket
-(define parent-env (make-environment #f))                     
-(define child-env (make-environment parent-env))              
-(define-variable! "x" 42 parent-env)                          
-(find-defining-environment "x" child-env) ; Returns parent-env
+(define defining-env (find-defining-environment "x" my-env))
 ```
-
-#### 4.6.4. Examples
-
-Here are some examples demonstrating the usage of the environment
-system:
 
 ```racket
-; Create a base environment                   
-(define base-env (make-environment #f))       
-                                              
-; Define some variables                       
-(define-variable! "x" 42 base-env)            
-(define-variable! "y" 100 base-env)           
-                                              
-; Create a child environment                  
-(define child-env (make-environment base-env))
-                                              
-; Variables from parent are accessible        
-(lookup-variable "x" child-env) ; => 42       
-                                              
-; Define new variable in child                
-(define-variable! "z" 200 child-env)          
-                                              
-; Parent can't see child's variables          
-(lookup-variable "z" base-env) ; => #f        
-                                              
-; Extend environment with multiple bindings   
-(define extended-env                          
-  (extend-environment                         
-    '("a" "b")                                
-    '(1 2)                                    
-    base-env))                                
+(delete-variable! name env) -> boolean?
+  name : string?                       
+  env : environment?                   
 ```
 
-#### 4.6.5. Contracts
+Removes a variable from its defining environment.
 
-All exported functions are protected by contracts:
+Returns \#t if the variable was found and deleted, \#f otherwise.
 
-* `make-environment`: `(->* () ((or/c environment? #f)) environment?)`
+```racket
+(delete-variable! "x" my-env)
+```
 
-* `lookup-variable`: `(-> string? environment? any/c)`
+```racket
+(variable-exists? name env) -> boolean?
+  name : string?                       
+  env : environment?                   
+```
 
-* `set-variable!`: `(-> string? any/c environment? void?)`
+Checks if a variable exists in the environment chain.
 
-* `extend-environment`: `(-> (listof string?) (listof any/c)
-  environment? environment?)`
+Returns \#t if the variable exists, \#f otherwise.
 
-* `define-variable!`: `(-> string? any/c environment? void?)`
+```racket
+(variable-exists? "x" my-env)
+```
 
-* `find-defining-environment`: `(-> string? environment? (or/c
-  environment? #f))`
+#### 4.6.5. Environment Manipulation
+
+```racket
+(extend-environment vars vals base-env) -> environment?
+  vars : (listof string?)                              
+  vals : (listof any/c)                                
+  base-env : environment?                              
+```
+
+Creates a new environment with given bindings and parent.
+
+The number of variables must match the number of values. Returns a new
+environment that extends the base environment with the specified
+bindings.
+
+```racket
+(define extended-env (extend-environment '("x" "y") '(1 2) base-env))
+```
+
+```racket
+(with-extended-environment base-env       
+                           vars           
+                           vals           
+                           thunk)   -> any
+  base-env : environment?                 
+  vars : (listof string?)                 
+  vals : (listof any/c)                   
+  thunk : (-> environment? any)           
+```
+
+Executes a function in an extended environment.
+
+Creates a new environment extending the base environment with the
+specified variables and values, then calls the given function with that
+environment and returns its result.
+
+```racket
+(with-extended-environment base-env '("x" "y") '(1 2)                    
+  (lambda (env) (+ (lookup-variable "x" env) (lookup-variable "y" env))))
+```
+
+```racket
+(get-environment-chain env) -> (listof environment?)
+  env : environment?                                
+```
+
+Gets a list of environments in the chain from current to root.
+
+Returns a list starting with the given environment, followed by its
+parent, and so on up to the root environment.
+
+```racket
+(define env-chain (get-environment-chain my-env))
+```
+
+```racket
+(get-all-bindings env) -> (hash/c string? any/c)
+  env : environment?                            
+```
+
+Gets all bindings visible from the current environment.
+
+Returns a hash table containing all variables accessible from the given
+environment, with proper shadowing (variables in child environments
+override those with the same name in parent environments).
+
+```racket
+(define all-vars (get-all-bindings my-env))
+```
+
+```racket
+(merge-environments! target source shadow?) -> void?
+  target : environment?                             
+  source : environment?                             
+  shadow? : boolean?                                
+```
+
+Merges all bindings from source into target environment.
+
+When shadow? is \#t, variables from the source environment will override
+those with the same name in the target. When \#f, only variables not
+present in the target will be added.
+
+```racket
+(merge-environments! target-env source-env #t)
+```
 
 ### 4.7. LLM-MD Evaluation
 

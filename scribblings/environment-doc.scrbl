@@ -4,144 +4,164 @@
 
 @section{Overview}
 
-This module implements a lexical environment system for managing variable bindings with support for nested scopes.
+The environment module provides a structured way to manage variable bindings in the interpreter. It implements a hierarchical environment system where variables can be defined, looked up, and modified across different scopes.
 
 @section{Data Structures}
 
-@defstruct[environment ([bindings hash?]
-                       [parent (or/c environment? #f)])]{
- Represents an environment that holds variable bindings.
- @itemlist[
-   @item{@racket[bindings] - A hash table containing the variable bindings}
-   @item{@racket[parent] - Reference to parent environment or @racket[#f] if none}
- ]
+@defstruct[environment ([bindings hash?] [parent (or/c environment? #f)])]{
+  Represents an environment for variable bindings.
+  
+  @itemlist[
+    @item{@bold{bindings} - A hash table mapping variable names to values}
+    @item{@bold{parent} - The parent environment or #f if this is a root environment}
+  ]
 }
 
-@section{Functions}
+@section{Environment Creation}
 
-@defproc[(make-environment [parent (or/c environment? #f)])
-         environment?]{
- Creates a new environment with an optional parent environment.
- 
- @codeblock|{
- ; Create a base environment
- (define base-env (make-environment #f))
- 
- ; Create a child environment
- (define child-env (make-environment base-env))
- }|
+@defproc[(make-environment [parent (or/c environment? #f) #f]) environment?]{
+  Creates a new environment with an optional parent.
+  
+  The new environment includes metadata like a unique ID, timestamp of creation, and a generated name that reflects its relationship to any parent environment.
+  
+  @codeblock{
+    (define global-env (make-environment))
+    (define local-env (make-environment global-env))
+  }
 }
 
-@defproc[(lookup-variable [name string?]
-                         [env environment?])
-         any/c]{
- Looks up a variable's value in the environment chain. Searches the current environment
- and then proceeds up through parent environments if not found.
- 
- @codeblock|{
- (define env (make-environment #f))
- (set-variable! "x" 42 env)
- (lookup-variable "x" env) ; Returns 42
- }|
+@defproc[(make-global-environment) environment?]{
+  Creates or returns the global environment singleton.
+  
+  This function ensures there is only one global environment instance. Subsequent calls return the same instance.
+  
+  @codeblock{
+    (define global-env (make-global-environment))
+  }
 }
 
-@defproc[(set-variable! [name string?]
-                       [value any/c]
-                       [env environment?])
-         void?]{
- Sets a variable's value in the specified environment.
- 
- @codeblock|{
- (define env (make-environment #f))
- (set-variable! "x" 42 env)
- }|
+@section{Variable Operations}
+
+@defproc[(lookup-variable [name string?] [env environment?]) any/c]{
+  Looks up a variable in the environment chain, starting from the given environment and proceeding up through parent environments until the variable is found or the chain ends.
+  
+  Returns the variable's value or #f if not found.
+  
+  @codeblock{
+    (lookup-variable "x" my-env)
+  }
 }
 
-@defproc[(extend-environment [vars (listof string?)]
-                           [vals (listof any/c)]
-                           [base-env environment?])
-         environment?]{
- Creates a new environment extending @racket[base-env] with the given variables and values.
- Raises an error if the number of variables doesn't match the number of values.
- 
- @codeblock|{
- (define base-env (make-environment #f))
- (define extended-env 
-   (extend-environment 
-     '("x" "y") 
-     '(1 2) 
-     base-env))
- }|
+@defproc[(lookup-variable/default [name string?] [env environment?] [default any/c]) any/c]{
+  Looks up a variable with a default value if not found in the environment chain.
+  
+  Returns the variable's value or the provided default if not found.
+  
+  @codeblock{
+    (lookup-variable/default "x" my-env 0)
+  }
 }
 
-@defproc[(define-variable! [var string?]
-                          [val any/c]
-                          [env environment?])
-         void?]{
- Defines a new variable with the given value in the specified environment.
- Raises an error if the variable name is not a string.
- 
- @codeblock|{
- (define env (make-environment #f))
- (define-variable! "x" 42 env)
- }|
+@defproc[(set-variable! [name string?] [value any/c] [env environment?]) void?]{
+  Sets a variable's value in the environment chain.
+  
+  If the variable is already defined in the environment chain, updates its value in the defining environment. 
+  Otherwise, adds the variable to the current environment.
+  
+  @codeblock{
+    (set-variable! "x" 42 my-env)
+  }
 }
 
-@defproc[(find-defining-environment [name string?]
-                                  [env environment?])
-         (or/c environment? #f)]{
- Finds and returns the environment where the specified variable is defined.
- Returns @racket[#f] if the variable is not found in the environment chain.
- 
- @codeblock|{
- (define parent-env (make-environment #f))
- (define child-env (make-environment parent-env))
- (define-variable! "x" 42 parent-env)
- (find-defining-environment "x" child-env) ; Returns parent-env
- }|
+@defproc[(define-variable! [var string?] [val any/c] [env environment?]) void?]{
+  Defines a new variable in the current environment.
+  
+  This always creates or updates the variable in the specified environment, regardless of whether it exists in parent environments.
+  
+  @codeblock{
+    (define-variable! "x" 42 my-env)
+  }
 }
 
-@section{Examples}
+@defproc[(find-defining-environment [name string?] [env environment?]) (or/c environment? #f)]{
+  Finds the environment where a variable is defined.
+  
+  Returns the environment containing the variable definition or #f if not found in the environment chain.
+  
+  @codeblock{
+    (define defining-env (find-defining-environment "x" my-env))
+  }
+}
 
-Here are some examples demonstrating the usage of the environment system:
+@defproc[(delete-variable! [name string?] [env environment?]) boolean?]{
+  Removes a variable from its defining environment.
+  
+  Returns #t if the variable was found and deleted, #f otherwise.
+  
+  @codeblock{
+    (delete-variable! "x" my-env)
+  }
+}
 
-@codeblock|{
-; Create a base environment
-(define base-env (make-environment #f))
+@defproc[(variable-exists? [name string?] [env environment?]) boolean?]{
+  Checks if a variable exists in the environment chain.
+  
+  Returns #t if the variable exists, #f otherwise.
+  
+  @codeblock{
+    (variable-exists? "x" my-env)
+  }
+}
 
-; Define some variables
-(define-variable! "x" 42 base-env)
-(define-variable! "y" 100 base-env)
+@section{Environment Manipulation}
 
-; Create a child environment
-(define child-env (make-environment base-env))
+@defproc[(extend-environment [vars (listof string?)] [vals (listof any/c)] [base-env environment?]) environment?]{
+  Creates a new environment with given bindings and parent.
+  
+  The number of variables must match the number of values. Returns a new environment that extends the base environment with the specified bindings.
+  
+  @codeblock{
+    (define extended-env (extend-environment '("x" "y") '(1 2) base-env))
+  }
+}
 
-; Variables from parent are accessible
-(lookup-variable "x" child-env) ; => 42
+@defproc[(with-extended-environment [base-env environment?] [vars (listof string?)] [vals (listof any/c)] [thunk (-> environment? any)]) any]{
+  Executes a function in an extended environment.
+  
+  Creates a new environment extending the base environment with the specified variables and values, then calls the given function with that environment and returns its result.
+  
+  @codeblock{
+    (with-extended-environment base-env '("x" "y") '(1 2)
+      (lambda (env) (+ (lookup-variable "x" env) (lookup-variable "y" env))))
+  }
+}
 
-; Define new variable in child
-(define-variable! "z" 200 child-env)
+@defproc[(get-environment-chain [env environment?]) (listof environment?)]{
+  Gets a list of environments in the chain from current to root.
+  
+  Returns a list starting with the given environment, followed by its parent, and so on up to the root environment.
+  
+  @codeblock{
+    (define env-chain (get-environment-chain my-env))
+  }
+}
 
-; Parent can't see child's variables
-(lookup-variable "z" base-env) ; => #f
+@defproc[(get-all-bindings [env environment?]) (hash/c string? any/c)]{
+  Gets all bindings visible from the current environment.
+  
+  Returns a hash table containing all variables accessible from the given environment, with proper shadowing (variables in child environments override those with the same name in parent environments).
+  
+  @codeblock{
+    (define all-vars (get-all-bindings my-env))
+  }
+}
 
-; Extend environment with multiple bindings
-(define extended-env 
-  (extend-environment 
-    '("a" "b") 
-    '(1 2) 
-    base-env))
-}|
-
-@section{Contracts}
-
-All exported functions are protected by contracts:
-
-@itemlist[
-  @item{@racket[make-environment]: @racket[(->* () ((or/c environment? #f)) environment?)]}
-  @item{@racket[lookup-variable]: @racket[(-> string? environment? any/c)]}
-  @item{@racket[set-variable!]: @racket[(-> string? any/c environment? void?)]}
-  @item{@racket[extend-environment]: @racket[(-> (listof string?) (listof any/c) environment? environment?)]}
-  @item{@racket[define-variable!]: @racket[(-> string? any/c environment? void?)]}
-  @item{@racket[find-defining-environment]: @racket[(-> string? environment? (or/c environment? #f))]}
-]
+@defproc[(merge-environments! [target environment?] [source environment?] [shadow? boolean?]) void?]{
+  Merges all bindings from source into target environment.
+  
+  When shadow? is #t, variables from the source environment will override those with the same name in the target. When #f, only variables not present in the target will be added.
+  
+  @codeblock{
+    (merge-environments! target-env source-env #t)
+  }
+}
