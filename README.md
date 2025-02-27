@@ -63,6 +63,10 @@ class LinkedList:
 ```bash
 # Install via raco (Racket's package manager)
 raco pkg install llm-md
+
+# Coming soon
+brew install llm-md
+curl -o- https://llm.md/install.sh | bash
 ```
 
 ## Basic Usage
