@@ -17,17 +17,20 @@
  value-tokens)
 
 ;; Track current message type with a simple variable
-(define current-agent-type 'unknown)
+(define current-message-type 'unknown)
 
-;; Define functions to check message type
-(define (in-agent-message?)
-  (eq? current-agent-type 'agent))
+;; Start in agent chain mode when a message begins
+(define in-agent-chain-mode? #t)  
 
+;; Functions to check current state
 (define (in-user-message?)
-  (eq? current-agent-type 'user))
+  (eq? current-message-type 'user))
+
+(define (in-agent-message?)
+  (eq? current-message-type 'agent))
 
 (define (in-context-message?)
-  (eq? current-agent-type 'context))
+  (eq? current-message-type 'context))
 
 (define-empty-tokens syntax-tokens
   (NEWLINE DOUBLE-NEWLINE
@@ -107,94 +110,134 @@
   (lexer-src-pos
    [(eof) (token-EOF)]
 
-   ;; Match "### context >>>" at beginning of line
+   ;; Message delimiter rules - set message type and start in agent chain mode
    [(:: bol "###" (:* whitespace-char) "context" (:* whitespace-char) ">>>")
     (begin
-      (set! current-agent-type 'context)
-      (printf "Lexer detected: context message\n")
+      (set! current-message-type 'context)
+      (set! in-agent-chain-mode? #t)
+      (printf "Lexer: Found context message\n")
       (token-CONTEXT-START))]
 
-   ;; Match "### user" at beginning of line (case-insensitive) and set message type
    [(:: bol "###" (:* whitespace-char) (:or "user" "User" "USER") (:* whitespace-char))
     (begin
-     (set! current-agent-type 'user)
-     (printf "Lexer detected: user message\n")
-     (token-MESSAGE-DELIMITER))]
-
-      ;; Match "### Assistant" (case-insensitive) and set message type to agent
-   [(:: bol "###" (:* whitespace-char) (:or "assistant" "Assistant" "ASSISTANT") (:* whitespace-char))
-    (begin
-      (set! current-agent-type 'agent)
-      (printf "Lexer detected: assistant message\n")
+      (set! current-message-type 'user)
+      (set! in-agent-chain-mode? #t)
+      (printf "Lexer: Found user message\n")
       (token-MESSAGE-DELIMITER))]
    
-   ;; Match "###" for other agents and set message type
    [(:: bol "###" (:* whitespace-char))
     (begin
-      (set! current-agent-type 'agent)
-      (printf "Lexer detected: assistant message\n")
+      (set! current-message-type 'agent)
+      (set! in-agent-chain-mode? #t)
+      (printf "Lexer: Found agent message\n")
       (token-MESSAGE-DELIMITER))]
-
-   ;; Match newlines that matter (after headers)
+ 
+   ;; Newline handling - after the first newline in a message, we exit agent chain mode
    [(:: (:* whitespace-char) newline-char (:* whitespace-char))
-    (token-NEWLINE)]
+    (begin
+      (when in-agent-chain-mode?
+        (set! in-agent-chain-mode? #f)
+        (printf "Lexer: Exiting agent chain mode\n"))
+      (token-NEWLINE))]
    
-   ;; Consume spaces and tabs (excluding newlines)
+   ;; Whitespace
    [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]
-   
+
+   ;; Variable references - only tokenize as variables in user messages or agent chain mode
    [(:: "@" (:+ identifier-char)) 
-    (if (in-user-message?)
+    (if (or in-agent-chain-mode? (in-user-message?))
         (token-VARIABLE-NAME (substring lexeme 1))
         (token-TEXT lexeme))]
    
+   ;; Command tokens - only tokenize as commands in user messages or agent chain mode
    [command-start
-    (if (in-user-message?)
+    (if (or in-agent-chain-mode? (in-user-message?))
         (token-COMMAND-START)
         (token-TEXT lexeme))]
    
    [command-end
-    (if (in-user-message?)
+    (if (or in-agent-chain-mode? (in-user-message?))
         (token-COMMAND-END)
         (token-TEXT lexeme))]
-   
+
    [force-modifier
-    (if (in-user-message?)
+    (if (or in-agent-chain-mode? (in-user-message?))
         (token-FORCE-MODIFIER)
         (token-TEXT lexeme))]
    
    [pending-response
-    (if (in-user-message?)
+    (if (or in-agent-chain-mode? (in-user-message?))
         (token-PENDING-RESPONSE)
         (token-TEXT lexeme))]
    
    [comment-start
-    (if (in-user-message?)
+    (if (or in-agent-chain-mode? (in-user-message?))
         (token-COMMENT-START)
         (token-TEXT lexeme))]
    
    [escaped-text-delim
-    (if (in-user-message?)
+    (if (or in-agent-chain-mode? (in-user-message?))
         (token-ESCAPED-TEXT)
         (token-TEXT lexeme))]
 
-   ;; The rest of the token rules remain unchanged
+   ;; Special syntax characters - handle based on message type and mode
+   ["(" 
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-LEFT-PAREN)
+        (token-TEXT lexeme))]
+   
+   [")" 
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-RIGHT-PAREN)
+        (token-TEXT lexeme))]
+   
+   ["[" 
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-LINK-START)
+        (token-TEXT lexeme))]
+   
+   ["](" 
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-LINK-END)
+        (token-TEXT lexeme))]
+   
+   ["![" 
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-IMAGE-START)
+        (token-TEXT lexeme))]
+   
+   ["\"" 
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-STRING-DELIMITER)
+        (token-TEXT lexeme))]
+   
+   [":" 
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-COLON)
+        (token-TEXT lexeme))]
+   
+   ["=" 
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-EQUALS)
+        (token-TEXT lexeme))]
+   
+   ["_" 
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-TERMINATOR)
+        (token-TEXT lexeme))]
+   
+   ["$" 
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-SHELL-COMMAND-SEPARATOR)
+        (token-TEXT lexeme))]
+
+   ;; Flow operations - always tokenize specially for agent chains
    [">>=" (token-FAN-OUT)]
    [">>>" (token-SEQUENTIAL-FLOW)]
    ["=>>" (token-FAN-IN)]
    
-   ["(" (token-LEFT-PAREN)]
-   ["![" (token-IMAGE-START)]
-   ["[" (token-LINK-START)]
-   ["](" (token-LINK-END)]   
+   ;; URIs and other text
    [uri (token-URI lexeme)]
-   [")" (token-RIGHT-PAREN)]
-   
-   ["\"" (token-STRING-DELIMITER)]
-   [":" (token-COLON)]
-   ["=" (token-EQUALS)]
-   ["_" (token-TERMINATOR)]
-   ["$" (token-SHELL-COMMAND-SEPARATOR)]
-   
    [(:+ (:- identifier-char)) (token-TEXT lexeme)]
    [safe-text (token-TEXT lexeme)]
    [any-char (token-TEXT lexeme)]))
