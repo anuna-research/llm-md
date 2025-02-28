@@ -118,20 +118,31 @@
       (printf "Lexer: Found context message\n")
       (token-CONTEXT-START))]
 
-   [(:: bol "###" (:* whitespace-char) (:or "user" "User" "USER") (:* whitespace-char))
+   ;; Match "### user" precisely (case-insensitive)
+   [(:: bol "###" (:+ whitespace-char) 
+         (:or "user" "User" "USER")
+         (:* whitespace-char)
+         (:? (:: (:or ">>>" ">>=" "=>>") (:* whitespace-char)))
+         (:? #\newline))
     (begin
       (set! current-message-type 'user)
       (set! in-agent-chain-mode? #t)
       (printf "Lexer: Found user message\n")
       (token-MESSAGE-DELIMITER))]
    
-   [(:: bol "###" (:* whitespace-char))
+   ;; Match agent messages like "### Agent >>>" or "### Assistant"
+   ;; Specifically look for valid agent names (not markdown formatting)
+   [(:: bol "###" (:+ whitespace-char) 
+         (:& (:+ (:- alphabetic)) ;; One or more letters for agent name
+             (:~ (:or digit #\. #\- #\* #\+ #\[ #\]))) ;; Not followed by markdown chars
+         (:* (:: (:* whitespace-char) (:? (:: (:or ">>>" ">>=" "=>>")))))
+         (:* whitespace-char) (:? #\newline))
     (begin
       (set! current-message-type 'agent)
       (set! in-agent-chain-mode? #t)
-      (printf "Lexer: Found agent message\n")
+      (printf "Lexer: Found agent message header: ~a\n" lexeme)
       (token-MESSAGE-DELIMITER))]
- 
+    
    ;; Newline handling - after the first newline in a message, we exit agent chain mode
    [(:: (:* whitespace-char) newline-char (:* whitespace-char))
     (begin
@@ -230,18 +241,31 @@
     (if (or in-agent-chain-mode? (in-user-message?))
         (token-SHELL-COMMAND-SEPARATOR)
         (token-TEXT lexeme))]
-
-   ;; Flow operations - always tokenize specially for agent chains
-   [">>=" (token-FAN-OUT)]
-   [">>>" (token-SEQUENTIAL-FLOW)]
-   ["=>>" (token-FAN-IN)]
+     
+   [">>=" 
+    (if in-agent-chain-mode?
+        (token-FAN-OUT)
+        (token-TEXT lexeme))]
+     
+   [">>>" 
+    (if in-agent-chain-mode?
+        (token-SEQUENTIAL-FLOW)
+        (token-TEXT lexeme))]
+     
+   ["=>>" 
+    (if in-agent-chain-mode?
+        (token-FAN-IN)
+        (token-TEXT lexeme))]
    
    ;; URIs and other text
-   [uri (token-URI lexeme)]
+   [uri
+    (if (or in-agent-chain-mode? (in-user-message?))
+        (token-URI lexeme)
+        (token-TEXT lexeme))]
+   
    [(:+ (:- identifier-char)) (token-TEXT lexeme)]
    [safe-text (token-TEXT lexeme)]
    [any-char (token-TEXT lexeme)]))
-
 
 
 ;; Map tokens back to their original text representation
