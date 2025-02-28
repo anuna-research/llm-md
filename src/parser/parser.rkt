@@ -30,6 +30,26 @@
 ;; Helper Functions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; Helper to extract the first agent name from a chain
+(define (get-first-agent-name chain)
+  (define elements (agent-chain-elements chain))
+  (if (null? elements)
+      ""
+      (let* ([first-element-or-list (car elements)]
+             ;; Handle the case where elements can be nested in a list
+             [first-element (if (agent-element? first-element-or-list)
+                               first-element-or-list
+                               (car (flatten (list first-element-or-list))))]
+             [agent (agent-element-agent first-element)])
+        (cond
+          [(agent? agent) 
+           (agent-id-name (agent-identifier agent))]
+          [(node-reference? agent)
+           (agent-id-name (node-reference-identifier agent))]
+          [(agent-chain? agent)
+           (get-first-agent-name agent)]  ;; Recursively get name from nested chain
+          [else ""]))))
+
 (define (extract-value pos-token)
   (printf "extract-value ~a \n\n" pos-token)
   (token-value (position-token-token pos-token)))
@@ -53,13 +73,10 @@
           (flatten content))
      ""
      ))
-  
-  ;(printf "TOML content:\n~a\n\n" toml-string)  ; Debug output
-  
-  (with-handlers ([exn:fail? 
+  (with-handlers ([exn:fail?
                    (λ (e)
-                     (printf "TOML parse error: ~a\nContent: ~a\n" 
-                            (exn-message e) toml-string)
+                     (printf "TOML parse error: ~a\nContent: ~a\n"
+                             (exn-message e) toml-string)
                      (context-message (hash)))])  ; Return empty hash on error
     (context-message (parse-toml toml-string))))
 
@@ -161,9 +178,13 @@
      [(CONTEXT-START toml-section)
       (parse-context-message $2)]
 
-     ;; Regular message
+     ;; Regular message (user or agent)
      [(MESSAGE-DELIMITER agent-chain NEWLINE message-content)
-      (agent-message $2 $4)])
+      (let ([first-agent (get-first-agent-name $2)])
+        (printf "first-agent: ~a\n" first-agent)
+        (printf "in user message: ~a\n" (in-user-message?))
+        (printf "in agent message: ~a\n" (in-agent-message?))
+        (agent-message $2 $4))])
 
     ;; TOML section - collect everything until MESSAGE-DELIMITER
     (toml-section

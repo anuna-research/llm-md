@@ -9,9 +9,25 @@
 (provide
  (contract-out
   [llm-md-lexer (-> (-> input-port? position-token?))]
-  [un-lex (-> (list/c position-token?) string?)])
+  [un-lex (-> (list/c position-token?) string?)]
+  [in-agent-message? (-> boolean?)]
+  [in-user-message? (-> boolean?)]
+  [in-context-message? (-> boolean?)])
  syntax-tokens
  value-tokens)
+
+;; Track current message type with a simple variable
+(define current-agent-type 'unknown)
+
+;; Define functions to check message type
+(define (in-agent-message?)
+  (eq? current-agent-type 'agent))
+
+(define (in-user-message?)
+  (eq? current-agent-type 'user))
+
+(define (in-context-message?)
+  (eq? current-agent-type 'context))
 
 (define-empty-tokens syntax-tokens
   (NEWLINE DOUBLE-NEWLINE
@@ -93,60 +109,97 @@
 
    ;; Match "### context >>>" at beginning of line
    [(:: bol "###" (:* whitespace-char) "context" (:* whitespace-char) ">>>")
-    (token-CONTEXT-START)]
+    (begin
+      (set! current-agent-type 'context)
+      (printf "Lexer detected: context message\n")
+      (token-CONTEXT-START))]
 
-   ;; Match "###" at beginning of line for other messages
+   ;; Match "### user" at beginning of line (case-insensitive) and set message type
+   [(:: bol "###" (:* whitespace-char) (:or "user" "User" "USER") (:* whitespace-char))
+    (begin
+     (set! current-agent-type 'user)
+     (printf "Lexer detected: user message\n")
+     (token-MESSAGE-DELIMITER))]
+
+      ;; Match "### Assistant" (case-insensitive) and set message type to agent
+   [(:: bol "###" (:* whitespace-char) (:or "assistant" "Assistant" "ASSISTANT") (:* whitespace-char))
+    (begin
+      (set! current-agent-type 'agent)
+      (printf "Lexer detected: assistant message\n")
+      (token-MESSAGE-DELIMITER))]
+   
+   ;; Match "###" for other agents and set message type
    [(:: bol "###" (:* whitespace-char))
-    (token-MESSAGE-DELIMITER)]
- 
+    (begin
+      (set! current-agent-type 'agent)
+      (printf "Lexer detected: assistant message\n")
+      (token-MESSAGE-DELIMITER))]
+
    ;; Match newlines that matter (after headers)
    [(:: (:* whitespace-char) newline-char (:* whitespace-char))
     (token-NEWLINE)]
    
    ;; Consume spaces and tabs (excluding newlines)
    [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]
+   
+   [(:: "@" (:+ identifier-char)) 
+    (if (in-user-message?)
+        (token-VARIABLE-NAME (substring lexeme 1))
+        (token-TEXT lexeme))]
+   
+   [command-start
+    (if (in-user-message?)
+        (token-COMMAND-START)
+        (token-TEXT lexeme))]
+   
+   [command-end
+    (if (in-user-message?)
+        (token-COMMAND-END)
+        (token-TEXT lexeme))]
+   
+   [force-modifier
+    (if (in-user-message?)
+        (token-FORCE-MODIFIER)
+        (token-TEXT lexeme))]
+   
+   [pending-response
+    (if (in-user-message?)
+        (token-PENDING-RESPONSE)
+        (token-TEXT lexeme))]
+   
+   [comment-start
+    (if (in-user-message?)
+        (token-COMMENT-START)
+        (token-TEXT lexeme))]
+   
+   [escaped-text-delim
+    (if (in-user-message?)
+        (token-ESCAPED-TEXT)
+        (token-TEXT lexeme))]
 
+   ;; The rest of the token rules remain unchanged
    [">>=" (token-FAN-OUT)]
    [">>>" (token-SEQUENTIAL-FLOW)]
    ["=>>" (token-FAN-IN)]
    
    ["(" (token-LEFT-PAREN)]
-
    ["![" (token-IMAGE-START)]
    ["[" (token-LINK-START)]
    ["](" (token-LINK-END)]   
    [uri (token-URI lexeme)]
    [")" (token-RIGHT-PAREN)]
    
-   [force-modifier (token-FORCE-MODIFIER)]
-   
-   [command-start (token-COMMAND-START)]
-   [command-end (token-COMMAND-END)]
-
-   [pending-response (token-PENDING-RESPONSE)]
-   [comment-start (token-COMMENT-START)]
-   [escaped-text-delim (token-ESCAPED-TEXT)]
-   
-   ["@return" (token-RETURN-KEYWORD)]
-   ["@break" (token-BREAK-KEYWORD)]
-   ["@continue" (token-CONTINUE-KEYWORD)]
-
-   [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
-
-   ["_" (token-TERMINATOR)]
-   ["$" (token-SHELL-COMMAND-SEPARATOR)]
-
    ["\"" (token-STRING-DELIMITER)]
    [":" (token-COLON)]
    ["=" (token-EQUALS)]
-   [(:+ (:- identifier-char)) (token-TEXT lexeme)]  ; For TOML keys
-   [(:: "=" (:* whitespace-char)) (token-EQUALS)]   ; 
-
-   [safe-text (token-TEXT lexeme)]
+   ["_" (token-TERMINATOR)]
+   ["$" (token-SHELL-COMMAND-SEPARATOR)]
    
-   [any-char (token-TEXT lexeme)]
+   [(:+ (:- identifier-char)) (token-TEXT lexeme)]
+   [safe-text (token-TEXT lexeme)]
+   [any-char (token-TEXT lexeme)]))
 
-   ))
+
 
 ;; Map tokens back to their original text representation
 (define (token->text tok)
