@@ -135,7 +135,7 @@ Hugo O'Connor
         6.2.1 Terminal Definitions               
         6.2.2 Top-Level Structure                
         6.2.3 Context Messages                   
-        6.2.4 Agent Messages                     
+        6.2.4 User and Agent Messages            
         6.2.5 Message Content                    
         6.2.6 Escaped Content                    
         6.2.7 Links and Images                   
@@ -2974,11 +2974,13 @@ gitlab.com/anuna/llm-md/parser
 
 * >newline< - A line break character
 
+* >agent-name< - Any sequence of alphabetic characters
+
 6.2.2. Top-Level Structure
 
- >llm-md-file< ::= >messages<                           
- >messages<    ::= >message<  |  >message< >messages<   
- >message<     ::= >context-message<  |  >agent-message<
+ >llm-md-file< ::= >messages<                                              
+ >messages<    ::= >message<  |  >message< >messages<                      
+ >message<     ::= >context-message<  |  >user-message<  |  >agent-message<
 
 6.2.3. Context Messages
 
@@ -2991,9 +2993,11 @@ gitlab.com/anuna/llm-md/parser
 
  >toml-token< ::= >text<  |  >uri<  |  @ >variable-name<  |  >newline<  |  =  |  "  |  (  |  )  |  [  |  ](  |  :  |  >>>  |  >>=  |  =>>  |  {  |  }  |  !!  |  ??  |  ;;  |  ```  |  _  |  $
 
-6.2.4. Agent Messages
+6.2.4. User and Agent Messages
 
- >agent-message<  ::= ### >agent-chain< >newline< >message-content<                  
+ >user-message<  ::= ### user [>agent-chain<] >newline< >user-message-content<         
+ >agent-message< ::= ### >agent-name< [>agent-chain<] >newline< >agent-message-content<
+
  >agent-chain<    ::= >agent-elements<  |  >agent-chain< >operation< >agent-elements<
  >agent-elements< ::= >agent-element<  |  ( >agent-chain< )                          
 
@@ -3005,9 +3009,18 @@ gitlab.com/anuna/llm-md/parser
 
 6.2.5. Message Content
 
- >message-content< ::= >content-items<                                                                                                            
- >content-items<   ::= ε  |  >content-item< >content-items<                                                                                       
- >content-item<    ::= >text<  |  " >text< "  |  >link<  |  >image<  |  >llm-md-command<  |  >comment<  |  ``` >escaped-content< ```  |  >newline<
+User message content supports full LLM-MD syntax:
+
+ >user-message-content< ::= >content-items<                                                                                                            
+ >content-items<        ::= ε  |  >content-item< >content-items<                                                                                       
+ >content-item<         ::= >text<  |  " >text< "  |  >link<  |  >image<  |  >llm-md-command<  |  >comment<  |  ``` >escaped-content< ```  |  >newline<
+
+Agent message content is treated as plain text:
+
+ >agent-message-content< ::= >plain-text-items<                                       
+ >plain-text-items<      ::= ε  |  >plain-text-item< >plain-text-items<               
+ >plain-text-item<       ::= >text<  |  /* All special syntax is treated as plain text
+                             */  |  >newline<                                         
 
 6.2.6. Escaped Content
 
@@ -3020,8 +3033,8 @@ gitlab.com/anuna/llm-md/parser
 
 6.2.7. Links and Images
 
- >link<  ::= [ >text< ]( >uri< )  |  [ >text< ]( >uri< >text< )  
- >image< ::= ![ >text< ]( >uri< )  |  ![ >text< ]( >uri< >text< )
+ >link<  ::= [ >text< ]( >uri< )  |  [ >text< ]( >uri< >text< )  |  [ ]( >uri< )   
+ >image< ::= ![ >text< ]( >uri< )  |  ![ >text< ]( >uri< >text< )  |  ![ ]( >uri< )
 
 6.2.8. Commands
 

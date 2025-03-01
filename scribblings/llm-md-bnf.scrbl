@@ -19,6 +19,7 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
  @item{@nonterm{uri} - A valid URI string}
  @item{@nonterm{variable-name} - A valid variable identifier}
  @item{@nonterm{newline} - A line break character}
+ @item{@nonterm{agent-name} - Any sequence of alphabetic characters}
 ]
 
 @subsection{Top-Level Structure}
@@ -30,6 +31,7 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
                     @BNF-seq[@nonterm{message} @nonterm{messages}]])
      (list @nonterm{message}
            @BNF-alt[@nonterm{context-message}
+                    @nonterm{user-message}
                     @nonterm{agent-message}])]
 
 @subsection{Context Messages}
@@ -77,14 +79,21 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
                     @litchar|{_}|
                     @litchar|{$}|])]
 
-@subsection{Agent Messages}
+@subsection{User and Agent Messages}
 
-@BNF[(list @nonterm{agent-message}
-           @BNF-seq[@litchar|{###}| 
-                    @nonterm{agent-chain} 
+@BNF[(list @nonterm{user-message}
+           @BNF-seq[@litchar|{### user}|
+                    @optional[@nonterm{agent-chain}]
                     @nonterm{newline} 
-                    @nonterm{message-content}])
-     (list @nonterm{agent-chain}
+                    @nonterm{user-message-content}])
+     (list @nonterm{agent-message}
+           @BNF-seq[@litchar|{###}| 
+                    @nonterm{agent-name}
+                    @optional[@nonterm{agent-chain}]
+                    @nonterm{newline} 
+                    @nonterm{agent-message-content}])]
+
+@BNF[(list @nonterm{agent-chain}
            @BNF-alt[@nonterm{agent-elements}
                     @BNF-seq[@nonterm{agent-chain} 
                             @nonterm{operation} 
@@ -113,7 +122,9 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
 
 @subsection{Message Content}
 
-@BNF[(list @nonterm{message-content}
+@para{User message content supports full LLM-MD syntax:}
+
+@BNF[(list @nonterm{user-message-content}
            @nonterm{content-items})
      (list @nonterm{content-items}
            @BNF-alt[@elem{ε}
@@ -131,6 +142,18 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
                     @BNF-seq[@litchar|{```}| 
                             @nonterm{escaped-content} 
                             @litchar|{```}|]
+                    @nonterm{newline}])]
+
+@para{Agent message content is treated as plain text:}
+
+@BNF[(list @nonterm{agent-message-content}
+           @nonterm{plain-text-items})
+     (list @nonterm{plain-text-items}
+           @BNF-alt[@elem{ε}
+                    @BNF-seq[@nonterm{plain-text-item} 
+                             @nonterm{plain-text-items}]])
+     (list @nonterm{plain-text-item}
+           @BNF-alt[@nonterm{text} @elem{/* All special syntax is treated as plain text */}
                     @nonterm{newline}])]
 
 @subsection{Escaped Content}
@@ -185,6 +208,10 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
                             @litchar|{](}| 
                             @nonterm{uri} 
                             @nonterm{text} 
+                            @litchar|{)}|]
+                    @BNF-seq[@litchar|{[}|
+                            @litchar|{](}|
+                            @nonterm{uri}
                             @litchar|{)}|]])
      (list @nonterm{image}
            @BNF-alt[@BNF-seq[@litchar|{![}| 
@@ -197,6 +224,10 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
                             @litchar|{](}| 
                             @nonterm{uri} 
                             @nonterm{text} 
+                            @litchar|{)}|]
+                    @BNF-seq[@litchar|{![}|
+                            @litchar|{](}|
+                            @nonterm{uri}
                             @litchar|{)}|]])]
 
 @subsection{Commands}

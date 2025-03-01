@@ -387,11 +387,16 @@ Apache License Version 2.0
             | <message> <messages>
 
 <message> ::= <context-message>
+            | <user-message>
             | <agent-message>
 
 <context-message> ::= "### context >>>" NEWLINE <toml-section>
 
-<agent-message> ::= "###" <agent-chain> NEWLINE <message-content>
+<user-message> ::= "### user" [<agent-chain>] NEWLINE <user-message-content>
+
+<agent-message> ::= "###" <agent-name> [<agent-chain>] NEWLINE <agent-message-content>
+
+<agent-name> ::= TEXT    /* Any sequence of alphabetic characters */
 
 <toml-section> ::= <toml-lines>
 
@@ -425,7 +430,8 @@ Apache License Version 2.0
               | ">>>"    /* Sequential Flow */
               | "=>>"    /* Fan-In */
 
-<message-content> ::= <content-items>
+/* User message content supports full LLM-MD syntax */
+<user-message-content> ::= <content-items>
 
 <content-items> ::= ε
                   | <content-item> <content-items>
@@ -438,6 +444,15 @@ Apache License Version 2.0
                 | <comment>
                 | "```" <escaped-content> "```"
                 | NEWLINE
+
+/* Agent message content is treated as plain text */
+<agent-message-content> ::= <plain-text-items>
+
+<plain-text-items> ::= ε
+                    | <plain-text-item> <plain-text-items>
+
+<plain-text-item> ::= TEXT          /* All special syntax is treated as plain text */
+                   | NEWLINE
 
 <escaped-content> ::= <escaped-lines>
 
@@ -456,9 +471,11 @@ Apache License Version 2.0
 
 <link> ::= "[" TEXT "](" URI ")"
          | "[" TEXT "](" URI TEXT ")"
+         | "[" "](" URI ")"    /* Empty link text */
 
 <image> ::= "![" TEXT "](" URI ")"
           | "![" TEXT "](" URI TEXT ")"
+          | "![" "](" URI ")"  /* Empty alt text */
 
 <llm-md-command> ::= "{{" <force-modifier>? <command-content> "}}"
 

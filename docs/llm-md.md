@@ -137,7 +137,7 @@ llm-md -i ./input.md
         6.2.1 Terminal Definitions               
         6.2.2 Top-Level Structure                
         6.2.3 Context Messages                   
-        6.2.4 Agent Messages                     
+        6.2.4 User and Agent Messages            
         6.2.5 Message Content                    
         6.2.6 Escaped Content                    
         6.2.7 Links and Images                   
@@ -3472,11 +3472,13 @@ The reference implementation is available at
 
 * <_newline_> - A line break character
 
+* <_agent-name_> - Any sequence of alphabetic characters
+
 #### 6.2.2. Top-Level Structure
 
- <_llm-md-file_>` ::= `<_messages_>                               
- <_messages_>   ` ::= `<_message_>`  |  `<_message_> <_messages_> 
- <_message_>    ` ::= `<_context-message_>`  |  `<_agent-message_>
+ <_llm-md-file_>` ::= `<_messages_>                                                      
+ <_messages_>   ` ::= `<_message_>`  |  `<_message_> <_messages_>                        
+ <_message_>    ` ::= `<_context-message_>`  |  `<_user-message_>`  |  `<_agent-message_>
 
 #### 6.2.3. Context Messages
 
@@ -3489,9 +3491,11 @@ The reference implementation is available at
 
  <_toml-token_>` ::= `<_text_>`  |  `<_uri_>`  |  @` <_variable-name_>`  |  `<_newline_>`  |  =  |  "  |  (  |  )  |  [  |  ](  |  :  |  >>>  |  >>=  |  =>>  |  {  |  }  |  !!  |  ??  |  ;;  |  “`  |  _  |  $`
 
-#### 6.2.4. Agent Messages
+#### 6.2.4. User and Agent Messages
 
- <_agent-message_> ` ::= ``###` <_agent-chain_> <_newline_> <_message-content_>                    
+ <_user-message_> ` ::= ``### user` \[<_agent-chain_>\] <_newline_> <_user-message-content_>           
+ <_agent-message_>` ::= ``###` <_agent-name_> \[<_agent-chain_>\] <_newline_> <_agent-message-content_>
+
  <_agent-chain_>   ` ::= `<_agent-elements_>`  |  `<_agent-chain_> <_operation_> <_agent-elements_>
  <_agent-elements_>` ::= `<_agent-element_>`  |  (` <_agent-chain_> `)`                            
 
@@ -3503,9 +3507,18 @@ The reference implementation is available at
 
 #### 6.2.5. Message Content
 
- <_message-content_>` ::= `<_content-items_>                                                                                                                                    
- <_content-items_>  ` ::= `ε`  |  `<_content-item_> <_content-items_>                                                                                                           
- <_content-item_>   ` ::= `<_text_>`  |  "` <_text_> `"  |  `<_link_>`  |  `<_image_>`  |  `<_llm-md-command_>`  |  `<_comment_>`  |  “ <_escaped-content_> `“`  |  `<_newline_>
+User message content supports full LLM-MD syntax:
+
+ <_user-message-content_>` ::= `<_content-items_>                                                                                                                                    
+ <_content-items_>       ` ::= `ε`  |  `<_content-item_> <_content-items_>                                                                                                           
+ <_content-item_>        ` ::= `<_text_>`  |  "` <_text_> `"  |  `<_link_>`  |  `<_image_>`  |  `<_llm-md-command_>`  |  `<_comment_>`  |  “ <_escaped-content_> `“`  |  `<_newline_>
+
+Agent message content is treated as plain text:
+
+ <_agent-message-content_>` ::= `<_plain-text-items_>                                          
+ <_plain-text-items_>     ` ::= `ε`  |  `<_plain-text-item_> <_plain-text-items_>              
+ <_plain-text-item_>      ` ::= `<_text_>`  |  `/\* All special syntax is treated as plain text
+                                 \*/`  |  `<_newline_>                                         
 
 #### 6.2.6. Escaped Content
 
@@ -3518,8 +3531,8 @@ The reference implementation is available at
 
 #### 6.2.7. Links and Images
 
- <_link_> ` ::= ``[` <_text_> `](` <_uri_> `)  |  [` <_text_> `](` <_uri_> <_text_> `)`  
- <_image_>` ::= ``![` <_text_> `](` <_uri_> `)  |  ![` <_text_> `](` <_uri_> <_text_> `)`
+ <_link_> ` ::= ``[` <_text_> `](` <_uri_> `)  |  [` <_text_> `](` <_uri_> <_text_> `)  |  [` `](` <_uri_> `)`   
+ <_image_>` ::= ``![` <_text_> `](` <_uri_> `)  |  ![` <_text_> `](` <_uri_> <_text_> `)  |  ![` `](` <_uri_> `)`
 
 #### 6.2.8. Commands
 
