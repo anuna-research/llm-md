@@ -1,12 +1,13 @@
 #lang racket
 
-(require parser-tools/yacc
-         parser-tools/lex
-         "lexer.rkt"
-         "ast.rkt"
+(require parser-tools/lex
+         parser-tools/yacc
+         racket/port
+         racket/string
+         racket/list
          racket/contract
-         racket/exn
-         rackunit
+         "ast.rkt"
+         "lexer.rkt"
          toml)
 
 (provide
@@ -27,34 +28,163 @@
   #:constructor-name make-exn:fail:llm-md)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Helper Functions
+;; Main Parser
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Helper to extract the first agent name from a chain
-(define (get-first-agent-name chain)
-  (define elements (agent-chain-elements chain))
-  (if (null? elements)
-      ""
-      (let* ([first-element-or-list (car elements)]
-             ;; Handle the case where elements can be nested in a list
-             [first-element (if (agent-element? first-element-or-list)
-                               first-element-or-list
-                               (car (flatten (list first-element-or-list))))]
-             [agent (agent-element-agent first-element)])
-        (cond
-          [(agent? agent) 
-           (agent-id-name (agent-identifier agent))]
-          [(node-reference? agent)
-           (agent-id-name (node-reference-identifier agent))]
-          [(agent-chain? agent)
-           (get-first-agent-name agent)]  ;; Recursively get name from nested chain
-          [else ""]))))
+;; Main entry point for parsing LLM-MD files
+(define (parse-llm-md input-port)
+  ;; Ensure line counting is enabled
+  (port-count-lines! input-port)
+  (define start-pos (file-position input-port))
+  
+  ;; Split input into messages
+  (define messages (split-into-messages input-port))
+  
+  ;; Parse each message according to its type
+  (define parsed-messages
+    (for/list ([msg (in-list messages)])
+      (define header (car msg))
+      (define content (cdr msg))
+      (define msg-type (classify-message-type header))
+      
+      (case msg-type
+        [(context) (parse-context-message content)]
+        [(user) 
+         (define agent-chain (parse-agent-chain header))
+         (agent-message agent-chain (parse-user-message-content content))]
+        [(agent)
+         (define agent-chain (parse-agent-chain header))
+         (agent-message agent-chain (list (text-content content)))]
+        [else
+         (agent-message 
+          (agent-chain (list (agent-element (agent (agent-id "unknown")) #f #f)))
+          (list (text-content content)))])))
+  
+  (define end-pos (file-position input-port))
+  (values (llm-md-file parsed-messages) start-pos end-pos))
 
-(define (extract-value pos-token)
-  (printf "extract-value ~a \n\n" pos-token)
-  (token-value (position-token-token pos-token)))
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Message Splitter
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Helper function to format the stack
+;; Split the input into individual messages
+
+(define (split-into-messages input-port)
+  ;; Read the entire file content
+  (define content (port->string input-port))
+
+  (printf "content ~a" content)
+  
+  ;; Reset port position to the beginning if possible
+  (when (file-position input-port)
+    (file-position input-port 0))
+  
+  ;; Define the pattern to match message headers with correct flag syntax
+  (define header-pattern #rx"###[^\n]*(>>>|>>=|=>>)[^\n]*\n")
+  
+  ;; Find all positions of headers
+  (define header-positions 
+    (for/list ([m (in-list (regexp-match-positions* header-pattern content))])
+      (cons (car m) (cdr m))))
+
+   (printf "header-positions ~a \n\n" (regexp-match-positions* header-pattern content))
+  
+  ;; Also match "### context >>>" headers
+  (define context-pattern #px"### (?:context|Context|CONTEXT)(>>>)[^\n]*\n")
+
+  (define context-positions
+    (for/list ([m (in-list (regexp-match-positions* context-pattern content))])
+      (cons (car m) (cdr m))))
+  
+  ;; Combine and sort all header positions
+  (define all-positions 
+    (sort (append header-positions context-positions)
+          < #:key car))
+  
+  ;; If no headers found, return entire content as a single message
+  (if (null? all-positions)
+      (list (cons "" content))
+      
+      ;; Extract header and message pairs
+      (let loop ([positions all-positions]
+                 [start 0]
+                 [result '()])
+        (if (null? positions)
+            ;; Get any content after the last header
+            (let ([last-content (substring content start)])
+              (if (string=? last-content "")
+                  (reverse result)
+                  (reverse (cons (cons "" last-content) result))))
+            
+            ;; Extract the current header and message
+            (let* ([pos (car positions)]
+                   [header-start (car pos)]
+                   [header-end (cdr pos)]
+                   [header (substring content header-start header-end)]
+                   [before-content (if (= start 0) 
+                                       ""
+                                       (substring content start header-start))])
+              
+              ;; If there's content before the current header, add it
+              (define new-result
+                (if (string=? before-content "")
+                    result
+                    (cons (cons "" before-content) result)))
+              
+              ;; Find the message content for this header
+              (if (null? (cdr positions))
+                  ;; Last header - content goes to the end
+                  (reverse (cons (cons header (substring content header-end)) new-result))
+                  ;; More headers - content goes to the next header
+                  (let ([next-header-start (caar (cdr positions))])
+                    (loop (cdr positions)
+                          next-header-start
+                          (cons (cons header (substring content header-end next-header-start)) 
+                                new-result)))))))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Message Type Classification
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Classify message type from header
+(define (classify-message-type header)
+  (cond
+    ;; Context message
+    [(regexp-match? #rx"### context >>>" header)
+     'context]
+    
+    ;; User message (with specific user identifier)
+    [(regexp-match? #rx"### (user|User|USER)" header)
+     'user]
+    
+    ;; Agent message (any other header)
+    [(regexp-match? #rx"###" header)
+     'agent]
+    
+    ;; Default case (no header or unrecognized)
+    [else 'unknown]))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Context Message Parser
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Parse a context message (TOML parser)
+(define (parse-context-message content)
+  (with-handlers ([exn:fail? (λ (e) 
+                               (printf "TOML parse error: ~a\n" (exn-message e))
+                               (context-message (hash)))])
+    (define toml-string 
+      (string-join 
+       (map (λ (line) 
+              (string-trim line))
+            (string-split content "\n"))
+       "\n"))
+    (context-message (parse-toml toml-string))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Helpers
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
 (define (format-stack stack)
   (string-join
    (map (λ (item)
@@ -64,60 +194,169 @@
         stack)
    " "))
 
-;; Modified parse-context-message helper
-(define (parse-context-message content)
-  (define toml-string
-    (string-join
-     (map (λ (item)
-            (text-content-text item))
-          (flatten content))
-     ""
-     ))
-  (with-handlers ([exn:fail?
-                   (λ (e)
-                     (printf "TOML parse error: ~a\nContent: ~a\n"
-                             (exn-message e) toml-string)
-                     (context-message (hash)))])  ; Return empty hash on error
-    (context-message (parse-toml toml-string))))
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Parser Definition
+;; Agent Chain Parser
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; @brief Parses an LLM-MD file from the given input port.
-;; @param [input-port input-port?] The input port to read from.
-;; @return [values llm-md-file?
-;;          exact-nonnegative-integer?
-;;          exact-nonnegative-integer?]
-;;         Returns the parsed AST and start/end positions.
-(define (parse-llm-md input-port)
-  ;; Ensure that line counting is enabled on the input port.
+;; Helper function to extract the agent from an agent-chain or agent-element
+(define (agent-chain-agent chain)
+  (cond
+    [(agent-chain? chain) (first (flatten (agent-chain-elements chain)))]
+    [(agent-element? chain) (agent-element-agent chain)]
+    [else (error 'agent-chain-agent "Invalid agent chain")]))
+
+(define (extract-agents text)
+  (define agent-regex #rx"[a-zA-Z][a-zA-Z0-9_-]*")
+  (if (regexp-match? #rx":" text)
+      (let* ([parts (string-split text ":")]
+             [label (string-trim (first parts))]
+             [agent-name (string-trim (second parts))])
+        (list (cons agent-name label)))  ; Swap: agent-name first, label second
+      (map (lambda (a) (cons a #f))      ; Agent name first, no label
+           (regexp-match* agent-regex (string-trim text)))))
+
+(define (parse-agent-chain header)
+  ;; Extract the agent chain part from the header (after "### ")
+  (define chain-part
+    (if (regexp-match? #rx"###" header)
+        (let ([matches (regexp-match #rx"###\\s*([^\\n]+)" header)])
+          (if (and matches (>= (length matches) 2))
+              (cadr matches)
+              ""))
+        header))
+  
+  ;; Now parse the chain part
+  (define input-port (open-input-string chain-part))
   (port-count-lines! input-port)
   (define start-pos (file-position input-port))
 
-  ;; Create a lexer function that closes over the input-port
   (define (lex)
     ((llm-md-lexer) input-port))
 
+  (define parse-result (agent-chain-parser lex))
+
+  (if (agent-chain? parse-result)
+      parse-result
+      (error 'parse-agent-chain "Parser did not return an agent-chain struct")))
+
+(define agent-chain-parser
+  (parser
+   (start agent-chain)
+   (end EOF)
+   (tokens value-tokens syntax-tokens)
+   
+   ;; Define operator precedence and associativity
+   (precs
+    (right NEWLINE)
+    (left TEXT URI VARIABLE-NAME EQUALS)  ; Group these together with left associativity
+    (nonassoc COMMAND-END)
+    (right FAN-IN)
+    (right SEQUENTIAL-FLOW)
+    (right FAN-OUT))
+  
+   (src-pos)
+   
+   (error
+    (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
+      (define line-number (position-line start-pos))
+      (define column-number (position-col start-pos))
+      (define error-msg
+        (format "Parse error at line ~a, column ~a:
+              Token: '~a' 
+              Type: ~a
+              Position: ~a
+              Stack: ~a"
+                line-number
+                column-number
+                tok-value
+                tok-name
+                start-pos
+                (format-stack stack)))
+      (define stx
+        (datum->syntax
+         #f
+         tok-value
+         (list 'llm-md
+               line-number
+               column-number
+               (position-offset start-pos)
+               (- (position-offset end-pos)
+                  (position-offset start-pos)))))
+      (raise
+       (make-exn:fail:llm-md
+        error-msg
+        (current-continuation-marks)
+        (list stx)
+        tok-value
+        start-pos
+        end-pos))))
+   
+   ;; Grammar rules.
+   (grammar
+    (agent-chain
+     [(agent-elements) (agent-chain $1)]
+     [(agent-chain operation agent-elements)
+      (agent-chain (append (agent-chain-elements $1)
+                           (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3)))])
+    
+    (agent-elements
+     [(agent-element) $1]
+     [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
+    
+    (agent-element
+     [(TEXT)
+      (map (lambda (a)
+             (agent-element
+              (agent (agent-id (car a)))     ; Agent name
+              #f
+              (if (cdr a)                    ; Label
+                  (agent-label (cdr a))      ; Just pass the string directly
+                  #f)))
+           (extract-agents $1))]
+     [(VARIABLE-NAME)
+      (list (agent-element (node-reference (agent-id $1)) #f #f))]
+     [() ; Rule for empty agent
+      (list (agent-element (agent (agent-id "")) #f #f))])
+
+    (operation
+     [(FAN-OUT) (operation 'fan-out)]
+     [(SEQUENTIAL-FLOW) (operation 'sequential)]
+     [(FAN-IN) (operation 'fan-in)])
+
+     
+    )))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; User Message Content Parser
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(define (parse-user-message-content content)
+  ;; Ensure that line counting is enabled on the input port.
+  (define input-port (open-input-string content))
+  (port-count-lines! input-port)
+  (define start-pos (file-position input-port))
+  
+  ;; Create a lexer function that closes over the input-port
+  (define (lex)
+    ((llm-md-lexer) input-port))
+  
   ;; Parse the input using the LLM-MD parser.
   (define parse-result (llm-md-parser lex))
-
+  
   (define end-pos (file-position input-port))
-  ;; Verify that the result is an llm-md-file struct.
-  (if (llm-md-file? parse-result)
-      (values parse-result start-pos end-pos)
-      (error 'parse-llm-md "Parser did not return an llm-md-file struct")))
+  
+  (printf "parse-result! ~a \n\n" parse-result)
+  
+  parse-result)
 
-;; Add precedence declarations here
 (define llm-md-parser
   (parser
-   (start llm-md-file)
+   (start user-message-content)
    (end EOF)
    (tokens value-tokens syntax-tokens)
 
    ;; Define operator precedence and associativity
    (precs
-    (nonassoc MESSAGE-DELIMITER)  ; Give MESSAGE-DELIMITER lowest precedence
     (right NEWLINE)
     (left TEXT URI VARIABLE-NAME EQUALS)  ; Group these together with left associativity
     (nonassoc COMMAND-END)
@@ -165,103 +404,7 @@
    
    ;; Grammar rules.
    (grammar
-    ;; LLM-MD File.
-    (llm-md-file
-     [(messages) (llm-md-file $1)])
-
-    (messages
-     [(message) (list $1)]
-     [(message messages) (cons $1 $2)])
-
-    (message
-     ;; Context message with TOML
-     [(CONTEXT-START toml-section)
-      (parse-context-message $2)]
-
-     ;; Regular message (user or agent)
-     [(MESSAGE-DELIMITER agent-chain NEWLINE message-content)
-      (let ([first-agent (get-first-agent-name $2)])
-        (printf "first-agent: ~a\n" first-agent)
-        (printf "in user message: ~a\n" (in-user-message?))
-        (printf "in agent message: ~a\n" (in-agent-message?))
-        (agent-message $2 $4))])
-
-    ;; TOML section - collect everything until MESSAGE-DELIMITER
-    (toml-section
-     [(toml-lines) $1])
-
-    ;; Collect lines until MESSAGE-DELIMITER
-    (toml-lines
-     [(toml-line NEWLINE toml-lines) (cons $1 $3)]
-     [(toml-line) (list $1)]
-     )
-
-    ;; Single TOML line
-    (toml-line
-     [(toml-tokens) $1]
-     )
-
-    ;; Tokens in a line
-    (toml-tokens
-     [(toml-token) (list $1)]
-     [(toml-token toml-tokens) (cons $1 $2)])
-    
-    ;; Match any token that could be part of TOML content
-    (toml-token
-     [(TEXT) (text-content $1)]
-     [(URI) (text-content $1)]
-     [(VARIABLE-NAME) (text-content (string-append "@" $1))]
-     [(NEWLINE) (text-content "\n")]
-     [(EQUALS) (text-content "=")]
-     [(STRING-DELIMITER) (text-content "\"")]
-     [(LEFT-PAREN) (text-content "(")]
-     [(RIGHT-PAREN) (text-content ")")]
-     [(LINK-START) (text-content "[")]
-     [(LINK-END) (text-content "](")]
-     [(COLON) (text-content ":")]
-     [(SEQUENTIAL-FLOW) (text-content ">>>")]
-     [(FAN-OUT) (text-content ">>=")]
-     [(FAN-IN) (text-content "=>>")]
-     [(COMMAND-START) (text-content "{{")]
-     [(COMMAND-END) (text-content "}}")]
-     [(FORCE-MODIFIER) (text-content "!!")]
-     [(PENDING-RESPONSE) (text-content "??")]
-     [(COMMENT-START) (text-content ";;")]
-     [(ESCAPED-TEXT) (text-content "```")]
-     [(TERMINATOR) (text-content "_")]
-     [(SHELL-COMMAND-SEPARATOR) (text-content "$")])
-    
-    (agent-chain
-     [(agent-elements) (agent-chain $1)]
-     [(agent-chain operation agent-elements)
-      (agent-chain (append (agent-chain-elements $1)
-                           (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3)))])
-    
-    (agent-elements
-     [(agent-element) $1]
-     [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
-    
-    (agent-element
-     [(TEXT)
-      (map (lambda (a)
-             (agent-element
-              (agent (agent-id (car a)))     ; Agent name
-              #f
-              (if (cdr a)                    ; Label
-                  (agent-label (cdr a))      ; Just pass the string directly
-                  #f)))
-           (extract-agents $1))]
-     [(VARIABLE-NAME)
-      (list (agent-element (node-reference (agent-id $1)) #f #f))]
-     [() ; Rule for empty agent
-      (list (agent-element (agent (agent-id "")) #f #f))])
-    
-    (operation
-     [(FAN-OUT) (operation 'fan-out)]
-     [(SEQUENTIAL-FLOW) (operation 'sequential)]
-     [(FAN-IN) (operation 'fan-in)])
-    
-    (message-content
+    (user-message-content
      [(content-items) $1])
     
     (content-items
@@ -291,31 +434,7 @@
      [(escaped-tokens) (string-join $1 "")])
 
     (escaped-tokens
-     [(escaped-token) (list $1)]
-     [(escaped-token escaped-tokens) (cons $1 $2)])
-
-    ;; TODO refactor escaped-token, shell-token, toml-token to be the same
-    (escaped-token
-     [(TEXT) $1]
-     [(URI) $1]
-     [(VARIABLE-NAME) $1]
-     [(EQUALS) "="]
-     [(STRING-DELIMITER) "\""]
-     [(LEFT-PAREN) "("]
-     [(RIGHT-PAREN) ")"]
-     [(LINK-START) "["]
-     [(LINK-END) "]("]
-     [(COLON) ":"]
-     [(SEQUENTIAL-FLOW) ">>>"]
-     [(FAN-OUT) ">>="]
-     [(FAN-IN) "=>>"]
-     [(COMMAND-START) "{{"]
-     [(COMMAND-END) "}}"]
-     [(FORCE-MODIFIER) "!!"]
-     [(PENDING-RESPONSE) "??"]
-     [(COMMENT-START) ";;"]
-     [(TERMINATOR) "_"]
-     [(SHELL-COMMAND-SEPARATOR) "$"])
+     [(shell-token) (list $1)])
     
     (value
      [(TEXT) $1]
@@ -417,31 +536,28 @@
     )))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Helper Functions for Parser Actions
+;; Test module
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(define (combine-agent-chains chain1 op chain2)
-  (agent-chain
-   (list (agent-element (agent-chain-agent chain1) (operation-type op))
-         (agent-element (agent-chain-agent chain2) #f))))
-
-;; Helper function to extract the agent from an agent-chain or agent-element
-(define (agent-chain-agent chain)
-  (cond
-    [(agent-chain? chain) (first (flatten (agent-chain-elements chain)))]
-    [(agent-element? chain) (agent-element-agent chain)]
-    [else (error 'agent-chain-agent "Invalid agent chain")]))
-
-(define (extract-agents text)
-  (define agent-regex #rx"[a-zA-Z][a-zA-Z0-9_-]*")
-  (if (regexp-match? #rx":" text)
-      (let* ([parts (string-split text ":")]
-             [label (string-trim (first parts))]
-             [agent-name (string-trim (second parts))])
-        (list (cons agent-name label)))  ; Swap: agent-name first, label second
-      (map (lambda (a) (cons a #f))      ; Agent name first, no label
-           (regexp-match* agent-regex (string-trim text)))))
-
-;; Helper function to create a list of strings.
-(define (string-append* lst)
-  (apply string-append lst))
+(module+ test
+  (require rackunit)
+  
+  ;; Test message splitting
+  (test-case "Split messages"
+    (define input "### user >>> Assistant\nUser content\n### Assistant >>> Critic\nAgent response")
+    (define msgs (split-into-messages (open-input-string input)))
+    (printf "msgs ~a \n\n" msgs)
+    (check-equal? (length msgs) 2))
+  
+  ;; Test message classification
+  (test-case "Classify messages"
+    (check-equal? (classify-message-type "### context >>>\n") 'context)
+    (check-equal? (classify-message-type "### user >>> Assistant\n") 'user)
+    (check-equal? (classify-message-type "### Assistant >>> Critic\n") 'agent))
+  
+  ;; Test agent chain parsing
+  (test-case "Parse agent chain"
+    (define chain (parse-agent-chain "### user >>> Assistant >>> (Researcher >>> Critic)\n"))
+    (check-true (agent-chain? chain))
+    (check-equal? (length (agent-chain-elements chain)) 3))
+)
