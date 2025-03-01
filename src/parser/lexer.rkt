@@ -3,6 +3,7 @@
 (require parser-tools/lex
          (prefix-in : parser-tools/lex-sre)
          racket/contract
+         racket/pretty
          racket/string
          racket/port)
 
@@ -107,6 +108,13 @@
   )
 
 (define (llm-md-lexer)
+  
+  ;; Track current message type with a simple variable
+  (set! current-message-type 'unknown)
+
+  ;; Start in agent chain mode when a message begins
+  (set! in-agent-chain-mode? #t)  
+
   (lexer-src-pos
    [(eof) (token-EOF)]
 
@@ -118,31 +126,33 @@
       (printf "Lexer: Found context message\n")
       (token-CONTEXT-START))]
 
-   ;; Match "### user" precisely (case-insensitive)
-   [(:: bol "###" (:+ whitespace-char) 
-         (:or "user" "User" "USER")
-         (:* whitespace-char)
-         (:? (:: (:or ">>>" ">>=" "=>>") (:* whitespace-char)))
-         (:? #\newline))
+   ;;; Match message delimiter "###" without consuming what follows
+   [(:: bol "###" (:+ whitespace-char))
     (begin
-      (set! current-message-type 'user)
+      ;; Don't set message type yet - we'll determine that based on what follows
       (set! in-agent-chain-mode? #t)
-      (printf "Lexer: Found user message\n")
+      (printf "Lexer: Found message delimiter\n")
       (token-MESSAGE-DELIMITER))]
-   
-   ;; Match agent messages like "### Agent >>>" or "### Assistant"
-   ;; Specifically look for valid agent names (not markdown formatting)
-   [(:: bol "###" (:+ whitespace-char) 
-         (:& (:+ (:- alphabetic)) ;; One or more letters for agent name
-             (:~ (:or digit #\. #\- #\* #\+ #\[ #\]))) ;; Not followed by markdown chars
-         (:* (:: (:* whitespace-char) (:? (:: (:or ">>>" ">>=" "=>>")))))
-         (:* whitespace-char) (:? #\newline))
-    (begin
-      (set! current-message-type 'agent)
-      (set! in-agent-chain-mode? #t)
-      (printf "Lexer: Found agent message header: ~a\n" lexeme)
-      (token-MESSAGE-DELIMITER))]
-    
+
+   ;; Match user/User/USER only in agent chain mode
+   [(:: (:or "user" "User" "USER") (:* whitespace-char))
+    (if in-agent-chain-mode?
+        (begin
+          (set! current-message-type 'user)
+          (printf "Lexer: Found user identifier\n")
+          (token-TEXT lexeme))
+        (token-TEXT lexeme))]
+
+   ;; Match agent names in agent chain mode
+   [(:: (:& (:+ (:- alphabetic))
+            (:~ (:or digit #\. #\- #\* #\+ #\[ #\]))))
+    (if in-agent-chain-mode?
+        (begin
+          (set! current-message-type 'agent)
+          (printf "Lexer: Found agent identifier\n")
+          (token-TEXT lexeme))
+        (token-TEXT lexeme))]
+
    ;; Newline handling - after the first newline in a message, we exit agent chain mode
    [(:: (:* whitespace-char) newline-char (:* whitespace-char))
     (begin
@@ -362,10 +372,10 @@
            '(CONTEXT-START))
      
      (hash 'description "Agent Chain with variable"
-           'input "User >>> @file"
+           'input "### User >>> @file"
            'expected-types
-           '(TEXT SEQUENTIAL-FLOW VARIABLE-NAME)
-           'expected-values '("User " #f "file"))
+           '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW VARIABLE-NAME)
+           'expected-values '(#f "User " #f "file"))
      
      (hash 'description "Image link"
            'input "![something](https://www.anuna.io/)"
@@ -404,16 +414,17 @@
            'expected-values '(#f #f "shell" #f " ls" #f "variable_name"))
      
      (hash 'description "Comments and Escaped Text"
-           'input ";; This is a comment\n```escaped text```"
-           'expected-types '(COMMENT-START TEXT NEWLINE ESCAPED-TEXT TEXT ESCAPED-TEXT)
-           'expected-values '(#f " This is a comment" #f #f "escaped text" #f))
+           'input "### user >>> Assistant \n ;; This is a comment\n```escaped text```"
+           'expected-types '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW TEXT NEWLINE
+                                               COMMENT-START TEXT NEWLINE ESCAPED-TEXT TEXT ESCAPED-TEXT)
+           'expected-values '(#f "user " #f " Assistant " #f #f " This is a comment" #f #f "escaped text" #f))
      
      (hash 'description "Mixed Content"
-           'input "User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
-           'expected-types '(TEXT SEQUENTIAL-FLOW TEXT NEWLINE TEXT NEWLINE
+           'input "### User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
+           'expected-types '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW TEXT NEWLINE TEXT NEWLINE
                                   COMMAND-START VARIABLE-NAME EQUALS
                                   STRING-DELIMITER TEXT STRING-DELIMITER COMMAND-END NEWLINE)
-           'expected-values '("User " #f " Assistant" #f "Hello, how are you?" #f
+           'expected-values '(#f "User " #f " Assistant" #f "Hello, how are you?" #f
                                       #f "name" #f #f "Alice" #f #f #f))))
   
   (define (make-lexer-test-case test-case-data)
@@ -424,7 +435,7 @@
             [expected-values (hash-ref test-case-data 'expected-values #f)]
             [tokens (lex-string input)])
        
-       (printf "lexer ~a tokens ~a \n\n\n"  (hash-ref test-case-data 'description) tokens)
+       (printf "lexer ~a tokens ~a \n\n\n"  (hash-ref test-case-data 'description) (pretty-print tokens))
        
        (when expected-types
          (check-equal?
