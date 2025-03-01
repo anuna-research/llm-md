@@ -118,18 +118,13 @@ llm-md -i ./input.md
         5.4.6 Provider Features                  
         5.4.7 Provider Rate Limits               
         5.4.8 Example Usage                      
-      5.5 LLM Mapper                             
+      5.5 LLM Utilities                          
         5.5.1 Overview                           
-        5.5.2 Constants                          
-        5.5.3 Functions                          
-        5.5.4 Usage Notes                        
-      5.6 LLM Utilities                          
-        5.6.1 Overview                           
-        5.6.2 URN Handling                       
-        5.6.3 Model Capabilities                 
-        5.6.4 Pricing and Cost Estimation        
-        5.6.5 Contracts                          
-        5.6.6 Dependencies                       
+        5.5.2 URN Handling                       
+        5.5.3 Model Capabilities                 
+        5.5.4 Pricing and Cost Estimation        
+        5.5.5 Contracts                          
+        5.5.6 Dependencies                       
                                                  
     6 LLM-MD Grammar Specification               
       6.1 Overview                               
@@ -3158,133 +3153,16 @@ Checking model compatibility:
 (define max-rpm (provider-rate-limits-requests-per-minute rate-limits))
 ```
 
-### 5.5. LLM Mapper
+### 5.5. LLM Utilities
 
 #### 5.5.1. Overview
-
-This module provides functionality for mapping between AST structures
-and LLM conversations, as well as executing LLM chains.
-
-#### 5.5.2. Constants
-
-```racket
-default-system-message : string?
-```
-
-The default system message used in LLM conversations.
-
-```racket
-"You are a helpful AI assistant. Respond directly and concisely."
-```
-
-#### 5.5.3. Functions
-
-```racket
-(ast-to-conversation msg system-msg) -> conversation?
-  msg : agent-message?                               
-  system-msg : string?                               
-```
-
-Converts an agent message to a conversation struct. Takes an agent
-message and a system message as input and returns a conversation
-structure suitable for LLM interaction.
-
-```racket
-(ast-to-conversation            
-  (agent-message ...)           
-  "You are a helpful assistant")
-```
-
-```racket
-(agent-to-llm-urn agent) -> llm-urn?   
-  agent : (or/c agent? node-reference?)
-```
-
-Converts an agent or node reference to an LLM URN. The function
-determines the appropriate LLM provider based on the agent’s name
-prefix: - "gpt-" for OpenAI - "claude-" for Anthropic - "gemini-" for
-Google
-
-Defaults to OpenAI’s GPT-4 if no matching prefix is found.
-
-```racket
-(agent-to-llm-urn (agent (agent-id "gpt-4")))
-; Returns (llm-urn 'openai "gpt-4")          
-```
-
-```racket
-(content-to-message content) -> string?
-  content : any/c                      
-```
-
-Converts various content types to their string representation. Handles:
-- text-content - string-text - links - images - comments - escaped text
-- newlines - lists of content
-
-```racket
-(content-to-message (text-content "Hello"))     
-; Returns "Hello"                               
-                                                
-(content-to-message (link "text" "url" "title"))
-; Returns "[text](url) \"title\""               
-```
-
-```racket
-(chain-to-conversations chain) -> (listof conversation?)
-  chain : agent-chain?                                  
-```
-
-Converts an agent chain to a list of conversations. Each element in the
-chain is transformed into a conversation structure with appropriate
-formatting.
-
-```racket
-(chain-to-conversations         
-  (agent-chain                  
-    (list (agent-element ...))))
-```
-
-```racket
-(execute-llm-chain chain) -> (listof string?)
-  chain : agent-chain?                       
-```
-
-Executes an agent chain by: 1. Converting the chain to conversations 2.
-Sending each conversation to the appropriate LLM 3. Collecting and
-returning the responses
-
-```racket
-(execute-llm-chain              
-  (agent-chain                  
-    (list (agent-element ...))))
-```
-
-#### 5.5.4. Usage Notes
-
-The mapper module serves as a bridge between the AST representation of
-conversations and the actual LLM interactions. It handles:
-
-* Conversion of AST structures to LLM-compatible formats
-
-* Provider selection based on agent names
-
-* Content formatting and normalization
-
-* Chain execution and response collection
-
-This module is typically used in conjunction with the parser and
-interpreter modules to create a complete LLM interaction pipeline.
-
-### 5.6. LLM Utilities
-
-#### 5.6.1. Overview
 
 This module provides utility functions for working with LLM (Language
 Learning Model) URNs, model capabilities, and cost estimation. It
 includes validation, parsing, and analysis tools for LLM-related
 operations.
 
-#### 5.6.2. URN Handling
+#### 5.5.2. URN Handling
 
 ```racket
 (validate-urn urn) -> boolean?
@@ -3331,7 +3209,7 @@ error if the input is not a valid LLM URN string.
 ; => raises error                     
 ```
 
-#### 5.6.3. Model Capabilities
+#### 5.5.3. Model Capabilities
 
 ```racket
 (get-model-types model) -> (listof symbol?)
@@ -3369,7 +3247,7 @@ Checks if a model supports a specific capability type.
 ; => #f                                     
 ```
 
-#### 5.6.4. Pricing and Cost Estimation
+#### 5.5.4. Pricing and Cost Estimation
 
 ```racket
 (get-model-pricing model) -> (or/c model-pricing? #f)
@@ -3417,7 +3295,7 @@ The cost is calculated as:
 ; => #f                                 
 ```
 
-#### 5.6.5. Contracts
+#### 5.5.5. Contracts
 
 All exported functions are protected by contracts:
 
@@ -3434,7 +3312,7 @@ All exported functions are protected by contracts:
 * `estimate-cost`: `(-> string? exact-nonnegative-integer?
   exact-nonnegative-integer? (or/c real? #f))`
 
-#### 5.6.6. Dependencies
+#### 5.5.6. Dependencies
 
 This module requires:
 
