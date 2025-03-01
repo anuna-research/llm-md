@@ -91,6 +91,10 @@
 (define (llm-md-lexer)
   (lexer-src-pos
    [(eof) (token-EOF)]
+
+   ;; Match "###" at beginning of line for other messages
+   [(:: bol "###" (:* whitespace-char))
+    (token-MESSAGE-DELIMITER)]
    
    ;; Whitespace
    [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]

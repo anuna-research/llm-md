@@ -73,8 +73,6 @@
   ;; Read the entire file content
   (define content (port->string input-port))
 
-  (printf "content ~a" content)
-  
   ;; Reset port position to the beginning if possible
   (when (file-position input-port)
     (file-position input-port 0))
@@ -87,8 +85,6 @@
     (for/list ([m (in-list (regexp-match-positions* header-pattern content))])
       (cons (car m) (cdr m))))
 
-   (printf "header-positions ~a \n\n" (regexp-match-positions* header-pattern content))
-  
   ;; Also match "### context >>>" headers
   (define context-pattern #px"### (?:context|Context|CONTEXT)(>>>)[^\n]*\n")
 
@@ -216,20 +212,19 @@
            (regexp-match* agent-regex (string-trim text)))))
 
 (define (parse-agent-chain header)
-  ;; Extract the agent chain part from the header (after "### ")
+  ;; Now parse the chain part
   (define chain-part
     (if (regexp-match? #rx"###" header)
-        (let ([matches (regexp-match #rx"###\\s*([^\\n]+)" header)])
+        (let ([matches (regexp-match #rx"###\\s*(.*?)\\s*$" header)])
           (if (and matches (>= (length matches) 2))
-              (cadr matches)
+              (string-trim (cadr matches))
               ""))
         header))
-  
-  ;; Now parse the chain part
+
   (define input-port (open-input-string chain-part))
   (port-count-lines! input-port)
   (define start-pos (file-position input-port))
-
+  
   (define (lex)
     ((llm-md-lexer) input-port))
 
@@ -247,6 +242,7 @@
    
    ;; Define operator precedence and associativity
    (precs
+    (nonassoc MESSAGE-DELIMITER)  ; Give MESSAGE-DELIMITER lowest precedence
     (right NEWLINE)
     (left TEXT URI VARIABLE-NAME EQUALS)  ; Group these together with left associativity
     (nonassoc COMMAND-END)
@@ -261,7 +257,7 @@
       (define line-number (position-line start-pos))
       (define column-number (position-col start-pos))
       (define error-msg
-        (format "Parse error at line ~a, column ~a:
+        (format "Agent-chain parse error at line ~a, column ~a:
               Token: '~a' 
               Type: ~a
               Position: ~a
@@ -293,6 +289,7 @@
    
    ;; Grammar rules.
    (grammar
+    
     (agent-chain
      [(agent-elements) (agent-chain $1)]
      [(agent-chain operation agent-elements)
