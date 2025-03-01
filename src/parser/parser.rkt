@@ -340,10 +340,6 @@
   ;; Parse the input using the LLM-MD parser.
   (define parse-result (llm-md-parser lex))
   
-  (define end-pos (file-position input-port))
-  
-  (printf "parse-result! ~a \n\n" parse-result)
-  
   parse-result)
 
 (define llm-md-parser
