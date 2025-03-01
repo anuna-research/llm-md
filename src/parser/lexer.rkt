@@ -143,13 +143,16 @@
           (token-TEXT lexeme))
         (token-TEXT lexeme))]
 
-   ;; Match agent names in agent chain mode
+
+   ;; Match agent names with optional trailing whitespace in agent chain mode
    [(:: (:& (:+ (:- alphabetic))
-            (:~ (:or digit #\. #\- #\* #\+ #\[ #\]))))
+            (:~ (:or digit #\. #\- #\* #\+ #\[ #\])))
+        (:* whitespace-char))
     (if in-agent-chain-mode?
         (begin
           (set! current-message-type 'agent)
           (printf "Lexer: Found agent identifier\n")
+          ;; Extract just the agent name without trailing whitespace
           (token-TEXT lexeme))
         (token-TEXT lexeme))]
 
@@ -418,6 +421,21 @@
            'expected-types '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW TEXT NEWLINE
                                                COMMENT-START TEXT NEWLINE ESCAPED-TEXT TEXT ESCAPED-TEXT)
            'expected-values '(#f "user " #f " Assistant " #f #f " This is a comment" #f #f "escaped text" #f))
+
+     (hash 'description "Lex agent message content as text"
+           'input "### Assistant >>> User \n ;; This is a comment\n```escaped text```"
+           'expected-types '(MESSAGE-DELIMITER
+                             TEXT
+                             SEQUENTIAL-FLOW
+                             TEXT
+                             NEWLINE
+                             TEXT
+                             TEXT
+                             NEWLINE
+                             TEXT
+                             TEXT
+                             TEXT)
+           'expected-values '(#f "Assistant " #f " User " #f ";;" " This is a comment" #f "```" "escaped text" "```"))
      
      (hash 'description "Mixed Content"
            'input "### User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
