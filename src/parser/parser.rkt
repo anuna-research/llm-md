@@ -327,6 +327,30 @@
 ;; User Message Content Parser
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(define (token->text-content tok)
+  (define token-str
+    (case tok
+      [(LEFT-PAREN) "("]
+      [(RIGHT-PAREN) ")"]
+      [(LINK-START) "["]
+      [(LINK-END) "]("]
+      [(IMAGE-START) "!["]
+      [(COLON) ":"]
+      [(EQUALS) "="]
+      [(MESSAGE-DELIMITER) "###"]
+      [(FAN-OUT) ">>="]
+      [(FAN-IN) "=>>"]
+      [(SEQUENTIAL-FLOW) ">>>"]
+      [(COMMAND-START) "{{"]
+      [(COMMAND-END) "}}"]
+      [(FORCE-MODIFIER) "!!"]
+      [(PENDING-RESPONSE) "??"]
+      [(COMMENT-START) ";;"]
+      [(TERMINATOR) "_"]
+      [(SHELL-COMMAND-SEPARATOR) "$"]
+      [else (format "~a" tok)]))
+  (text-content token-str))
+
 (define (parse-user-message-content content)
   ;; Ensure that line counting is enabled on the input port.
   (define input-port (open-input-string content))
@@ -348,14 +372,11 @@
    (end EOF)
    (tokens value-tokens syntax-tokens)
 
-   ;; Define operator precedence and associativity
    (precs
-    (right NEWLINE)
-    (left TEXT URI VARIABLE-NAME EQUALS)  ; Group these together with left associativity
-    (nonassoc COMMAND-END)
-    (right FAN-IN)
-    (right SEQUENTIAL-FLOW)
-    (right FAN-OUT))
+    ;; Keep precedence declarations minimal to avoid conflicts
+    (nonassoc SPECIAL-TOKEN)  ;; Lowest precedence
+    (left TEXT URI VARIABLE-NAME) ;; Higher precedence
+    )
 
    (debug "parser-debug.txt")
    (src-pos)
@@ -403,17 +424,44 @@
     (content-items
      [() '()]
      [(content-item content-items) (cons $1 $2)])
-    
+
     (content-item
-     [(TEXT) (text-content $1)]
-     [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+     ;; Structured syntax
      [(link) $1]
      [(image) $1]
      [(llm-md-command) $1]
      [(comment) $1]
      [(ESCAPED-TEXT escaped-content ESCAPED-TEXT) (escaped-text $2)]
+     
+     ;; Simple text content
+     [(TEXT) (text-content $1)]
+     [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
      [(NEWLINE) (newline-content)]
-     )
+     [(URI) (text-content $1)]
+     [(VARIABLE-NAME) (text-content (string-append "@" $1))]
+     
+     ;; Fallback for special tokens using a separate non-terminal
+     [(token-text) $1])
+
+    (token-text
+     [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
+     [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
+     [(LINK-START) (token->text-content 'LINK-START)]
+     [(LINK-END) (token->text-content 'LINK-END)]
+     [(IMAGE-START) (token->text-content 'IMAGE-START)]
+     [(COLON) (token->text-content 'COLON)]
+     [(EQUALS) (token->text-content 'EQUALS)]
+     [(MESSAGE-DELIMITER) (token->text-content 'MESSAGE-DELIMITER)]
+     [(FAN-OUT) (token->text-content 'FAN-OUT)]
+     [(FAN-IN) (token->text-content 'FAN-IN)]
+     [(SEQUENTIAL-FLOW) (token->text-content 'SEQUENTIAL-FLOW)]
+     [(COMMAND-START) (token->text-content 'COMMAND-START)]
+     [(COMMAND-END) (token->text-content 'COMMAND-END)]
+     [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]
+     [(PENDING-RESPONSE) (token->text-content 'PENDING-RESPONSE)]
+     [(COMMENT-START) (token->text-content 'COMMENT-START)]
+     [(TERMINATOR) (token->text-content 'TERMINATOR)]
+     [(SHELL-COMMAND-SEPARATOR) (token->text-content 'SHELL-COMMAND-SEPARATOR)])
 
     (escaped-content
      [(escaped-lines) (string-join $1 "\n")])

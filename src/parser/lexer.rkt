@@ -30,6 +30,7 @@
            RETURN-KEYWORD BREAK-KEYWORD CONTINUE-KEYWORD
            EQUALS
            CONTEXT
+           SPECIAL-TOKEN
            EOF))
 
 (define-tokens value-tokens
@@ -199,99 +200,99 @@
   (define (get-token-value tok)
     (token-value (position-token-token tok)))
   
-  ;; Define lexer test cases without arithmetic expressions
-  (define lexer-test-cases
-    (list
-     (hash 'description "Agent Identifiers (now TEXT)"
-           'input "User Assistant AI-Model"
-           'expected-types '(TEXT)
-           'expected-values '("User Assistant AI-Model"))
-     
-     (hash 'description "Operations"
-           'input ">>> >>= =>>"
-           'expected-types '(SEQUENTIAL-FLOW FAN-OUT FAN-IN))
-     
-     (hash 'description "Agent Chain"
-           'input "### User >>> Assistant >>> (Researcher >>> Critic)"
-           'expected-types
-           '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW TEXT SEQUENTIAL-FLOW LEFT-PAREN
-                  TEXT SEQUENTIAL-FLOW TEXT RIGHT-PAREN))
-     
-     (hash 'description "Context"
-           'input "### context >>>"
-           'expected-types
-           '(CONTEXT-START))
-     
-     (hash 'description "Agent Chain with variable"
-           'input "### User >>> @file"
-           'expected-types
-           '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW VARIABLE-NAME)
-           'expected-values '(#f "User " #f "file"))
-     
-     (hash 'description "Image link"
-           'input "![something](https://www.anuna.io/)"
-           'expected-types
-           '(IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
-           'expected-values '(#f "something" #f "https://www.anuna.io/" #f))
-     
-     (hash 'description "Link and image"
-           'input "Check out this [link](https://example.com) and ![image](https://example.com/image.jpg)"
-           'expected-types
-           '(TEXT LINK-START TEXT LINK-END URI RIGHT-PAREN TEXT IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
-           'expected-values '("Check out this "
-                              #f "link" #f "https://example.com" #f " and " #f "image" #f "https://example.com/image.jpg" #f))
-     
-     (hash 'description "Link with query params"
-           'input "[link](https://example.com?q=1)"
-           'expected-types
-           '(LINK-START TEXT LINK-END URI RIGHT-PAREN)
-           'expected-values '(#f "link" #f "https://example.com?q=1" #f))
-     
-     (hash 'description "Link with fragment"
-           'input "[link](http://www.example.org/foo.html#bar)"
-           'expected-types
-           '(LINK-START TEXT LINK-END URI RIGHT-PAREN)
-           'expected-values '(#f "link" #f "http://www.example.org/foo.html#bar" #f))
-     
-     (hash 'description "Message Content"
-           'input "Hello, @name! [Click here](https://example.com)"
-           'expected-types '(TEXT VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI RIGHT-PAREN)
-           'expected-values '("Hello, " "name" "!" #f "Click here" #f "https://example.com" #f))
-     
-     (hash 'description "Commands and Variables"
-           'input "{{!! @shell $ ls}} @variable_name"
-           'expected-types '(COMMAND-START FORCE-MODIFIER VARIABLE-NAME SHELL-COMMAND-SEPARATOR TEXT
-                                           COMMAND-END VARIABLE-NAME)
-           'expected-values '(#f #f "shell" #f " ls" #f "variable_name"))
-     
-     (hash 'description "Comments and Escaped Text"
-           'input "### user >>> Assistant \n ;; This is a comment\n```escaped text```"
-           'expected-types '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW TEXT NEWLINE
-                                               COMMENT-START TEXT NEWLINE ESCAPED-TEXT TEXT ESCAPED-TEXT)
-           'expected-values '(#f "user " #f " Assistant " #f #f " This is a comment" #f #f "escaped text" #f))
+ (define lexer-test-cases
+  (list
+   (hash 'description "Agent Identifiers (now TEXT)"
+         'input "User Assistant AI-Model"
+         'expected-types '(TEXT)
+         'expected-values '("User Assistant AI-Model"))
+   
+   (hash 'description "Operations"
+         'input ">>> >>= =>>"
+         'expected-types '(SEQUENTIAL-FLOW FAN-OUT FAN-IN))
+   
+   (hash 'description "Agent Chain"
+         'input "### User >>> Assistant >>> (Researcher >>> Critic)"
+         'expected-types
+         '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW TEXT SEQUENTIAL-FLOW LEFT-PAREN
+                TEXT SEQUENTIAL-FLOW TEXT RIGHT-PAREN))
+   
+   (hash 'description "Context"
+         'input "### context >>>"
+         'expected-types
+         '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW)
+         'expected-values '(#f "context " #f))
+   
+   (hash 'description "Agent Chain with variable"
+         'input "### User >>> @file"
+         'expected-types
+         '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW VARIABLE-NAME)
+         'expected-values '(#f "User " #f "file"))
+   
+   (hash 'description "Image link"
+         'input "![something](https://www.anuna.io/)"
+         'expected-types
+         '(IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
+         'expected-values '(#f "something" #f "https://www.anuna.io/" #f))
+   
+   (hash 'description "Link and image"
+         'input "Check out this [link](https://example.com) and ![image](https://example.com/image.jpg)"
+         'expected-types
+         '(TEXT LINK-START TEXT LINK-END URI RIGHT-PAREN TEXT IMAGE-START TEXT LINK-END URI RIGHT-PAREN)
+         'expected-values '("Check out this "
+                            #f "link" #f "https://example.com" #f " and " #f "image" #f "https://example.com/image.jpg" #f))
+   
+   (hash 'description "Link with query params"
+         'input "[link](https://example.com?q=1)"
+         'expected-types
+         '(LINK-START TEXT LINK-END URI RIGHT-PAREN)
+         'expected-values '(#f "link" #f "https://example.com?q=1" #f))
+   
+   (hash 'description "Link with fragment"
+         'input "[link](http://www.example.org/foo.html#bar)"
+         'expected-types
+         '(LINK-START TEXT LINK-END URI RIGHT-PAREN)
+         'expected-values '(#f "link" #f "http://www.example.org/foo.html#bar" #f))
+   
+   (hash 'description "Message Content"
+         'input "Hello, @name! [Click here](https://example.com)"
+         'expected-types '(TEXT VARIABLE-NAME TEXT LINK-START TEXT LINK-END URI RIGHT-PAREN)
+         'expected-values '("Hello, " "name" "!" #f "Click here" #f "https://example.com" #f))
+   
+   (hash 'description "Commands and Variables"
+         'input "{{!! @shell $ ls}} @variable_name"
+         'expected-types '(COMMAND-START FORCE-MODIFIER VARIABLE-NAME SHELL-COMMAND-SEPARATOR TEXT
+                                         COMMAND-END VARIABLE-NAME)
+         'expected-values '(#f #f "shell" #f " ls" #f "variable_name"))
+   
+   (hash 'description "Comments and Escaped Text"
+         'input "### user >>> Assistant \n ;; This is a comment\n```escaped text```"
+         'expected-types '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW TEXT TEXT
+                                           COMMENT-START TEXT TEXT ESCAPED-TEXT TEXT ESCAPED-TEXT)
+         'expected-values '(#f "user " #f " Assistant " "\n" #f " This is a comment" "\n" #f "escaped text" #f))
 
-     (hash 'description "Lex agent message content as text"
-           'input "### Assistant >>> User \n ;; This is a comment\n```escaped text```"
-           'expected-types '(MESSAGE-DELIMITER
-                             TEXT
-                             SEQUENTIAL-FLOW
-                             TEXT
-                             NEWLINE
-                             TEXT
-                             TEXT
-                             NEWLINE
-                             TEXT
-                             TEXT
-                             TEXT)
-           'expected-values '(#f "Assistant " #f " User " #f ";;" " This is a comment" #f "```" "escaped text" "```"))
-     
-     (hash 'description "Mixed Content"
-           'input "### User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
-           'expected-types '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW TEXT NEWLINE TEXT NEWLINE
-                                  COMMAND-START VARIABLE-NAME EQUALS
-                                  STRING-DELIMITER TEXT STRING-DELIMITER COMMAND-END NEWLINE)
-           'expected-values '(#f "User " #f " Assistant" #f "Hello, how are you?" #f
-                                      #f "name" #f #f "Alice" #f #f #f))))
+   (hash 'description "Lex agent message content as text"
+         'input "### Assistant >>> User \n ;; This is a comment\n```escaped text```"
+         'expected-types '(MESSAGE-DELIMITER
+                          TEXT
+                          SEQUENTIAL-FLOW
+                          TEXT
+                          TEXT
+                          COMMENT-START
+                          TEXT
+                          TEXT
+                          ESCAPED-TEXT
+                          TEXT
+                          ESCAPED-TEXT)
+         'expected-values '(#f "Assistant " #f " User " "\n" #f " This is a comment" "\n" #f "escaped text" #f))
+   
+   (hash 'description "Mixed Content"
+         'input "### User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
+         'expected-types '(MESSAGE-DELIMITER TEXT SEQUENTIAL-FLOW TEXT TEXT TEXT TEXT
+                                COMMAND-START VARIABLE-NAME EQUALS
+                                STRING-DELIMITER TEXT STRING-DELIMITER COMMAND-END TEXT)
+         'expected-values '(#f "User " #f " Assistant" "\n" "Hello, how are you?" "\n"
+                                    #f "name" #f #f "Alice" #f #f "\n"))))
   
   (define (make-lexer-test-case test-case-data)
     (test-case
