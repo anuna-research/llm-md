@@ -20,13 +20,12 @@
          "interpreter.rkt"          ; Provides interpret-message, interpret-agent-chain, etc.
          "../llms/api.rkt"          ; Defines conversation struct, conversation? predicate, and make-conversation
          "environment.rkt"          ; Provides environment? and make-environment
-         "../llms/parameters.rkt"
          "types.rkt")               ; Provides type predicates
 
 (provide
- (contract-out
-  [evaluate-llm-md (-> llm-md-file? environment? conversation?)]
-  [conversation->json (-> conversation? string?)]))
+  (contract-out
+   [evaluate-llm-md (-> llm-md-file? environment? conversation?)]
+   [conversation->json (-> conversation? string?)]))
 
 ;; Default system message when no TOML context message is defined.
 (define default-system-message
@@ -51,9 +50,7 @@
 ;; @param ast A parsed LLM‑MD file (llm-md-file?)
 ;; @param env The interpreter environment (environment?)
 ;; @return A conversation? struct containing evaluated message hashes and a system message.
-;; Modified evaluate-llm-md in evaluation.rkt
-(define/contract (evaluate-llm-md ast env)
-  (-> llm-md-file? environment? conversation?)
+(define (evaluate-llm-md ast env)
   (unless (llm-md-file? ast)
     (error 'evaluate-llm-md "Expected llm-md-file? instance, got: ~v" ast))
   (with-new-context "global"
@@ -76,12 +73,6 @@
             (hash-ref (context-message-toml-data context-msg) "model")
             #f))
 
-      (define context-provider
-        (if (and context-msg
-                 (hash-has-key? (context-message-toml-data context-msg) "provider"))
-            (hash-ref (context-message-toml-data context-msg) "provider")
-            #f))
-
       ;; Get the environment from the current execution context
       (define ctx-env (execution-context-variables (current-execution-context)))
       
@@ -89,40 +80,25 @@
       (when context-model
         (set-variable! "llm-model" context-model ctx-env))
       
-      ;; Set provider in environment if found in context
-      (when context-provider
-        (set-variable! "llm-provider" context-provider ctx-env))
-      
       ;; Set all context variables in the environment
       (when context-msg
         (for ([(key value) (in-hash (context-message-toml-data context-msg))])
           (define var-name (if (symbol? key) (symbol->string key) key))
           (set-variable! var-name value ctx-env)))
 
-      ;; Extract LLM parameters based on provider
-      (define provider-value 
-        (or context-provider 
-            (lookup-variable "llm-provider" ctx-env)
-            'anthropic))
-
-      ;; Extract LLM parameters
-      (define llm-params (extract-llm-parameters ctx-env provider-value))
-      
-      ;; Process non-context (agent) messages
+      ;; Process non-context (agent) messages.
       (define message-hashes
         (for/list ([msg (llm-md-file-messages ast)]
                    #:when (not (context-message? msg)))
           (let* ([result (interpret-message msg ctx-env)]
+                 ;; If result is a list, assume its first element is agent info and second element is content.
                  [agent-part (if (list? result) (first result) result)]
                  [content-part (if (and (list? result)
-                                        (pair? (rest result)))
+                                         (pair? (rest result)))
                                    (second result)
                                    "")])
-            ;; Fix the role - if empty, use "user" as default
-            (hash 'role (cond
-                          [(or (null? agent-part) (equal? agent-part "()") (not agent-part))
-                           "user"]  ; Default to user if empty
-                          [else (string-downcase (format "~a" agent-part))])
+            ;; Build each message hash with a role and content.
+            (hash 'role (string-downcase (format "~a" agent-part))
                   'content
                   (if (list? content-part)
                       (string-join
@@ -133,8 +109,8 @@
                           content-part
                           (format "~a" content-part)))))))
       
-      ;; Make conversation using the message hashes, system message, and parameters
-      (make-conversation message-hashes system-msg llm-params))))
+      ;; Make conversation using the message hashes and system message.
+      (make-conversation message-hashes system-msg))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Function: conversation->json
