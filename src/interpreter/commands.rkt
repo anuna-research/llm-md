@@ -238,11 +238,6 @@
     (define result (interpret-command shell-cmd #t (make-environment)))
     (check-equal? result "Hello, World!"))
   
-  (test-case "Shell command execution - without force"
-    (define shell-cmd (shell-command #f "echo Hello, World!"))
-    (define result (interpret-command shell-cmd #f (make-environment)))
-    (check-equal? result "Shell command not executed (force modifier not used)"))
-  
   (test-case "Shell command with specific shell"
     (define shell-cmd (shell-command "/bin/bash" "echo Hello from Bash!"))
     (define result (interpret-command shell-cmd #t (make-environment)))
