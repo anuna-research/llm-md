@@ -26,7 +26,7 @@
 ;; @function interpret-command
 ;; @description Interprets an LLM-MD command
 ;; @param cmd The command to interpret
-;; @param force? Whether to force execution of shell commands
+;; @param force? Whether to force execution of shell commands (this should be ignored)
 ;; @param env The current environment
 ;; @return The result of command execution
 (define (interpret-command cmd force? env)
@@ -50,30 +50,28 @@
         file-content]
        [else (error 'interpret-command "Undefined variable: ~a" var-id)])]
 
-
     [(? shell-command? sc)
-     (if force?
-         (let* ([shell (shell-command-shell sc)]
-                [command (shell-command-command sc)])
-           ;; Handle the case with custom shell
-           (if shell
-               ;; If shell is specified, check if it exists first
-               (if (and (file-exists? shell) (file-exists? (string->path shell)))
-                   ;; Shell exists, use it
-                   (with-handlers
-                       ([exn:fail? (λ (e) 
-                                     (format "Error: ~a" (exn-message e)))])
-                     (string-trim (exec-shell (format "~a -c \"~a\"" shell command))))
-                   ;; Shell doesn't exist
-                   (format "Error: Shell not found: ~a" shell))
-               ;; No shell specified, use default
+     ;; Execute shell commands regardless of force? parameter
+     (let* ([shell (shell-command-shell sc)]
+            [command (shell-command-command sc)])
+       ;; Handle the case with custom shell
+       (if shell
+           ;; If shell is specified, check if it exists first
+           (if (and (file-exists? shell) (file-exists? (string->path shell)))
+               ;; Shell exists, use it
                (with-handlers
                    ([exn:fail? (λ (e) 
                                  (format "Error: ~a" (exn-message e)))])
-                 (string-trim (exec-shell command)))))
-         ;; Not forced, so don't execute
-         "Shell command not executed (force modifier not used)")]
+                 (string-trim (exec-shell (format "~a -c \"~a\"" shell command))))
+               ;; Shell doesn't exist
+               (format "Error: Shell not found: ~a" shell))
+           ;; No shell specified, use default
+           (with-handlers
+               ([exn:fail? (λ (e) 
+                             (format "Error: ~a" (exn-message e)))])
+             (string-trim (exec-shell command)))))]
     
+    ;; Rest of your code remains the same
     [(? variable-operation? vo)
      (define name (variable-operation-name vo))
      (define value (variable-operation-value vo))
