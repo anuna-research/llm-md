@@ -151,9 +151,18 @@
           (define response 
             (cond
               [effective-model
+               (displayln (format "Using model: ~a with parameters: ~a" 
+                                  effective-model
+                                  (if (conversation-parameters conv)
+                                      (string-join 
+                                       (for/list ([(k v) (in-hash (conversation-parameters conv))])
+                                         (format "~a: ~a" k v))
+                                       ", ")
+                                      "none")))
                (send-prompt provider conv #:model effective-model)]
               [else
                (send-prompt provider conv)]))
+          
           
           ;; Add the response to the conversation
           (define updated-conv 

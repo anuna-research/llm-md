@@ -20,46 +20,52 @@
 (provide 
  (contract-out
   [struct conversation ([messages (listof hash?)]
-                       [system-message string?])]
-  [make-conversation (-> (listof hash?) string? conversation?)]
+                        [system-message string?]
+                        [parameters (or/c hash? #f)])]
+  [make-conversation (->* ((listof hash?) string?) ((or/c hash? #f)) conversation?)]
+  
   [send-prompt (->* ((or/c symbol? llm-urn?) conversation?)
-                   (#:model string?
-                    #:streaming? boolean?
-                    #:temperature (real-in 0 1)
-                    #:max-tokens (or/c #f exact-positive-integer?))
-                   (or/c string? async-channel?))]
+                    (#:model string?
+                     #:streaming? boolean?
+                     #:temperature (real-in 0 1)
+                     #:max-tokens (or/c #f exact-positive-integer?)
+                     )
+                    (or/c string? async-channel?))]
   [send-prompt/stream (->* ((or/c symbol? llm-urn?) conversation?)
-                          (#:model string?
-                           #:temperature (real-in 0 1)
-                           #:max-tokens (or/c #f exact-positive-integer?))
-                          async-channel?)]
+                           (#:model string?
+                            #:temperature (real-in 0 1)
+                            #:max-tokens (or/c #f exact-positive-integer?)
+                            )
+                           async-channel?)]
   [format-provider-error (-> symbol? any/c provider-error?)]
   [parse-streaming-response (-> input-port? symbol? async-channel? void?)]))
+
 
 ;; @struct conversation
 ;; @description Represents a conversation with an LLM
 ;; @field messages List of message hashes with role and content
 ;; @field system-message System prompt for the conversation
-(struct conversation (messages system-message) #:transparent)
+;; @field parameters Optional hash of model-specific parameters
+(struct conversation (messages system-message [parameters #:mutable]) #:transparent)
 
 ;; @function make-conversation
 ;; @description Creates a conversation struct with validation
 ;; @param messages List of message hashes
 ;; @param system-message System prompt string
-;; @return conversation struct
-;; @example (make-conversation (list (hash 'role "user" 'content "Hi")) "Be helpful")
-(define/contract (make-conversation messages system-message)
-  (-> (listof hash?) string? conversation?)
+;; @param parameters [optional] Hash of model parameters
+;; @return A validated conversation struct
+(define/contract (make-conversation messages system-message [parameters #f])
+  (->* ((listof hash?) string?) ((or/c hash? #f)) conversation?)
   
   ;; Validate message format
   (for ([msg messages])
     (unless (and (hash-has-key? msg 'role)
                  (hash-has-key? msg 'content))
       (raise-argument-error 'make-conversation
-                           "message hash with 'role and 'content keys"
-                           msg)))
+                            "message hash with 'role and 'content keys"
+                            msg)))
   
-  (conversation messages system-message))
+  (conversation messages system-message parameters))
 
 ;; @function format-provider-error
 ;; @description Formats provider-specific error responses to standard error objects
@@ -95,8 +101,8 @@
      (provider-error mapped-type error-message error)]
     
     [else (provider-error 'api-error 
-                        (format "API Error: ~a" error-data) 
-                        (if (hash? error-data) error-data (hash 'raw error-data)))]))
+                          (format "API Error: ~a" error-data) 
+                          (if (hash? error-data) error-data (hash 'raw error-data)))]))
 
 ;; @function parse-streaming-response
 ;; @description Processes a streaming response and sends chunks to a channel
@@ -175,11 +181,11 @@
 ;; @param max-tokens Maximum tokens to generate
 ;; @return Provider response (string or async-channel)
 (define/contract (send-prompt provider-or-urn 
-                             conv
-                             #:model [model #f]
-                             #:streaming? [streaming? #f]
-                             #:temperature [temperature 0.7]
-                             #:max-tokens [max-tokens #f])
+                              conv
+                              #:model [model #f]
+                              #:streaming? [streaming? #f]
+                              #:temperature [temperature 0.7]
+                              #:max-tokens [max-tokens #f])
   (->* ((or/c symbol? llm-urn?) conversation?)
        (#:model string?
         #:streaming? boolean?
@@ -222,7 +228,7 @@
                       "API key not found in environment: ~a"
                       api-key-env))
 
-    ; Format request data
+  ;; Format request data
   (define request-fn (provider-config-format-request-fn config))
   (define messages (conversation-messages conv))
   (define system-message (conversation-system-message conv))
@@ -246,7 +252,22 @@
   (when (and streaming? (provider-config-supports-streaming? config))
     (hash-set! request-data 'stream #t))
 
-  ; For Anthropic: validate the model against known models
+  ;; Check for parameters in the conversation
+  (define params (conversation-parameters conv))
+  
+  ;; Add parameters to request data
+  (when params
+    (displayln (format "Adding parameters from conversation: ~a" 
+                       (string-join
+                        (for/list ([(k v) (in-hash params)])
+                          (format "~a: ~a" k v))
+                        ", ")))
+    (for ([(key value) (in-hash params)])
+      (hash-set! request-data 
+                 (if (symbol? key) key (string->symbol key)) 
+                 value)))
+
+  ;; For Anthropic: validate the model against known models
   (when (eq? provider 'anthropic)
     (define valid-models (get-available-models 'anthropic))
     (displayln (format "Checking model '~a' against valid models: ~a"
@@ -256,14 +277,14 @@
       (displayln (format "Warning: Model '~a' is not in the list of known Anthropic models."
                          (hash-ref request-data 'model)))
       ;; If model is invalid, fall back to a known model
-      ;; Update this to use Claude 3.7 as the fallback
       (hash-set! request-data 'model "claude-3-7-sonnet-20250219")))
+
 
   (define request-body (jsexpr->string request-data))
   
   ;; Debug output for troubleshooting
   (displayln (format "Sending request to ~a API with model: ~a" 
-                    provider (hash-ref request-data 'model)))
+                     provider (hash-ref request-data 'model)))
   
   ;; Make HTTP request
   (define endpoint-url (string->url (provider-config-endpoint config)))
@@ -319,8 +340,8 @@
     [else
      (displayln (format "Error response: ~a" response-body))
      (raise-user-error 'send-prompt
-                      "API request failed: ~a"
-                      response-body)]))
+                       "API request failed: ~a"
+                       response-body)]))
 
 ;; @function send-prompt/stream
 ;; @description Convenience function for sending streaming requests
@@ -331,14 +352,16 @@
 ;; @param max-tokens Maximum tokens to generate
 ;; @return Async channel with response chunks
 (define/contract (send-prompt/stream provider-or-urn 
-                                    conv 
-                                    #:model [model #f]
-                                    #:temperature [temperature 0.7]
-                                    #:max-tokens [max-tokens #f])
+                                     conv 
+                                     #:model [model #f]
+                                     #:temperature [temperature 0.7]
+                                     #:max-tokens [max-tokens #f]
+                                     )
   (->* ((or/c symbol? llm-urn?) conversation?)
        (#:model string?
         #:temperature (real-in 0 1)
-        #:max-tokens (or/c #f exact-positive-integer?))
+        #:max-tokens (or/c #f exact-positive-integer?)
+        )
        async-channel?)
   (send-prompt provider-or-urn 
                conv 
@@ -382,7 +405,7 @@
   (test-case "Error Formatting for OpenAI"
     (define openai-error
       (hash 'error (hash 'type "authentication_error"
-                          'message "Invalid API key")))
+                         'message "Invalid API key")))
     
     (define error-obj
       (format-provider-error 'openai openai-error))

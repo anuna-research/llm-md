@@ -164,9 +164,16 @@
                               "user")
                     'content (hash-ref msg 'content)))))
     ;; Response parsing logic (unchanged)
+    ;; Enhanced response parsing logic for Anthropic
     (λ (response)
+      ;; Log response structure
+      (displayln (format "Response keys: ~a" 
+                         (string-join 
+                          (map symbol->string (hash-keys response))
+                          ", ")))
+      
       (cond
-        ;; Handle standard Claude response format
+        ;; Content block format
         [(hash-has-key? response 'content)
          (define content-blocks (hash-ref response 'content))
          (cond
@@ -174,14 +181,34 @@
                  (hash? (car content-blocks))
                  (hash-has-key? (car content-blocks) 'text))
             (hash-ref (car content-blocks) 'text)]
-           [else "No valid content in response"])]
-
-        ;; Handle legacy completion format just in case
+           [(and (pair? content-blocks)
+                 (hash? (car content-blocks))
+                 (hash-has-key? (car content-blocks) 'type)
+                 (equal? (hash-ref (car content-blocks) 'type) "text"))
+            (hash-ref (car content-blocks) 'text)]
+           [(string? content-blocks) content-blocks]
+           [else (format "Content found but unexpected format: ~a" content-blocks)])]
+        
+        ;; Legacy completion format
         [(hash-has-key? response 'completion)
          (hash-ref response 'completion)]
-
-        ;; If we can't find the expected fields
-        [else "Unable to parse Claude response"]))
+        
+        ;; Error details if present
+        [(hash-has-key? response 'error)
+         (define error-data (hash-ref response 'error))
+         (format "API Error: ~a" 
+                 (if (hash? error-data)
+                     (hash-ref error-data 'message "Unknown error")
+                     error-data))]
+        
+        ;; Type field sometimes contains text
+        [(and (hash-has-key? response 'type)
+              (equal? (hash-ref response 'type) "message")
+              (hash-has-key? response 'text))
+         (hash-ref response 'text)]
+        
+        ;; Last fallback
+        [else "Response received but in unexpected format"]))
 
     '(text-to-text image-to-text multimodal)
     "2024-01"
