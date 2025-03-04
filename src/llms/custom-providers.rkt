@@ -429,11 +429,6 @@
 ;; @param provider-sym [symbol?] Provider symbol
 ;; @param config-hash [hash?] Hash table containing model configuration
 ;; @return [or/c string? #f] Model name or #f on error
-;; @function register-custom-model!
-;; @description Registers a custom model for a provider
-;; @param provider-sym [symbol?] Provider symbol
-;; @param config-hash [hash?] Hash table containing model configuration
-;; @return [or/c string? #f] Model name or #f on error
 (define (register-custom-model! provider-sym config-hash)
   (define validation-error (validate-model-config config-hash))
   (cond
