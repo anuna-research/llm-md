@@ -19,6 +19,7 @@
          "context.rkt"              ; Provides with-new-context and current-context parameter
          "interpreter.rkt"          ; Provides interpret-message, interpret-agent-chain, etc.
          "../llms/api.rkt"          ; Defines conversation struct, conversation? predicate, and make-conversation
+         "../llms/custom-providers.rkt"
          "environment.rkt"          ; Provides environment? and make-environment
          "types.rkt")               ; Provides type predicates
 
@@ -59,7 +60,7 @@
       (define context-msg
         (let ([contexts (filter context-message? (llm-md-file-messages ast))])
           (and (pair? contexts) (first contexts))))
-      
+
       (define system-msg
         (if (and context-msg
                  (hash-has-key? (context-message-toml-data context-msg) "system_message")
@@ -67,6 +68,16 @@
             (hash-ref (context-message-toml-data context-msg) "system_message")
             default-system-message))
 
+      ;; Register providers from context
+      (when context-msg
+        (with-handlers ([exn:fail? (lambda (e)
+                                     (log-error "Error registering custom providers: ~a"
+                                                (exn-message e))
+                                     #f)])
+          ;; Extract and register all providers and models in the context
+          (extract-providers-from-context (context-message-toml-data context-msg))))
+
+      ;; Get explicitly specified model from context
       (define context-model
         (if (and context-msg
                  (hash-has-key? (context-message-toml-data context-msg) "model"))
@@ -75,18 +86,18 @@
 
       ;; Get the environment from the current execution context
       (define ctx-env (execution-context-variables (current-execution-context)))
-      
+
       ;; Set model in environment if found in context
       (when context-model
         (set-variable! "llm-model" context-model ctx-env))
-      
+
       ;; Set all context variables in the environment
       (when context-msg
         (for ([(key value) (in-hash (context-message-toml-data context-msg))])
           (define var-name (if (symbol? key) (symbol->string key) key))
           (set-variable! var-name value ctx-env)))
 
-      ;; Process non-context (agent) messages.
+      ;; Process non-context (agent) messages
       (define message-hashes
         (for/list ([msg (llm-md-file-messages ast)]
                    #:when (not (context-message? msg)))
@@ -94,7 +105,7 @@
                  ;; If result is a list, assume its first element is agent info and second element is content.
                  [agent-part (if (list? result) (first result) result)]
                  [content-part (if (and (list? result)
-                                         (pair? (rest result)))
+                                        (pair? (rest result)))
                                    (second result)
                                    "")])
             ;; Build each message hash with a role and content.
@@ -108,7 +119,7 @@
                       (if (string? content-part)
                           content-part
                           (format "~a" content-part)))))))
-      
+
       ;; Make conversation using the message hashes and system message.
       (make-conversation message-hashes system-msg))))
 
