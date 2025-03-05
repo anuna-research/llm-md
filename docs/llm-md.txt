@@ -31,139 +31,148 @@ To build the executable from source:
   raco exe -o llm-md main.rkt
 llm-md git repo
 
-    1 Overview                                   
-                                                 
-    2 Version History                            
-                                                 
-    3 Parser Module                              
-      3.1 Abstract Syntax Tree (AST)             
-        3.1.1 Core Structures                    
-        3.1.2 Agent Elements                     
-        3.1.3 Operations and Chains              
-        3.1.4 Content Structures                 
-        3.1.5 Commands and Operations            
-        3.1.6 Labels and References              
-        3.1.7 Control Flow Structures            
-        3.1.8 Helper Functions                   
-      3.2 Lexer                                  
-        3.2.1 Overview                           
-        3.2.2 Exported Functions and Tokens      
-        3.2.3 Token Types                        
-          3.2.3.1 Syntax Tokens                  
-          3.2.3.2 Value Tokens                   
-        3.2.4 Implementation Details             
-      3.3 Parser                                 
-        3.3.1 Overview                           
-          3.3.1.1 Primary Functions              
-          3.3.1.2 Exceptions                     
-          3.3.1.3 Parser Implementation Details  
-          3.3.1.4 Helper Functions               
-                                                 
-    4 Interpreter Module                         
-      4.1 Interpreter                            
-        4.1.1 Overview                           
-        4.1.2 Main Interface                     
-        4.1.3 Initialization and Cleanup         
-        4.1.4 Helper Functions                   
-      4.2 Interpreter Types                      
-        4.2.1 Overview                           
-        4.2.2 Environment                        
-        4.2.3 Agent State                        
-        4.2.4 Execution Context                  
-        4.2.5 Type Predicates                    
-      4.3 Agents                                 
-        4.3.1 Overview                           
-        4.3.2 Agent State Management             
-        4.3.3 Agent Interpretation               
-        4.3.4 Agent Chain Processing             
-        4.3.5 Types                              
-      4.4 Commands                               
-        4.4.1 Overview                           
-        4.4.2 Command Interpretation             
-        4.4.3 Helper Functions                   
-      4.5 Context                                
-        4.5.1 Overview                           
-        4.5.2 Core Functions                     
-        4.5.3 Structure Types                    
-        4.5.4 Usage Examples                     
-        4.5.5 Contracts                          
-        4.5.6 Error Handling                     
-      4.6 Environment                            
-        4.6.1 Overview                           
-        4.6.2 Data Structures                    
-        4.6.3 Environment Creation               
-        4.6.4 Variable Operations                
-        4.6.5 Environment Manipulation           
-      4.7 LLM-MD Evaluation                      
-        4.7.1 Overview                           
-        4.7.2 Data Structures                    
-        4.7.3 Main Functions                     
-        4.7.4 Constants                          
-        4.7.5 Usage                              
-        4.7.6 Error Handling                     
-      4.8 Interpreter Utilities                  
-        4.8.1 Overview                           
-        4.8.2 Error Handling Functions           
-        4.8.3 Logging Functions                  
-        4.8.4 Profiling Utilities                
-        4.8.5 AST Visualization                  
-        4.8.6 Cache Management                   
-        4.8.7 Memory Management                  
-        4.8.8 Environment Utilities              
-                                                 
-    5 LLMs Module                                
-      5.1 LLM Types and Structures               
-        5.1.1 Overview                           
-        5.1.2 Constants                          
-        5.1.3 Core Structures                    
-        5.1.4 Input Validation Functions         
-      5.2 LLM API                                
-        5.2.1 Overview                           
-        5.2.2 Core Structures                    
-        5.2.3 Creating Conversations             
-        5.2.4 Sending Prompts                    
-        5.2.5 Error Handling                     
-        5.2.6 Working with Streaming Responses   
-        5.2.7 Complete Example                   
-      5.3 LLM Models Configuration               
-        5.3.1 Overview                           
-        5.3.2 Configuration Tables               
-        5.3.3 Helper Functions                   
-        5.3.4 Supported Models                   
-      5.4 LLM Providers                          
-        5.4.1 Overview                           
-        5.4.2 Core Provider Functions            
-        5.4.3 Provider Configurations            
-        5.4.4 Enhanced Anthropic Support         
-        5.4.5 Provider Data Structures           
-        5.4.6 Provider Features                  
-        5.4.7 Provider Rate Limits               
-        5.4.8 Example Usage                      
-      5.5 LLM Utilities                          
-        5.5.1 Overview                           
-        5.5.2 URN Handling                       
-        5.5.3 Model Capabilities                 
-        5.5.4 Pricing and Cost Estimation        
-        5.5.5 Contracts                          
-        5.5.6 Dependencies                       
-                                                 
-    6 LLM-MD Grammar Specification               
-      6.1 Overview                               
-      6.2 Grammar Rules                          
-        6.2.1 Terminal Definitions               
-        6.2.2 Top-Level Structure                
-        6.2.3 Context Messages                   
-        6.2.4 User and Agent Messages            
-        6.2.5 Message Content                    
-        6.2.6 Escaped Content                    
-        6.2.7 Links and Images                   
-        6.2.8 Commands                           
-        6.2.9 Variable Operations and Assignments
-        6.2.10 Shell Commands                    
-        6.2.11 Control Statements                
-        6.2.12 Comments                          
-                                                 
-    7 License                                    
+    1 Overview                                                
+                                                              
+    2 Version History                                         
+                                                              
+    3 Parser Module                                           
+      3.1 Abstract Syntax Tree (AST)                          
+        3.1.1 Core Structures                                 
+        3.1.2 Agent Elements                                  
+        3.1.3 Operations and Chains                           
+        3.1.4 Content Structures                              
+        3.1.5 Commands and Operations                         
+        3.1.6 Labels and References                           
+        3.1.7 Control Flow Structures                         
+        3.1.8 Helper Functions                                
+      3.2 Lexer                                               
+        3.2.1 Overview                                        
+        3.2.2 Exported Functions and Tokens                   
+        3.2.3 Token Types                                     
+          3.2.3.1 Syntax Tokens                               
+          3.2.3.2 Value Tokens                                
+        3.2.4 Implementation Details                          
+      3.3 Parser                                              
+        3.3.1 Overview                                        
+          3.3.1.1 Primary Functions                           
+          3.3.1.2 Exceptions                                  
+          3.3.1.3 Parser Implementation Details               
+          3.3.1.4 Helper Functions                            
+                                                              
+    4 Interpreter Module                                      
+      4.1 Interpreter                                         
+        4.1.1 Overview                                        
+        4.1.2 Main Interface                                  
+        4.1.3 Initialization and Cleanup                      
+        4.1.4 Helper Functions                                
+      4.2 Interpreter Types                                   
+        4.2.1 Overview                                        
+        4.2.2 Environment                                     
+        4.2.3 Agent State                                     
+        4.2.4 Execution Context                               
+        4.2.5 Type Predicates                                 
+      4.3 Agents                                              
+        4.3.1 Overview                                        
+        4.3.2 Agent State Management                          
+        4.3.3 Agent Interpretation                            
+        4.3.4 Agent Chain Processing                          
+        4.3.5 Types                                           
+      4.4 Commands                                            
+        4.4.1 Overview                                        
+        4.4.2 Command Interpretation                          
+        4.4.3 Helper Functions                                
+      4.5 Context                                             
+        4.5.1 Overview                                        
+        4.5.2 Core Functions                                  
+        4.5.3 Structure Types                                 
+        4.5.4 Usage Examples                                  
+        4.5.5 Contracts                                       
+        4.5.6 Error Handling                                  
+      4.6 Environment                                         
+        4.6.1 Overview                                        
+        4.6.2 Data Structures                                 
+        4.6.3 Environment Creation                            
+        4.6.4 Variable Operations                             
+        4.6.5 Environment Manipulation                        
+      4.7 LLM-MD Evaluation                                   
+        4.7.1 Overview                                        
+        4.7.2 Data Structures                                 
+        4.7.3 Main Functions                                  
+        4.7.4 Constants                                       
+        4.7.5 Usage                                           
+        4.7.6 Error Handling                                  
+      4.8 Interpreter Utilities                               
+        4.8.1 Overview                                        
+        4.8.2 Error Handling Functions                        
+        4.8.3 Logging Functions                               
+        4.8.4 Profiling Utilities                             
+        4.8.5 AST Visualization                               
+        4.8.6 Cache Management                                
+        4.8.7 Memory Management                               
+        4.8.8 Environment Utilities                           
+                                                              
+    5 LLMs Module                                             
+      5.1 LLM Types and Structures                            
+        5.1.1 Overview                                        
+        5.1.2 Constants                                       
+        5.1.3 Core Structures                                 
+        5.1.4 Input Validation Functions                      
+      5.2 LLM API                                             
+        5.2.1 Overview                                        
+        5.2.2 Core Structures                                 
+        5.2.3 Creating Conversations                          
+        5.2.4 Sending Prompts                                 
+        5.2.5 Error Handling                                  
+        5.2.6 Working with Streaming Responses                
+        5.2.7 Complete Example                                
+      5.3 LLM Models Configuration                            
+        5.3.1 Overview                                        
+        5.3.2 Configuration Tables                            
+        5.3.3 Helper Functions                                
+        5.3.4 Supported Models                                
+      5.4 LLM Providers                                       
+        5.4.1 Overview                                        
+        5.4.2 Core Provider Functions                         
+        5.4.3 Provider Configurations                         
+        5.4.4 Enhanced Anthropic Support                      
+        5.4.5 Provider Data Structures                        
+        5.4.6 Provider Features                               
+        5.4.7 Provider Rate Limits                            
+        5.4.8 Example Usage                                   
+      5.5 Custom LLM Provider Configuration                   
+        5.5.1 Overview                                        
+        5.5.2 API Reference                                   
+          5.5.2.1 Provider Registration Functions             
+          5.5.2.2 Provider and Model Information Functions    
+          5.5.2.3 Configuration Extraction Functions          
+        5.5.3 Internal Helper Functions                       
+        5.5.4 Provider Templates                              
+        5.5.5 Example: Registering a Custom Provider and Model
+      5.6 LLM Utilities                                       
+        5.6.1 Overview                                        
+        5.6.2 URN Handling                                    
+        5.6.3 Model Capabilities                              
+        5.6.4 Pricing and Cost Estimation                     
+        5.6.5 Contracts                                       
+        5.6.6 Dependencies                                    
+                                                              
+    6 LLM-MD Grammar Specification                            
+      6.1 Overview                                            
+      6.2 Grammar Rules                                       
+        6.2.1 Terminal Definitions                            
+        6.2.2 Top-Level Structure                             
+        6.2.3 Context Messages                                
+        6.2.4 User and Agent Messages                         
+        6.2.5 Message Content                                 
+        6.2.6 Escaped Content                                 
+        6.2.7 Links and Images                                
+        6.2.8 Commands                                        
+        6.2.9 Variable Operations and Assignments             
+        6.2.10 Shell Commands                                 
+        6.2.11 Control Statements                             
+        6.2.12 Comments                                       
+                                                              
+    7 License                                                 
 
 1. Overview
 
@@ -2726,16 +2735,280 @@ Checking model compatibility:
   (define rate-limits (get-provider-rate-limits 'anthropic))             
   (define max-rpm (provider-rate-limits-requests-per-minute rate-limits))
 
-5.5. LLM Utilities
+5.5. Custom LLM Provider Configuration
+
+Anuna Research
 
 5.5.1. Overview
+
+The custom provider module enables dynamic registration of user-defined
+LLM providers and models. This system allows users to configure and use
+new providers and models without modifying the core code of LLM-MD.
+
+5.5.2. API Reference
+
+5.5.2.1. Provider Registration Functions
+
+(register-custom-provider! config-hash) -> (or/c symbol? #f)
+  config-hash : hash?                                       
+
+Registers a custom provider from TOML configuration. Takes a hash table
+containing provider configuration and returns the registered provider
+symbol or #f on error.
+
+Required configuration fields:
+
+* "name" - Provider name (string)
+
+* "endpoint" - API endpoint URL (string)
+
+* "api_key_env" - Environment variable name containing the API key
+  (string)
+
+Optional configuration fields:
+
+* "template" - Template name for common API patterns (string, one of:
+  "openai-like", "anthropic-like")
+
+* "response_path" - Path to extract from response (e.g.,
+  "choices[0].message.content")
+
+* "supported_types" - List of supported content types (default:
+  ’("text-to-text"))
+
+* "api_version" - API version string (default: "2024-01")
+
+* "supports_streaming" - Boolean indicating streaming support (default:
+  #t)
+
+* "features" - List of supported features (default: ’("streaming"))
+
+* "rate_limits" - Hash with rate limiting configuration
+
+  ;; Example usage                                    
+  (define provider-config                             
+    (hash "name" "custom-provider"                    
+          "endpoint" "https://api.example.com/v1/chat"
+          "api_key_env" "CUSTOM_API_KEY"              
+          "template" "openai-like"))                  
+                                                      
+  (register-custom-provider! provider-config)         
+
+(register-custom-model! provider-sym                     
+                        config-hash) -> (or/c string? #f)
+  provider-sym : symbol?                                 
+  config-hash : hash?                                    
+
+Registers a custom model for a provider. Takes a provider symbol and a
+hash table containing model configuration, and returns the model name or
+#f on error.
+
+Required configuration fields:
+
+* "name" - Model name (string)
+
+Optional configuration fields:
+
+* "context_window" - Maximum context window size (number, default: 8192)
+
+* "capabilities" - List of model capabilities (default:
+  ’("text-to-text"))
+
+* "io-types" - List of supported input/output types (default: ’("text"))
+
+* "release_date" - Release date string (default: "2024-01-01")
+
+* "version" - Model version string (default: "1.0")
+
+* "pricing" - Hash with pricing information
+
+  ;; Example usage                                      
+  (define model-config                                  
+    (hash "name" "custom-model"                         
+          "context_window" 16384                        
+          "pricing" (hash "input_price" 0.001           
+                          "output_price" 0.002          
+                          "currency" "USD")))           
+                                                        
+  (register-custom-model! 'custom-provider model-config)
+
+(extract-providers-from-context toml-data) -> void?
+  toml-data : hash?                                
+
+Extracts and registers providers and models from context TOML data. This
+function examines the provided hash for provider and model definitions
+and registers them automatically.
+
+The function looks for the following sections in the TOML data:
+
+* "provider" - A single provider configuration
+
+* "model" - A single model configuration
+
+* "providers" - A list of provider configurations
+
+* "models" - A list of model configurations
+
+  ;; Example usage                                                    
+  (define context-toml                                                
+    (hash "provider" (hash "name" "custom-provider"                   
+                          "endpoint" "https://api.example.com/v1/chat"
+                          "api_key_env" "CUSTOM_API_KEY")             
+          "models" (list (hash "name" "model-a"                       
+                              "provider" "custom-provider"            
+                              "context_window" 16384)                 
+                        (hash "name" "model-b"                        
+                              "provider" "custom-provider"            
+                              "context_window" 32768))))              
+                                                                      
+  (extract-providers-from-context context-toml)                       
+
+(remove-custom-provider! provider-sym) -> boolean?
+  provider-sym : symbol?                          
+
+Removes a custom provider and all its associated models. Returns #t if
+the provider was found and removed, #f otherwise.
+
+  ;; Example usage                          
+  (remove-custom-provider! 'custom-provider)
+
+(remove-custom-model! model-name) -> boolean?
+  model-name : string?                       
+
+Removes a custom model. Returns #t if the model was found and removed,
+#f otherwise.
+
+  ;; Example usage                     
+  (remove-custom-model! "custom-model")
+
+5.5.2.2. Provider and Model Information Functions
+
+(list-custom-providers) -> (listof symbol?)
+
+Lists all registered custom providers.
+
+  ;; Example usage                                                   
+  (list-custom-providers) ; => '(custom-provider-1 custom-provider-2)
+
+(list-custom-models provider-sym) -> (listof string?)
+  provider-sym : symbol?                             
+
+Lists all registered custom models for a provider.
+
+  ;; Example usage                                                 
+  (list-custom-models 'custom-provider) ; => '("model-a" "model-b")
+
+5.5.2.3. Configuration Extraction Functions
+
+(extract-provider-config toml-data) -> (or/c hash? #f)
+  toml-data : hash?                                   
+
+Extracts provider configuration from TOML data. Returns a hash of
+provider configuration or #f if not found.
+
+  ;; Example usage                                                    
+  (define toml-data                                                   
+    (hash "provider" (hash "name" "custom-provider"                   
+                          "endpoint" "https://api.example.com/v1/chat"
+                          "api_key_env" "CUSTOM_API_KEY")))           
+                                                                      
+  (extract-provider-config toml-data)                                 
+
+(extract-model-config toml-data) -> (or/c hash? #f)
+  toml-data : hash?                                
+
+Extracts model configuration from TOML data. Returns a hash of model
+configuration or #f if not found.
+
+  ;; Example usage                              
+  (define toml-data                             
+    (hash "model" (hash "name" "custom-model"   
+                       "context_window" 16384)))
+                                                
+  (extract-model-config toml-data)              
+
+5.5.3. Internal Helper Functions
+
+The module also provides several internal helper functions that support
+the public API. These functions handle tasks such as response parsing,
+validation, and template management.
+
+(create-response-parser response-path) -> procedure?
+  response-path : string?                           
+
+Creates a response parser function based on a path expression. Takes a
+path string (e.g., "choices[0].message.content") and returns a function
+that extracts content from response objects following that path.
+
+  ;; Example usage                                                             
+  (define parser (create-response-parser "data.results[0].content"))           
+  (define response (hash 'data (hash 'results (list (hash 'content "Hello")))))
+  (parser response) ; => "Hello"                                               
+
+(validate-provider-config config-hash) -> (or/c string? #f)
+  config-hash : hash?                                      
+
+Validates provider configuration. Returns an error message string or #f
+if the configuration is valid.
+
+(validate-model-config config-hash) -> (or/c string? #f)
+  config-hash : hash?                                   
+
+Validates model configuration. Returns an error message string or #f if
+the configuration is valid.
+
+5.5.4. Provider Templates
+
+The module includes built-in templates for common API patterns:
+
+* openai-like - Template for OpenAI-compatible APIs
+
+* anthropic-like - Template for Anthropic Claude-compatible APIs
+
+These templates provide default implementations for:
+
+* Headers generation
+
+* Request formatting
+
+* Response parsing
+
+5.5.5. Example: Registering a Custom Provider and Model
+
+  ;; 1. Create provider configuration                              
+  (define provider-config                                          
+    (hash "name" "my-custom-llm"                                   
+          "endpoint" "https://api.my-llm-service.com/v1/chat"      
+          "api_key_env" "MY_LLM_API_KEY"                           
+          "template" "openai-like"))                               
+                                                                   
+  ;; 2. Register the provider                                      
+  (define provider-sym (register-custom-provider! provider-config))
+                                                                   
+  ;; 3. Create model configuration                                 
+  (define model-config                                             
+    (hash "name" "my-custom-model"                                 
+          "context_window" 32768                                   
+          "capabilities" '("text-to-text" "function-calling")      
+          "pricing" (hash "input_price" 0.0005                     
+                          "output_price" 0.0015                    
+                          "currency" "USD")))                      
+                                                                   
+  ;; 4. Register the model                                         
+  (register-custom-model! provider-sym model-config)               
+                                                                   
+  ;; 5. Now the custom provider and model can be used with LLM-MD  
+
+5.6. LLM Utilities
+
+5.6.1. Overview
 
 This module provides utility functions for working with LLM (Language
 Learning Model) URNs, model capabilities, and cost estimation. It
 includes validation, parsing, and analysis tools for LLM-related
 operations.
 
-5.5.2. URN Handling
+5.6.2. URN Handling
 
 (validate-urn urn) -> boolean?
   urn : llm-urn?              
@@ -2774,7 +3047,7 @@ Example:
   (parse-llm-urn "invalid")             
   ; => raises error                     
 
-5.5.3. Model Capabilities
+5.6.3. Model Capabilities
 
 (get-model-types model) -> (listof symbol?)
   model : string?                          
@@ -2804,7 +3077,7 @@ Example:
   (model-supports-type? "gpt-4" 'invalid-type)
   ; => #f                                     
 
-5.5.4. Pricing and Cost Estimation
+5.6.4. Pricing and Cost Estimation
 
 (get-model-pricing model) -> (or/c model-pricing? #f)
   model : string?                                    
@@ -2844,7 +3117,7 @@ Example:
   (estimate-cost "invalid-model" 1000 500)
   ; => #f                                 
 
-5.5.5. Contracts
+5.6.5. Contracts
 
 All exported functions are protected by contracts:
 
@@ -2861,7 +3134,7 @@ All exported functions are protected by contracts:
 * estimate-cost: (-> string? exact-nonnegative-integer?
   exact-nonnegative-integer? (or/c real? #f))
 
-5.5.6. Dependencies
+5.6.6. Dependencies
 
 This module requires:
 
