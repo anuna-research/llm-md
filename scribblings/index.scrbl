@@ -50,10 +50,60 @@
 
 @nested[#:style 'inset]{
   @italic{This is an alpha release. The API may change significantly.}
+  
+  @bold{Usage:} @tt{llm-md [ <option> ... ] [<file-arg>]}
+  
+  @bold{Options:}
+  
+  @nested{
+    @tt{-i <file-path>, --input <file-path>}
+    @linebreak{}
+    @hspace[2]Input LLM-MD file to process
+    
+    @tt{-p, --parse}
+    @linebreak{}
+    @hspace[2]Only parse and print AST (don't evaluate)
+    
+    @tt{-o <file-path>, --output <file-path>}
+    @linebreak{}
+    @hspace[2]Save output to specified file
+    
+    @tt{--no-append}
+    @linebreak{}
+    @hspace[2]Don't append response to input file (responses are appended by default)
+    
+    @tt{-d, --debug}
+    @linebreak{}
+    @hspace[2]Show detailed error information including stack traces
+    
+    @tt{--provider <provider-name>}
+    @linebreak{}
+    @hspace[2]LLM provider to use (anthropic, openai)
+    
+    @tt{--model <model-name>}
+    @linebreak{}
+    @hspace[2]Model to use (defaults to provider's default model)
+    
+    @tt{--help, -h}
+    @linebreak{}
+    @hspace[2]Show this help
+    
+    @tt{--}
+    @linebreak{}
+    @hspace[2]Do not treat any remaining argument as a switch (at this level)
+  }
+  
+  @para{Multiple single-letter switches can be combined after one @tt{-}. For example, @tt{-h-} is the same as @tt{-h --}.}
+  
+  @bold{Build Instructions:}
+  
+  @para{To build the executable from source:}
+  
   @codeblock|{
-     llm-md -i ./input.md
+    raco exe -o llm-md main.rkt
   }|
-  @hyperlink["https://gitlab.com/anuna/llm-md"]{llm-md git repo}        
+  
+  @hyperlink["https://gitlab.com/anuna/llm-md"]{llm-md git repo}
 }
 
 @table-of-contents[]

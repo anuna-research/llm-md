@@ -3,11 +3,26 @@
 Hugo O'Connor
 
 _This is an alpha release. The API may change significantly._
-
+**Usage:** `llm-md [ <option> ... ] [<file-arg>]`
+**Options:**
+`-i <file-path>, –input <file-path>`     Input LLM-MD file to process
+`-p, –parse`     Only parse and print AST (don’t evaluate)
+`-o <file-path>, –output <file-path>`     Save output to specified file
+`–no-append`     Don’t append response to input file (responses are
+appended by default)
+`-d, –debug`     Show detailed error information including stack traces
+`–provider <provider-name>`     LLM provider to use (anthropic, openai)
+`–model <model-name>`     Model to use (defaults to provider’s default
+model)
+`–help, -h`     Show this help
+`–`     Do not treat any remaining argument as a switch (at this level)
+Multiple single-letter switches can be combined after one `-`. For
+example, `-h-` is the same as `-h –`.
+**Build Instructions:**
+To build the executable from source:
 ```racket
-llm-md -i ./input.md
+raco exe -o llm-md main.rkt
 ```
-
 [llm-md git repo](https://gitlab.com/anuna/llm-md)
 
     1 Overview                                   
