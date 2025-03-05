@@ -233,10 +233,10 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
 @subsection{Commands}
 
 @BNF[(list @nonterm{llm-md-command}
-           @BNF-seq[@litchar|{{}| 
+           @BNF-seq[@litchar|{{{}| 
                     @optional[@nonterm{force-modifier}]
                     @nonterm{command-content} 
-                    @litchar|{}}|])
+                    @litchar|{}}}|])
      (list @nonterm{force-modifier}
            @litchar|{!!}|)
      (list @nonterm{command-content}

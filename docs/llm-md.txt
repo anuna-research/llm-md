@@ -2963,7 +2963,7 @@ Agent message content is treated as plain text:
 
 6.2.8. Commands
 
- >llm-md-command<  ::= { [>force-modifier<] >command-content< }                                                                                               
+ >llm-md-command<  ::= {{ [>force-modifier<] >command-content< }}                                                                                             
  >force-modifier<  ::= !!                                                                                                                                     
  >command-content< ::= >control-statement<  |  >assignment<  |  >variable-operation<  |  >shell-command<  |  ??  |  >comment<  |  @ >variable-name<  |  >text<
 

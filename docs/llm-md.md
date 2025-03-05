@@ -3429,7 +3429,7 @@ Agent message content is treated as plain text:
 
 #### 6.2.8. Commands
 
- <_llm-md-command_> ` ::= ``{` \[<_force-modifier_>\] <_command-content_> `}`                                                                                                               
+ <_llm-md-command_> ` ::= ``{{` \[<_force-modifier_>\] <_command-content_> `}}`                                                                                                             
  <_force-modifier_> ` ::= ``!!`                                                                                                                                                             
  <_command-content_>` ::= `<_control-statement_>`  |  `<_assignment_>`  |  `<_variable-operation_>`  |  `<_shell-command_>`  |  ??  |  `<_comment_>`  |  @` <_variable-name_>`  |  `<_text_>
 
