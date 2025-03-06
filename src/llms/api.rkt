@@ -330,22 +330,12 @@
     ;; Print the response for debugging
     (displayln response-data)
 
+    ;; Get the response parser from the provider config
+    (define parse-response-fn (provider-config-parse-response-fn config))
+
     ;; If we have a valid JSON response with content, use it
     (define result
       (cond
-        ;; Handle Anthropic specific response format
-        [(and (eq? provider 'anthropic)
-              (hash? response-data)
-              (hash-has-key? response-data 'content))
-         ;; We have content, even if status code was an error
-         (define content-blocks (hash-ref response-data 'content))
-         (cond
-           [(and (pair? content-blocks)
-                 (hash? (car content-blocks))
-                 (hash-has-key? (car content-blocks) 'text))
-            (hash-ref (car content-blocks) 'text)]
-           [else "Error: Unable to extract text from response"])]
-
         ;; Handle streaming response
         [(and streaming? (provider-config-supports-streaming? config))
          (define channel (make-async-channel))
@@ -354,14 +344,15 @@
          (displayln "Stream response initiated")
          channel]
 
-        ;; Try standard response parsing
+        ;; Use the provider's response parser for non-streaming responses
         [(hash? response-data)
          (with-handlers ([exn:fail?
                           (λ (e)
-                            (displayln "Failed to parse response with standard parser")
+                            (displayln "Failed to parse response with provider parser")
+                            (displayln (exn-message e))
                             (displayln response-body)
                             "Error: Unable to parse provider response")])
-           ((provider-config-parse-response-fn config) response-data))]
+           (parse-response-fn response-data))]
 
         ;; If we can't parse it as JSON, handle as error
         [else

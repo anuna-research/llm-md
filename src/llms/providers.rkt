@@ -175,25 +175,67 @@
                               "assistant"
                               "user")
                     'content (hash-ref msg 'content)))))
-    ;; Response parsing logic (unchanged)
+    ;; Response parsing logic with thinking content included
     (λ (response)
       (cond
-        ;; Handle standard Claude response format
+        ;; Handle Claude API format with content array
         [(hash-has-key? response 'content)
          (define content-blocks (hash-ref response 'content))
          (cond
-           [(and (pair? content-blocks)
-                 (hash? (car content-blocks))
-                 (hash-has-key? (car content-blocks) 'text))
-            (hash-ref (car content-blocks) 'text)]
-           [else "No valid content in response"])]
+           [(pair? content-blocks)
+            ;; Extract thinking content (typically just one thinking block)
+            (define thinking-content
+              (let ([thinking-blocks
+                     (for/list ([block content-blocks]
+                                #:when (and (hash? block)
+                                            (hash-has-key? block 'type)
+                                            (equal? (hash-ref block 'type) "thinking")
+                                            (hash-has-key? block 'thinking)))
+                       (hash-ref block 'thinking))])
+                (if (null? thinking-blocks)
+                    ""
+                    (string-join thinking-blocks "\n\n"))))
 
-        ;; Handle legacy completion format just in case
+            ;; Extract text content
+            (define text-content
+              (let ([text-blocks
+                     (for/list ([block content-blocks]
+                                #:when (and (hash? block)
+                                            (hash-has-key? block 'type)
+                                            (equal? (hash-ref block 'type) "text")
+                                            (hash-has-key? block 'text)))
+                       (hash-ref block 'text))])
+                (if (null? text-blocks)
+                    ;; Try older format where first block directly has text
+                    (if (and (pair? content-blocks)
+                             (hash? (car content-blocks))
+                             (hash-has-key? (car content-blocks) 'text))
+                        (hash-ref (car content-blocks) 'text)
+                        "No text content found in response")
+                    (string-join text-blocks "\n\n"))))
+
+            ;; Combine thinking and response with appropriate headers
+            (cond
+              [(string=? thinking-content "")
+               (string-append text-content)]
+              [(string=? text-content "No text content found in response")
+               (string-append  "```thinking\n\n"
+                              thinking-content
+                              "/n```")]
+              [else
+               (string-append "```thinking\n\n"
+                              thinking-content
+                              "\n```\n\n"
+                              text-content)])]
+           [else "No valid content blocks in response"])]
+
+        ;; Handle legacy completion format
         [(hash-has-key? response 'completion)
          (hash-ref response 'completion)]
 
         ;; If we can't find the expected fields
-        [else (pretty-print response)]))
+        [else
+         (pretty-format response)]))
 
     '(text-to-text image-to-text multimodal)
     "2024-01"
