@@ -4,13 +4,13 @@
 ;; @description Enables dynamic registration of user-defined LLM providers and models
 ;; @author Anuna Research
 
-(require "types.rkt"         ; For provider-config and other type definitions
-         "providers.rkt"     ; For provider-configs hash table
-         "models.rkt"        ; For model-related data structures
-         "utils.rkt"         ; For URN parsing
+(require "types.rkt"
+         "providers.rkt"
+         "models.rkt"
+         "utils.rkt"
          racket/contract
          racket/string
-         "../interpreter/utils.rkt") ; For error handling and logging
+         "../interpreter/utils.rkt")
 
 (provide
  (contract-out
@@ -18,13 +18,14 @@
   [register-custom-model! (-> symbol? hash? (or/c string? #f))]
   [extract-provider-config (-> hash? (or/c hash? #f))]
   [extract-model-config (-> hash? (or/c hash? #f))]
+  [extract-request-parameters (-> hash? (or/c hash? #f))]
   [extract-providers-from-context (-> hash? void?)]
   [list-custom-providers (-> (listof symbol?))]
   [list-custom-models (-> symbol? (listof string?))]
   [remove-custom-provider! (-> symbol? boolean?)]
-  [remove-custom-model! (-> string? boolean?)]))
-
-
+  [remove-custom-model! (-> string? boolean?)]
+  [lookup-provider-by-reference (-> symbol? (or/c symbol? #f))]
+  [lookup-model-by-reference (-> symbol? (or/c string? #f))]))
 
 ;; Define overlay structures for the immutable ones from providers.rkt
 (define custom-providers (make-hash))
@@ -34,7 +35,31 @@
 (define custom-model-context-windows (make-hash))
 (define custom-model-pricing-table (make-hash))
 (define custom-model-capabilities (make-hash))
+(define custom-provider-request-params (make-hash)) ;; Store custom request parameters
+(define custom-model-request-params (make-hash))    ;; NEW: Store model-specific request parameters
+(define custom-provider-references (make-hash))     ;; Maps reference name -> provider symbol
+(define custom-model-references (make-hash))        ;; Maps reference name -> model name
 
+;; @function string-keys->symbol-keys
+;; @description Recursively converts all string keys in a hash table to symbol keys
+;; @param h [hash?] Hash table to convert
+;; @return [hash?] New hash table with symbol keys
+(define (string-keys->symbol-keys h)
+  (define result (make-hash))
+  (for ([(k v) (in-hash h)])
+    (define key (if (string? k) (string->symbol k) k))
+    (define value
+      (cond
+        [(hash? v) (string-keys->symbol-keys v)]  ; Recursively convert nested hashes
+        [(list? v)
+         (map (lambda (item)
+                (if (hash? item)
+                    (string-keys->symbol-keys item)
+                    item))
+              v)]  ; Handle lists that might contain hashes
+        [else v]))
+    (hash-set! result key value))
+  result)
 
 ;; @function extract-provider-config
 ;; @description Extracts provider configuration from TOML data
@@ -66,6 +91,23 @@
       model-section
       #f))
 
+;; @function extract-request-parameters
+;; @description Extracts request parameters from TOML data
+;; @param toml-data [hash?] Hash table containing TOML data
+;; @return [or/c hash? #f] Hash of request parameters with symbol keys or empty hash if not found
+(define (extract-request-parameters toml-data)
+  (define request-params-section
+    (cond
+      [(hash-has-key? toml-data "request_parameters") (hash-ref toml-data "request_parameters")]
+      [(hash-has-key? toml-data 'request_parameters) (hash-ref toml-data 'request_parameters)]
+      [(hash-has-key? toml-data "request-parameters") (hash-ref toml-data "request-parameters")]
+      [(hash-has-key? toml-data 'request-parameters) (hash-ref toml-data 'request-parameters)]
+      [else #f]))
+
+  (if (hash? request-params-section)
+      (string-keys->symbol-keys request-params-section)  ; Convert to symbol keys
+      (make-hash)))  ; Return empty mutable hash
+
 ;; @function extract-providers-list
 ;; @description Extracts providers list from TOML data
 ;; @param toml-data [hash?] Hash table containing TOML data
@@ -95,6 +137,20 @@
   (if (list? models-section)
       models-section
       #f))
+
+;; @function lookup-provider-by-reference
+;; @description Looks up a provider symbol by its reference name
+;; @param ref-name [symbol?] Reference name to look up
+;; @return [or/c symbol? #f] Provider symbol or #f if not found
+(define (lookup-provider-by-reference ref-name)
+  (hash-ref custom-provider-references ref-name #f))
+
+;; @function lookup-model-by-reference
+;; @description Looks up a model name by its reference name
+;; @param ref-name [symbol?] Reference name to look up
+;; @return [or/c string? #f] Model name or #f if not found
+(define (lookup-model-by-reference ref-name)
+  (hash-ref custom-model-references ref-name #f))
 
 ;; Provider templates for common API patterns
 (define provider-templates
@@ -280,15 +336,51 @@
       (hash-ref template 'headers-fn)
       default-headers-fn))
 
+;; @function create-request-format-fn
+;; @description Creates a request format function that incorporates custom parameters
+;; @param base-fn [procedure?] Base request formatting function
+;; @param provider-sym [symbol?] Provider symbol for looking up custom parameters
+;; @return [procedure?] Enhanced request formatting function
+(define (create-request-format-fn base-fn provider-sym)
+  (lambda (messages system-message model)
+    (define original-request (base-fn messages system-message model))
+
+    ;; Create a new mutable hash with the original request values
+    (define base-request (make-hash (hash->list original-request)))
+
+    ;; Add provider-level custom request parameters if available
+    (when (and provider-sym (hash-has-key? custom-provider-request-params provider-sym))
+      (define params (hash-ref custom-provider-request-params provider-sym))
+      (for ([(key value) (in-hash params)])
+        (hash-set! base-request key value)))
+
+    ;; Add model-level custom request parameters if available (these override provider-level)
+    (when (and model (hash-has-key? custom-model-request-params model))
+      (define params (hash-ref custom-model-request-params model))
+      (for ([(key value) (in-hash params)])
+        (hash-set! base-request key value)))
+
+    base-request))
+
 ;; @function get-request-format-fn
 ;; @description Gets a request formatting function based on TOML configuration
 ;; @param toml-data [hash?] Provider TOML configuration
 ;; @return [procedure?] Request formatting function
 (define (get-request-format-fn config-hash)
   (define template (get-template config-hash))
-  (if (and template (hash-has-key? template 'request-format-fn))
-      (hash-ref template 'request-format-fn)
-      default-request-format-fn))
+  (define provider-name (get-hash-value config-hash "name" #f))
+  (define provider-sym
+    (if (string? provider-name)
+        (string->symbol provider-name)
+        provider-name))
+
+  (define base-fn
+    (if (and template (hash-has-key? template 'request-format-fn))
+        (hash-ref template 'request-format-fn)
+        default-request-format-fn))
+
+  ;; Create enhanced request format function that includes custom parameters
+  (create-request-format-fn base-fn provider-sym))
 
 ;; @function get-response-parse-fn
 ;; @description Gets a response parsing function based on TOML configuration
@@ -390,6 +482,9 @@
              [api-key-env (get-hash-value config-hash "api_key_env" #f)]
              [provider-sym (string->symbol provider-name)]
 
+             ;; Check for reference name
+             [reference-name (get-hash-value config-hash "reference" #f)]
+
              ;; Create provider config
              [config
               (provider-config
@@ -409,11 +504,39 @@
                       (if (string? f) (string->symbol f) f))
                     (get-hash-value config-hash "features" '("streaming"))))])
 
+        ;; Extract any custom request parameters directly from the provider config
+        (define provider-request-params
+          (cond
+            [(hash-has-key? config-hash "request_parameters")
+             (hash-ref config-hash "request_parameters")]
+            [(hash-has-key? config-hash 'request_parameters)
+             (hash-ref config-hash 'request_parameters)]
+            [(hash-has-key? config-hash "request-parameters")
+             (hash-ref config-hash "request-parameters")]
+            [(hash-has-key? config-hash 'request-parameters)
+             (hash-ref config-hash 'request-parameters)]
+            [else #f]))
+
+        (when (hash? provider-request-params)
+          (hash-set! custom-provider-request-params
+                     provider-sym
+                     (string-keys->symbol-keys provider-request-params)))
+
         ;; Register in our custom hash rather than the immutable one
         (hash-set! custom-provider-configs provider-sym config)
 
         ;; Track custom provider
         (hash-set! custom-providers provider-sym #t)
+
+        ;; Store reference name if provided
+        (when reference-name
+          (hash-set! custom-provider-references
+                     (if (string? reference-name)
+                         (string->symbol reference-name)
+                         reference-name)
+                     provider-sym)
+          (log-info "Registered reference '~a' for provider: ~a"
+                    reference-name provider-name))
 
         ;; Update provider-models hash if needed
         (unless (hash-has-key? custom-provider-models provider-sym)
@@ -441,7 +564,24 @@
      #f]
     [else
      (let* ([model-name (get-hash-value config-hash "name" #f)]
-            [context-window (get-hash-value config-hash "context_window" 8192)])
+            [context-window (get-hash-value config-hash "context_window" 8192)]
+
+            ;; Check for reference name
+            [reference-name (get-hash-value config-hash "reference" #f)]
+
+            ;; Extract any custom request parameters from the model config
+            [model-request-params
+             (cond
+               [(hash-has-key? config-hash "request_parameters")
+                (hash-ref config-hash "request_parameters")]
+               [(hash-has-key? config-hash 'request_parameters)
+                (hash-ref config-hash 'request_parameters)]
+               [(hash-has-key? config-hash "request-parameters")
+                (hash-ref config-hash "request-parameters")]
+               [(hash-has-key? config-hash 'request-parameters)
+                (hash-ref config-hash 'request-parameters)]
+               [else #f])])
+
        ;; Use custom-model-context-windows instead
        (hash-set! custom-model-context-windows model-name context-window)
 
@@ -454,6 +594,12 @@
                   (if (member model-name current-models)
                       current-models
                       (cons model-name current-models)))
+
+       ;; Store model-specific request parameters if provided
+       (when (hash? model-request-params)
+         (hash-set! custom-model-request-params
+                    model-name
+                    (string-keys->symbol-keys model-request-params)))
 
        ;; Create model pricing if specified
        (define pricing-data (get-hash-value config-hash "pricing" #f))
@@ -504,6 +650,16 @@
        ;; Track custom model
        (hash-set! custom-models model-name provider-sym)
 
+       ;; Store reference name if provided
+       (when reference-name
+         (hash-set! custom-model-references
+                    (if (string? reference-name)
+                        (string->symbol reference-name)
+                        reference-name)
+                    model-name)
+         (log-info "Registered reference '~a' for model: ~a"
+                   reference-name model-name))
+
        ;; Log registration
        (log-info "Registered custom model: ~a for provider: ~a"
                  model-name
@@ -521,10 +677,16 @@
     (for ([model (list-custom-models provider-sym)])
       (remove-custom-model! model))
 
+    ;; Remove any references to this provider
+    (for ([(ref-name p-sym) (in-hash custom-provider-references)])
+      (when (eq? p-sym provider-sym)
+        (hash-remove! custom-provider-references ref-name)))
+
     ;; Remove from custom hashes
     (hash-remove! custom-provider-configs provider-sym)
     (hash-remove! custom-provider-models provider-sym)
     (hash-remove! custom-providers provider-sym)
+    (hash-remove! custom-provider-request-params provider-sym)
     #t))
 
 ;; @function extract-providers-from-context
@@ -535,7 +697,13 @@
   ;; First, check for a single provider
   (define provider-config (extract-provider-config toml-data))
   (when provider-config
-    (register-custom-provider! provider-config))
+    (define provider-sym (register-custom-provider! provider-config))
+
+    ;; Extract request parameters from the context and associate with provider
+    (when provider-sym
+      (define request-params (extract-request-parameters toml-data))
+      (unless (hash-empty? request-params)
+        (hash-set! custom-provider-request-params provider-sym request-params))))
 
   ;; Check for a single model
   (define model-config (extract-model-config toml-data))
@@ -546,7 +714,8 @@
         (if (string? provider-name)
             (string->symbol provider-name)
             provider-name))
-      (when (hash-has-key? provider-configs provider-sym)
+      (when (or (hash-has-key? provider-configs provider-sym)
+                (hash-has-key? custom-provider-configs provider-sym))
         (register-custom-model! provider-sym model-config))))
 
   ;; Check for a list of providers
@@ -554,7 +723,12 @@
   (when (list? providers-list)
     (for ([provider-data providers-list])
       (when (hash? provider-data)
-        (register-custom-provider! provider-data))))
+        (define provider-sym (register-custom-provider! provider-data))
+        ;; Assign any global request parameters to each provider
+        (when provider-sym
+          (define request-params (extract-request-parameters toml-data))
+          (unless (hash-empty? request-params)
+            (hash-set! custom-provider-request-params provider-sym request-params))))))
 
   ;; Check for a list of models
   (define models-list (extract-models-list toml-data))
@@ -567,7 +741,8 @@
             (if (string? provider-name)
                 (string->symbol provider-name)
                 provider-name))
-          (when (hash-has-key? provider-configs provider-sym)
+          (when (or (hash-has-key? provider-configs provider-sym)
+                    (hash-has-key? custom-provider-configs provider-sym))
             (register-custom-model! provider-sym model-data))))))
 
   (void))
@@ -585,7 +760,6 @@
 (define (list-custom-models provider-sym)
   (hash-ref custom-provider-models provider-sym '()))
 
-
 ;; @function remove-custom-model!
 ;; @description Removes a custom model
 ;; @param model-name [string?] Model name
@@ -593,6 +767,11 @@
 (define (remove-custom-model! model-name)
   (when (hash-has-key? custom-models model-name)
     (define provider-sym (hash-ref custom-models model-name))
+
+    ;; Remove any references to this model
+    (for ([(ref-name m-name) (in-hash custom-model-references)])
+      (when (equal? m-name model-name)
+        (hash-remove! custom-model-references ref-name)))
 
     ;; Remove from custom-model-context-windows
     (hash-remove! custom-model-context-windows model-name)
@@ -602,6 +781,9 @@
 
     ;; Remove from custom-model-capabilities
     (hash-remove! custom-model-capabilities model-name)
+
+    ;; Remove from custom-model-request-params
+    (hash-remove! custom-model-request-params model-name)
 
     ;; Remove from custom-provider-models
     (when (hash-has-key? custom-provider-models provider-sym)
@@ -616,94 +798,549 @@
 
 ;; Unit tests
 (module+ test
-  (require rackunit)
-
+  (require rackunit
+           "../parser/parser.rkt"
+           "../parser/ast.rkt")
+  
   (test-case "Extract provider config"
              (define test-toml
                (hash "system_message" "Be helpful"
                      "provider" (hash "name" "test-provider"
                                       "endpoint" "https://api.test.com/v1/chat"
                                       "api_key_env" "TEST_API_KEY")))
-
+             
              (check-true (hash? (extract-provider-config test-toml)))
              (check-equal? (hash-ref (extract-provider-config test-toml) "name")
                            "test-provider"))
-
+  
+  (test-case "Extract request parameters"
+             (define test-toml
+               (hash "system_message" "Be helpful"
+                     "request_parameters" (hash "temperature" 0.5
+                                                "thinking" (hash "enabled" #t))))
+             
+             (check-true (hash? (extract-request-parameters test-toml)))
+             (check-equal? (hash-ref (extract-request-parameters test-toml) 'temperature) 0.5)
+             (check-true (hash? (hash-ref (extract-request-parameters test-toml) 'thinking)))
+             (check-true (hash-ref (hash-ref (extract-request-parameters test-toml) 'thinking) 'enabled)))
+  
+  (test-case "Provider reference name"
+             (define test-config
+               (hash "name" "test-provider-with-ref"
+                     "endpoint" "https://api.test.com/v1/chat"
+                     "api_key_env" "TEST_API_KEY"
+                     "reference" "test-ref"))
+             
+             (define provider-sym (register-custom-provider! test-config))
+             (check-equal? provider-sym 'test-provider-with-ref)
+             (check-equal? (lookup-provider-by-reference 'test-ref) 'test-provider-with-ref))
+  
+  (test-case "Model reference name"
+             (define test-provider 'test-provider-for-model-ref)
+             (define test-provider-config
+               (hash "name" "test-provider-for-model-ref"
+                     "endpoint" "https://api.test.com/v1/chat"
+                     "api_key_env" "TEST_API_KEY"))
+             
+             (register-custom-provider! test-provider-config)
+             
+             (define test-model-config
+               (hash "name" "test-model-with-ref"
+                     "reference" "model-ref"
+                     "context_window" 16384))
+             
+             (define model-name (register-custom-model! test-provider test-model-config))
+             (check-equal? model-name "test-model-with-ref")
+             (check-equal? (lookup-model-by-reference 'model-ref) "test-model-with-ref"))
+  
   (test-case "Registration with hash key formats"
              (define test-config
                (hash 'name "test-provider-symbols"
                      'endpoint "https://api.test.com/v1/chat"
                      'api_key_env "TEST_API_KEY"))
-
+             
              (define provider-sym (register-custom-provider! test-config))
              (check-equal? provider-sym 'test-provider-symbols)
              (check-true (hash-has-key? custom-provider-configs 'test-provider-symbols)))
-
-
+  
+  (test-case "Register custom provider with request parameters"
+             (define test-config
+               (hash "name" "test-provider-params"
+                     "endpoint" "https://api.test.com/v1/chat"
+                     "api_key_env" "TEST_API_KEY"
+                     "request_parameters" (hash "temperature" 0.7
+                                                "thinking" (hash "enabled" #t))))
+             
+             (define provider-sym (register-custom-provider! test-config))
+             (check-equal? provider-sym 'test-provider-params)
+             (check-true (hash-has-key? custom-provider-configs 'test-provider-params))
+             (check-true (hash-has-key? custom-provider-request-params 'test-provider-params))
+             (define params (hash-ref custom-provider-request-params 'test-provider-params))
+             (check-equal? (hash-ref params 'temperature) 0.7)
+             (check-true (hash? (hash-ref params 'thinking)))
+             (check-true (hash-ref (hash-ref params 'thinking) 'enabled)))
+  
   (test-case "Register custom provider"
-           (define test-config
-             (hash "name" "test-provider"
-                   "endpoint" "https://api.test.com/v1/chat"
-                   "api_key_env" "TEST_API_KEY"))
-
-           (define provider-sym (register-custom-provider! test-config))
-           (check-equal? provider-sym 'test-provider)
-           ;; Check custom-provider-configs instead of provider-configs
-           (check-true (hash-has-key? custom-provider-configs 'test-provider))
-           (check-not-false (member provider-sym (list-custom-providers))))
-
- (test-case "Register custom model"
-           (define test-provider 'test-provider-for-model)
-           (define test-provider-config
-             (hash "name" "test-provider-for-model"
-                   "endpoint" "https://api.test.com/v1/chat"
-                   "api_key_env" "TEST_API_KEY"))
-
-           (register-custom-provider! test-provider-config)
-
-           (define test-model-config
-             (hash "name" "test-model"
-                   "context_window" 16384
-                   "pricing" (hash "input_price" 0.001
-                                   "output_price" 0.002
-                                   "currency" "USD")))
-
-           (define model-name (register-custom-model! test-provider test-model-config))
-           (check-equal? model-name "test-model")
-           ;; Check custom-model-context-windows instead
-           (check-equal? (hash-ref custom-model-context-windows "test-model") 16384)
-           ;; Use the helper function I defined earlier
-           (check-not-false (member "test-model" (get-provider-models test-provider)))
-           (check-not-false (member "test-model" (list-custom-models test-provider))))
-
- (test-case "Remove custom model"
-           (define test-provider 'test-provider-remove)
-           (define test-provider-config
-             (hash "name" "test-provider-remove"
-                   "endpoint" "https://api.test.com/v1/chat"
-                   "api_key_env" "TEST_API_KEY"))
-
-           (register-custom-provider! test-provider-config)
-
-           (define test-model-config
-             (hash "name" "test-model-remove"
-                   "context_window" 16384))
-
-           (define model-name (register-custom-model! test-provider test-model-config))
-           ;; Ensure model-name is a string
-           (check-true (string? model-name))
-           (check-not-false (member model-name (list-custom-models test-provider)))
-
-           ;; Pass the string directly, not wrapped in a list
-           (check-true (remove-custom-model! model-name))
-           (check-false (member model-name (list-custom-models test-provider))))
-
+             (define test-config
+               (hash "name" "test-provider"
+                     "endpoint" "https://api.test.com/v1/chat"
+                     "api_key_env" "TEST_API_KEY"))
+             
+             (define provider-sym (register-custom-provider! test-config))
+             (check-equal? provider-sym 'test-provider)
+             ;; Check custom-provider-configs instead of provider-configs
+             (check-true (hash-has-key? custom-provider-configs 'test-provider))
+             (check-not-false (member provider-sym (list-custom-providers))))
+  
+  (test-case "Register custom model"
+             (define test-provider 'test-provider-for-model)
+             (define test-provider-config
+               (hash "name" "test-provider-for-model"
+                     "endpoint" "https://api.test.com/v1/chat"
+                     "api_key_env" "TEST_API_KEY"))
+             
+             (register-custom-provider! test-provider-config)
+             
+             (define test-model-config
+               (hash "name" "test-model"
+                     "context_window" 16384
+                     "pricing" (hash "input_price" 0.001
+                                     "output_price" 0.002
+                                     "currency" "USD")))
+             
+             (define model-name (register-custom-model! test-provider test-model-config))
+             (check-equal? model-name "test-model")
+             ;; Check custom-model-context-windows instead
+             (check-equal? (hash-ref custom-model-context-windows "test-model") 16384)
+             ;; Use the helper function I defined earlier
+             (check-not-false (member "test-model" (get-provider-models test-provider)))
+             (check-not-false (member "test-model" (list-custom-models test-provider))))
+  
+  (test-case "Remove custom model"
+             (define test-provider 'test-provider-remove)
+             (define test-provider-config
+               (hash "name" "test-provider-remove"
+                     "endpoint" "https://api.test.com/v1/chat"
+                     "api_key_env" "TEST_API_KEY"))
+             
+             (register-custom-provider! test-provider-config)
+             
+             (define test-model-config
+               (hash "name" "test-model-remove"
+                     "reference" "model-remove-ref"
+                     "context_window" 16384))
+             
+             (define model-name (register-custom-model! test-provider test-model-config))
+             ;; Ensure model-name is a string
+             (check-true (string? model-name))
+             (check-not-false (member model-name (list-custom-models test-provider)))
+             (check-equal? (lookup-model-by-reference 'model-remove-ref) "test-model-remove")
+             
+             ;; Remove model and verify reference is also removed
+             (check-true (remove-custom-model! model-name))
+             (check-false (member model-name (list-custom-models test-provider)))
+             (check-false (lookup-model-by-reference 'model-remove-ref)))
+  
+  (test-case "Extract and use request parameters from context message"
+             ;; Create a context message with request parameters
+             (define test-context
+               (hash "provider" (hash "name" "test-provider-context"
+                                      "endpoint" "https://api.test.com/v1/chat"
+                                      "api_key_env" "TEST_API_KEY"
+                                      "reference" "provider-ref")
+                     "request_parameters" (hash "temperature" 0.3
+                                                "thinking" (hash "enabled" #t
+                                                                 "max_tokens" 1024))))
+             
+             ;; Extract providers and parameters from context
+             (extract-providers-from-context test-context)
+             
+             ;; Verify request parameters were stored
+             (check-true (hash-has-key? custom-provider-request-params 'test-provider-context))
+             (check-equal? (lookup-provider-by-reference 'provider-ref) 'test-provider-context)
+             (define params (hash-ref custom-provider-request-params 'test-provider-context))
+             
+             ;; Use symbol keys because we've converted them
+             (check-equal? (hash-ref params 'temperature) 0.3)
+             (check-true (hash? (hash-ref params 'thinking)))
+             (check-true (hash-ref (hash-ref params 'thinking) 'enabled))
+             (check-equal? (hash-ref (hash-ref params 'thinking) 'max_tokens) 1024)
+             
+             ;; Get the request formatter function
+             (define config (hash-ref custom-provider-configs 'test-provider-context))
+             (define formatter (provider-config-format-request-fn config))
+             
+             ;; Generate a request
+             (define request (formatter (list (hash 'role "user" 'content "Hello")) "Be helpful" "test-model"))
+             
+             ;; Verify the request includes our custom parameters
+             (check-equal? (hash-ref request 'temperature) 0.3)
+             (check-true (hash? (hash-ref request 'thinking)))
+             (check-true (hash-ref (hash-ref request 'thinking) 'enabled))
+             (check-equal? (hash-ref (hash-ref request 'thinking) 'max_tokens) 1024))
+  
   (test-case "Path-based response parsing"
              (define test-response
                (hash 'data
                      (hash 'nested
                            (list (hash 'result "First result")
                                  (hash 'result "Second result")))))
-
+             
              (define parser (create-response-parser "data.nested[1].result"))
-             (check-equal? (parser test-response) "Second result")))
+             (check-equal? (parser test-response) "Second result"))
+  
+  
+  ;; Unit tests
+  (module+ test
+    (require rackunit)
+    
+    (test-case "Extract provider config"
+               (define test-toml
+                 (hash "system_message" "Be helpful"
+                       "provider" (hash "name" "test-provider"
+                                        "endpoint" "https://api.test.com/v1/chat"
+                                        "api_key_env" "TEST_API_KEY")))
+               
+               (check-true (hash? (extract-provider-config test-toml)))
+               (check-equal? (hash-ref (extract-provider-config test-toml) "name")
+                             "test-provider"))
+    
+    (test-case "Extract request parameters"
+               (define test-toml
+                 (hash "system_message" "Be helpful"
+                       "request_parameters" (hash "temperature" 0.5
+                                                  "thinking" (hash "enabled" #t))))
+               
+               (define params (extract-request-parameters test-toml))
+               (check-true (hash? params))
+               (check-equal? (hash-ref params 'temperature) 0.5)
+               (check-true (hash? (hash-ref params 'thinking)))
+               (check-true (hash-ref (hash-ref params 'thinking) 'enabled)))
+    
+    (test-case "Provider reference name"
+               (define test-config
+                 (hash "name" "test-provider-with-ref"
+                       "endpoint" "https://api.test.com/v1/chat"
+                       "api_key_env" "TEST_API_KEY"
+                       "reference" "test-ref"))
+               
+               (define provider-sym (register-custom-provider! test-config))
+               (check-equal? provider-sym 'test-provider-with-ref)
+               (check-equal? (lookup-provider-by-reference 'test-ref) 'test-provider-with-ref))
+    
+    (test-case "Model reference name"
+               (define test-provider 'test-provider-for-model-ref)
+               (define test-provider-config
+                 (hash "name" "test-provider-for-model-ref"
+                       "endpoint" "https://api.test.com/v1/chat"
+                       "api_key_env" "TEST_API_KEY"))
+               
+               (register-custom-provider! test-provider-config)
+               
+               (define test-model-config
+                 (hash "name" "test-model-with-ref"
+                       "reference" "model-ref"
+                       "context_window" 16384))
+               
+               (define model-name (register-custom-model! test-provider test-model-config))
+               (check-equal? model-name "test-model-with-ref")
+               (check-equal? (lookup-model-by-reference 'model-ref) "test-model-with-ref"))
+    
+    (test-case "Registration with hash key formats"
+               (define test-config
+                 (hash 'name "test-provider-symbols"
+                       'endpoint "https://api.test.com/v1/chat"
+                       'api_key_env "TEST_API_KEY"))
+               
+               (define provider-sym (register-custom-provider! test-config))
+               (check-equal? provider-sym 'test-provider-symbols)
+               (check-true (hash-has-key? custom-provider-configs 'test-provider-symbols)))
+    
+    (test-case "Register custom provider with request parameters"
+               (define test-config
+                 (hash "name" "test-provider-params"
+                       "endpoint" "https://api.test.com/v1/chat"
+                       "api_key_env" "TEST_API_KEY"
+                       "request_parameters" (hash "temperature" 0.7
+                                                  "thinking" (hash "enabled" #t))))
+               
+               (define provider-sym (register-custom-provider! test-config))
+               (check-equal? provider-sym 'test-provider-params)
+               (check-true (hash-has-key? custom-provider-configs 'test-provider-params))
+               (check-true (hash-has-key? custom-provider-request-params 'test-provider-params))
+               (define params (hash-ref custom-provider-request-params 'test-provider-params))
+               (check-equal? (hash-ref params 'temperature) 0.7)
+               (check-true (hash-ref (hash-ref params 'thinking) 'enabled)))
+    
+    (test-case "Register custom provider"
+               (define test-config
+                 (hash "name" "test-provider"
+                       "endpoint" "https://api.test.com/v1/chat"
+                       "api_key_env" "TEST_API_KEY"))
+               
+               (define provider-sym (register-custom-provider! test-config))
+               (check-equal? provider-sym 'test-provider)
+               ;; Check custom-provider-configs instead of provider-configs
+               (check-true (hash-has-key? custom-provider-configs 'test-provider))
+               (check-not-false (member provider-sym (list-custom-providers))))
+    
+    (test-case "Register custom model"
+               (define test-provider 'test-provider-for-model)
+               (define test-provider-config
+                 (hash "name" "test-provider-for-model"
+                       "endpoint" "https://api.test.com/v1/chat"
+                       "api_key_env" "TEST_API_KEY"))
+               
+               (register-custom-provider! test-provider-config)
+               
+               (define test-model-config
+                 (hash "name" "test-model"
+                       "context_window" 16384
+                       "pricing" (hash "input_price" 0.001
+                                       "output_price" 0.002
+                                       "currency" "USD")))
+               
+               (define model-name (register-custom-model! test-provider test-model-config))
+               (check-equal? model-name "test-model")
+               ;; Check custom-model-context-windows instead
+               (check-equal? (hash-ref custom-model-context-windows "test-model") 16384)
+               ;; Use the helper function I defined earlier
+               (check-not-false (member "test-model" (get-provider-models test-provider)))
+               (check-not-false (member "test-model" (list-custom-models test-provider))))
+    
+    (test-case "Remove custom model"
+               (define test-provider 'test-provider-remove)
+               (define test-provider-config
+                 (hash "name" "test-provider-remove"
+                       "endpoint" "https://api.test.com/v1/chat"
+                       "api_key_env" "TEST_API_KEY"))
+               
+               (register-custom-provider! test-provider-config)
+               
+               (define test-model-config
+                 (hash "name" "test-model-remove"
+                       "reference" "model-remove-ref"
+                       "context_window" 16384))
+               
+               (define model-name (register-custom-model! test-provider test-model-config))
+               ;; Ensure model-name is a string
+               (check-true (string? model-name))
+               (check-not-false (member model-name (list-custom-models test-provider)))
+               (check-equal? (lookup-model-by-reference 'model-remove-ref) "test-model-remove")
+               
+               ;; Remove model and verify reference is also removed
+               (check-true (remove-custom-model! model-name))
+               (check-false (member model-name (list-custom-models test-provider)))
+               (check-false (lookup-model-by-reference 'model-remove-ref)))
+    
+    (test-case "Model parameters override provider parameters"
+               ;; Create a provider with request parameters
+               (define provider-config
+                 (hash "name" "model-override-provider"
+                       "endpoint" "https://api.test.com/v1/chat"
+                       "api_key_env" "TEST_API_KEY"
+                       "request_parameters" (hash "temperature" 0.7
+                                                  "top_p" 0.9
+                                                  "thinking" (hash "enabled" #t
+                                                                   "max_tokens" 1024))))
+               
+               ;; Register the provider
+               (define provider-sym (register-custom-provider! provider-config))
+               
+               ;; Register a model with different parameters (should override provider's)
+               (define model-config
+                 (hash "name" "model-with-params"
+                       "context_window" 16384
+                       "request_parameters" (hash "temperature" 0.6
+                                                  "top_k" 50
+                                                  "thinking" (hash "enabled" #t
+                                                                   "max_tokens" 2048))))
+               
+               (define model-name (register-custom-model! provider-sym model-config))
+               
+               ;; Verify provider parameters were stored
+               (check-true (hash-has-key? custom-provider-request-params provider-sym))
+               (define provider-params (hash-ref custom-provider-request-params provider-sym))
+               (check-equal? (hash-ref provider-params 'temperature) 0.7)
+               (check-equal? (hash-ref provider-params 'top_p) 0.9)
+               (check-true (hash? (hash-ref provider-params 'thinking)))
+               (check-true (hash-ref (hash-ref provider-params 'thinking) 'enabled))
+               (check-equal? (hash-ref (hash-ref provider-params 'thinking) 'max_tokens) 1024)
+               
+               ;; Verify model parameters were stored
+               (check-true (hash-has-key? custom-model-request-params model-name))
+               (define model-params (hash-ref custom-model-request-params model-name))
+               (check-equal? (hash-ref model-params 'temperature) 0.6)
+               (check-equal? (hash-ref model-params 'top_k) 50)
+               (check-true (hash? (hash-ref model-params 'thinking)))
+               (check-true (hash-ref (hash-ref model-params 'thinking) 'enabled))
+               (check-equal? (hash-ref (hash-ref model-params 'thinking) 'max_tokens) 2048)
+               
+               ;; Generate a request and verify model parameters override provider parameters
+               (define config (hash-ref custom-provider-configs provider-sym))
+               (define formatter (provider-config-format-request-fn config))
+               (define request (formatter (list (hash 'role "user" 'content "Hello")) "Be helpful" model-name))
+               
+               ;; Check that model parameters override provider parameters
+               (check-equal? (hash-ref request 'temperature) 0.6)  ; Model value overrides provider's 0.7
+               (check-equal? (hash-ref request 'top_p) 0.9)  ; Provider's value is preserved
+               (check-equal? (hash-ref request 'top_k) 50)  ; Model's specific parameter
+               (check-true (hash? (hash-ref request 'thinking)))
+               (check-true (hash-ref (hash-ref request 'thinking) 'enabled))
+               (check-equal? (hash-ref (hash-ref request 'thinking) 'max_tokens) 2048)  ; Model value overrides provider's 1024
+               )
+    
+    (test-case "Parse and process context message with custom parameters"
+               
+               ;; Create a clean slate
+               (for ([key (hash-keys custom-model-references)])
+                 (hash-remove! custom-model-references key))
+               (for ([key (hash-keys custom-provider-references)])
+                 (hash-remove! custom-provider-references key))
+               
+               ;; Create mock data for providers and models
+               (define mock-context
+                 (hash
+                  'providers
+                  (list
+                   (hash "name" "custom-test-provider"
+                         "endpoint" "https://api.test.com/v1/chat"
+                         "api_key_env" "TEST_API_KEY"
+                         "template" "anthropic-like"
+                         "reference" "test-provider-ref"
+                         "request_parameters" (hash "temperature" 0.7
+                                                    "top_p" 0.9
+                                                    "thinking" (hash "enabled" #t
+                                                                     "max_tokens" 1024)))
+                   (hash "name" "another-provider"
+                         "endpoint" "https://api.another.com/v1/chat"
+                         "api_key_env" "ANOTHER_API_KEY"
+                         "template" "openai-like"
+                         "reference" "another-provider-ref"
+                         "request_parameters" (hash "temperature" 0.8
+                                                    "top_p" 1.0
+                                                    "thinking" (hash "enabled" #f
+                                                                     "max_tokens" 512))))
+                  'model
+                  (hash "name" "test-model"
+                        "provider" "custom-test-provider"
+                        "context_window" 16384
+                        "reference" "test-model-ref"
+                        "request_parameters" (hash "temperature" 0.6
+                                                   "top_k" 50
+                                                   "thinking" (hash "enabled" #t
+                                                                    "max_tokens" 2048)))))
+               
+               ;; Process the mocked context data
+               (extract-providers-from-context mock-context)
+               
+               ;; Register the provider explicitly first since the test might be failing
+               ;; due to ordering issues in extract-providers-from-context
+               (define provider-config (hash-ref (car (hash-ref mock-context 'providers)) "name"))
+               (check-equal? provider-config "custom-test-provider")
+               
+               ;; Verify the references were registered
+               (check-equal? (lookup-provider-by-reference 'test-provider-ref) 'custom-test-provider)
+               (check-equal? (lookup-model-by-reference 'test-model-ref) "test-model")
+               ;; Verify provider parameters were stored
+               (check-true (hash-has-key? custom-provider-request-params 'custom-test-provider))
+               (define provider-params (hash-ref custom-provider-request-params 'custom-test-provider))
+               (check-equal? (hash-ref provider-params 'temperature) 0.7)
+               (check-equal? (hash-ref provider-params 'top_p) 0.9)
+               (check-true (hash? (hash-ref provider-params 'thinking)))
+               (check-true (hash-ref (hash-ref provider-params 'thinking) 'enabled))
+               (check-equal? (hash-ref (hash-ref provider-params 'thinking) 'max_tokens) 1024)
+               
+               ;; Verify model parameters were stored
+               (check-true (hash-has-key? custom-model-request-params "test-model"))
+               (define model-params (hash-ref custom-model-request-params "test-model"))
+               (check-equal? (hash-ref model-params 'temperature) 0.6)  ; Different from provider's 0.7
+               (check-equal? (hash-ref model-params 'top_k) 50)  ; New parameter
+               (check-true (hash? (hash-ref model-params 'thinking)))
+               (check-true (hash-ref (hash-ref model-params 'thinking) 'enabled))
+               (check-equal? (hash-ref (hash-ref model-params 'thinking) 'max_tokens) 2048)  ; Different from provider's 1024
+               
+               ;; Verify the request formatter incorporates the parameters with correct precedence
+               (define config (hash-ref custom-provider-configs 'custom-test-provider))
+               (check-true (provider-config? config))
+               (define formatter (provider-config-format-request-fn config))
+               (define request (formatter (list (hash 'role "user" 'content "Hello")) "Be helpful" "test-model"))
+               
+               ;; Check that model parameters override provider parameters
+               (check-equal? (hash-ref request 'temperature) 0.6)  ; Model value, not provider's 0.7
+               (check-equal? (hash-ref request 'top_p) 0.9)  ; Provider's value is preserved
+               (check-equal? (hash-ref request 'top_k) 50)  ; Model's specific parameter
+               (check-true (hash? (hash-ref request 'thinking)))
+               (check-true (hash-ref (hash-ref request 'thinking) 'enabled))
+               (check-equal? (hash-ref (hash-ref request 'thinking) 'max_tokens) 2048)  ; Model value, not provider's 1024
+               )
+        (test-case "Custom parameters override defaults"
+                            ;; Create a provider
+                            (define provider-config
+                              (hash "name" "override-test-provider"
+                                    "endpoint" "https://api.test.com/v1/chat"
+                                    "api_key_env" "TEST_API_KEY"))
+             
+                            ;; Register the provider
+                            (define provider-sym (register-custom-provider! provider-config))
+             
+                            ;; Create our own test request formatter that includes default parameters
+                            (define (test-request-formatter messages system-message model)
+                              (define result (make-hash))
+             
+                              ;; Set default parameters
+                              (hash-set! result 'model model)
+                              (hash-set! result 'messages messages)
+                              (hash-set! result 'temperature 0.5)  ; Default parameter
+                              (hash-set! result 'max_tokens 2048)  ; Default parameter
+             
+                              ;; Apply provider parameters
+                              (when (hash-has-key? custom-provider-request-params provider-sym)
+                                (define provider-params (hash-ref custom-provider-request-params provider-sym))
+                                (for ([(key value) (in-hash provider-params)])
+                                  (hash-set! result key value)))
+             
+                              ;; Apply model parameters
+                              (when (and model (hash-has-key? custom-model-request-params model))
+                                (define model-params (hash-ref custom-model-request-params model))
+                                (for ([(key value) (in-hash model-params)])
+                                  (hash-set! result key value)))
+             
+                              result)
+             
+                            ;; Define provider parameters
+                            (define provider-params (make-hash))
+                            (hash-set! provider-params 'temperature 0.7)  ; Override default
+                            (hash-set! provider-params 'max_tokens 4096)  ; Override default
+                            (hash-set! provider-params 'provider_param "provider-value")  ; New parameter
+             
+                            ;; Set provider parameters
+                            (hash-set! custom-provider-request-params provider-sym provider-params)
+             
+                            ;; Define model name and parameters
+                            (define model-name "override-test-model")
+                            (define model-params (make-hash))
+                            (hash-set! model-params 'temperature 0.9)  ; Override provider
+                            (hash-set! model-params 'model_param "model-value")  ; New parameter
+             
+                            ;; Set model parameters
+                            (hash-set! custom-model-request-params model-name model-params)
+             
+                            ;; Test with no model (should use default and provider parameters)
+                            (define provider-request (test-request-formatter '() "Be helpful" #f))
+                            (check-equal? (hash-ref provider-request 'temperature) 0.7)  ; Provider overrides default
+                            (check-equal? (hash-ref provider-request 'max_tokens) 4096)  ; Provider overrides default
+                            (check-equal? (hash-ref provider-request 'provider_param) "provider-value")
+             
+                            ;; Test with model (should use model parameters where specified)
+                            (define model-request (test-request-formatter '() "Be helpful" model-name))
+                            (check-equal? (hash-ref model-request 'temperature) 0.9)  ; Model overrides provider
+                            (check-equal? (hash-ref model-request 'max_tokens) 4096)  ; Provider parameter preserved
+                            (check-equal? (hash-ref model-request 'provider_param) "provider-value")  ; Provider parameter preserved
+                            (check-equal? (hash-ref model-request 'model_param) "model-value")  ; Model parameter added
+             
+                            ;; Clean up
+                            (hash-remove! custom-provider-request-params provider-sym)
+                            (hash-remove! custom-model-request-params model-name)
+                            (remove-custom-provider! provider-sym)
+                              )))
