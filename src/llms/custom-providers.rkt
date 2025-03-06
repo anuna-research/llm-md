@@ -1238,6 +1238,8 @@
                ;; due to ordering issues in extract-providers-from-context
                (define provider-config (hash-ref (car (hash-ref mock-context 'providers)) "name"))
                (check-equal? provider-config "custom-test-provider")
+
+               (printf "test-model-ref ~a \n\n" (lookup-model-by-reference 'test-model-ref))
                
                ;; Verify the references were registered
                (check-equal? (lookup-provider-by-reference 'test-provider-ref) 'custom-test-provider)
@@ -1274,6 +1276,7 @@
                (check-true (hash-ref (hash-ref request 'thinking) 'enabled))
                (check-equal? (hash-ref (hash-ref request 'thinking) 'max_tokens) 2048)  ; Model value, not provider's 1024
                )
+    
         (test-case "Custom parameters override defaults"
                             ;; Create a provider
                             (define provider-config
@@ -1343,4 +1346,94 @@
                             (hash-remove! custom-provider-request-params provider-sym)
                             (hash-remove! custom-model-request-params model-name)
                             (remove-custom-provider! provider-sym)
-                              )))
+                            ))
+(test-case "Parse and process context message with custom parameters"
+    (define test-llm-md-content
+      "### context >>>
+[[providers]]
+name = \"custom-test-provider\"
+endpoint = \"https://api.test.com/v1/chat\"
+api_key_env = \"TEST_API_KEY\"
+template = \"anthropic-like\"
+reference = \"test-provider-ref\"
+request_parameters = { temperature = 0.7, top_p = 0.9, thinking = { enabled = true, max_tokens = 1024 } }
+
+[[providers]]
+name = \"another-provider\"
+endpoint = \"https://api.another.com/v1/chat\"
+api_key_env = \"ANOTHER_API_KEY\"
+template = \"gpt-like\"
+reference = \"another-provider-ref\"
+response_parser = \"data.nested[1].result\"
+request_parameters = { temperature = 0.8, top_p = 1.0, thinking = { enabled = false, max_tokens = 512 } }
+
+[model]
+name = \"test-model\"
+provider = \"custom-test-provider\"
+context_window = 16384
+response_parser = \"data.choices[0].text\"
+reference = \"test-model-ref\"
+
+### user >>> test-model-ref
+
+Tell me about Paris.
+")
+
+    ;; Parse the LLM-MD content
+    (define-values (ast start end) 
+      (parse-llm-md (open-input-string test-llm-md-content)))
+    
+    ;; Verify the structure of the parsed AST
+    (check-true (llm-md-file? ast))
+    (check-equal? (length (llm-md-file-messages ast)) 2)
+    
+    ;; Extract and verify the context message
+    (define context-msg (first (llm-md-file-messages ast)))
+    (check-true (context-message? context-msg))
+    
+    ;; Extract configurations from the context
+    (define context-data (context-message-toml-data context-msg))
+    
+    ;; First, explicitly register the providers from the list
+    (define providers-list (extract-providers-list context-data))
+    (when (list? providers-list)
+      (for ([provider-data providers-list])
+        (when (hash? provider-data)
+          (register-custom-provider! provider-data))))
+    
+    ;; Then, register the model manually to ensure the correct order
+    (define model-config (extract-model-config context-data))
+    (when model-config
+      (define provider-name (get-hash-value model-config "provider" #f))
+      (when provider-name
+        (define provider-sym
+          (if (string? provider-name)
+              (string->symbol provider-name)
+              provider-name))
+        (register-custom-model! provider-sym model-config)))
+    
+    ;; Now verify that the provider and model references were registered
+    (check-equal? (lookup-provider-by-reference 'test-provider-ref) 'custom-test-provider)
+    (check-equal? (lookup-model-by-reference 'test-model-ref) "test-model")
+    
+    ;; Verify request parameters were stored with symbol keys
+    (check-true (hash-has-key? custom-provider-request-params 'custom-test-provider))
+    (define params (hash-ref custom-provider-request-params 'custom-test-provider))
+    (check-equal? (hash-ref params 'temperature) 0.7)
+    (check-equal? (hash-ref params 'top_p) 0.9)
+    (check-true (hash? (hash-ref params 'thinking)))
+    (check-true (hash-ref (hash-ref params 'thinking) 'enabled))
+    (check-equal? (hash-ref (hash-ref params 'thinking) 'max_tokens) 1024)
+    
+    ;; Verify the request formatter incorporates the custom parameters
+    (define config (hash-ref custom-provider-configs 'custom-test-provider))
+    (check-true (provider-config? config))
+    (define formatter (provider-config-format-request-fn config))
+    (define request (formatter (list (hash 'role "user" 'content "Hello")) "Be helpful" "test-model"))
+    
+    ;; Check that our custom parameters appear in the request
+    (check-equal? (hash-ref request 'temperature) 0.7)
+    (check-equal? (hash-ref request 'top_p) 0.9)
+    (check-true (hash? (hash-ref request 'thinking)))
+    (check-true (hash-ref (hash-ref request 'thinking) 'enabled))
+    (check-equal? (hash-ref (hash-ref request 'thinking) 'max_tokens) 1024)))
