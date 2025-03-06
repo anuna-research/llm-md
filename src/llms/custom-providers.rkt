@@ -25,7 +25,21 @@
   [remove-custom-provider! (-> symbol? boolean?)]
   [remove-custom-model! (-> string? boolean?)]
   [lookup-provider-by-reference (-> symbol? (or/c symbol? #f))]
-  [lookup-model-by-reference (-> symbol? (or/c string? #f))]))
+  [lookup-model-by-reference (-> symbol? (or/c string? #f))]
+  
+  ;; Add these two new functions
+  [set-model-parameters! (-> string? hash? void?)]
+  [get-model-parameters (-> string? (or/c hash? #f))]))
+
+;; Add these implementations to custom-providers.rkt
+(define (set-model-parameters! model-name parameters)
+  (hash-set! custom-model-request-params model-name 
+             (if (hash? parameters)
+                 (string-keys->symbol-keys parameters)
+                 parameters)))
+
+(define (get-model-parameters model-name)
+  (hash-ref custom-model-request-params model-name #f))
 
 ;; Define overlay structures for the immutable ones from providers.rkt
 (define custom-providers (make-hash))
