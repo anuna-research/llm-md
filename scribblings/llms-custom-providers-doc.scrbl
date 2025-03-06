@@ -1,9 +1,9 @@
 #lang scribble/manual
 
 @(require (for-label racket/base
-                    racket/contract
-                    racket/hash
-                    racket/string))
+                     racket/contract
+                     racket/hash
+                     racket/string))
 
 @title[]{Custom LLM Provider Configuration}
 @author{Anuna Research}
@@ -14,230 +14,258 @@ The custom provider module enables dynamic registration of user-defined LLM prov
 
 @section{API Reference}
 
-@subsection{Provider Registration Functions}
+@subsection{Provider and Model Reference Functions}
 
-@defproc[(register-custom-provider! [config-hash hash?]) (or/c symbol? #f)]{
- Registers a custom provider from TOML configuration. Takes a hash table containing provider configuration and returns the registered provider symbol or @racket[#f] on error.
- 
- Required configuration fields:
- @itemlist[
-   @item{@racket["name"] - Provider name (string)}
-   @item{@racket["endpoint"] - API endpoint URL (string)}
-   @item{@racket["api_key_env"] - Environment variable name containing the API key (string)}
- ]
- 
- Optional configuration fields:
- @itemlist[
-   @item{@racket["template"] - Template name for common API patterns (string, one of: "openai-like", "anthropic-like")}
-   @item{@racket["response_path"] - Path to extract from response (e.g., "choices[0].message.content")}
-   @item{@racket["supported_types"] - List of supported content types (default: '("text-to-text"))}
-   @item{@racket["api_version"] - API version string (default: "2024-01")}
-   @item{@racket["supports_streaming"] - Boolean indicating streaming support (default: #t)}
-   @item{@racket["features"] - List of supported features (default: '("streaming"))}
-   @item{@racket["rate_limits"] - Hash with rate limiting configuration}
- ]
+@defproc[(lookup-provider-by-reference [ref-name symbol?]) (or/c symbol? #f)]{
+ Looks up a provider symbol by its reference name. Returns the provider symbol or @racket[#f] if not found.
  
  @codeblock|{
- ;; Example usage
  (define provider-config 
-   (hash "name" "custom-provider"
-         "endpoint" "https://api.example.com/v1/chat"
-         "api_key_env" "CUSTOM_API_KEY"
-         "template" "openai-like"))
+   (hash "name" "test-provider"
+         "endpoint" "https://api.test.com/v1/chat"
+         "api_key_env" "TEST_API_KEY"
+         "reference" "my-provider"))
  
  (register-custom-provider! provider-config)
+ (lookup-provider-by-reference 'my-provider) ; => 'test-provider
  }|
 }
 
-@defproc[(register-custom-model! [provider-sym symbol?] [config-hash hash?]) (or/c string? #f)]{
- Registers a custom model for a provider. Takes a provider symbol and a hash table containing model configuration, and returns the model name or @racket[#f] on error.
- 
- Required configuration fields:
- @itemlist[
-   @item{@racket["name"] - Model name (string)}
- ]
- 
- Optional configuration fields:
- @itemlist[
-   @item{@racket["context_window"] - Maximum context window size (number, default: 8192)}
-   @item{@racket["capabilities"] - List of model capabilities (default: '("text-to-text"))}
-   @item{@racket["io-types"] - List of supported input/output types (default: '("text"))}
-   @item{@racket["release_date"] - Release date string (default: "2024-01-01")}
-   @item{@racket["version"] - Model version string (default: "1.0")}
-   @item{@racket["pricing"] - Hash with pricing information}
- ]
+@defproc[(lookup-model-by-reference [ref-name symbol?]) (or/c string? #f)]{
+ Looks up a model name by its reference name. Returns the model name or @racket[#f] if not found.
  
  @codeblock|{
- ;; Example usage
  (define model-config 
-   (hash "name" "custom-model"
+   (hash "name" "test-model"
          "context_window" 16384
-         "pricing" (hash "input_price" 0.001
-                         "output_price" 0.002
-                         "currency" "USD")))
+         "reference" "my-model"))
  
- (register-custom-model! 'custom-provider model-config)
- }|
-}
-
-@defproc[(extract-providers-from-context [toml-data hash?]) void?]{
- Extracts and registers providers and models from context TOML data. This function examines the provided hash for provider and model definitions and registers them automatically.
- 
- The function looks for the following sections in the TOML data:
- @itemlist[
-   @item{@racket["provider"] - A single provider configuration}
-   @item{@racket["model"] - A single model configuration}
-   @item{@racket["providers"] - A list of provider configurations}
-   @item{@racket["models"] - A list of model configurations}
- ]
- 
- @codeblock|{
- ;; Example usage
- (define context-toml
-   (hash "provider" (hash "name" "custom-provider"
-                         "endpoint" "https://api.example.com/v1/chat"
-                         "api_key_env" "CUSTOM_API_KEY")
-         "models" (list (hash "name" "model-a"
-                             "provider" "custom-provider"
-                             "context_window" 16384)
-                       (hash "name" "model-b"
-                             "provider" "custom-provider"
-                             "context_window" 32768))))
- 
- (extract-providers-from-context context-toml)
- }|
-}
-
-@defproc[(remove-custom-provider! [provider-sym symbol?]) boolean?]{
- Removes a custom provider and all its associated models. Returns @racket[#t] if the provider was found and removed, @racket[#f] otherwise.
- 
- @codeblock|{
- ;; Example usage
- (remove-custom-provider! 'custom-provider)
- }|
-}
-
-@defproc[(remove-custom-model! [model-name string?]) boolean?]{
- Removes a custom model. Returns @racket[#t] if the model was found and removed, @racket[#f] otherwise.
- 
- @codeblock|{
- ;; Example usage
- (remove-custom-model! "custom-model")
- }|
-}
-
-@subsection{Provider and Model Information Functions}
-
-@defproc[(list-custom-providers) (listof symbol?)]{
- Lists all registered custom providers.
- 
- @codeblock|{
- ;; Example usage
- (list-custom-providers) ; => '(custom-provider-1 custom-provider-2)
- }|
-}
-
-@defproc[(list-custom-models [provider-sym symbol?]) (listof string?)]{
- Lists all registered custom models for a provider.
- 
- @codeblock|{
- ;; Example usage
- (list-custom-models 'custom-provider) ; => '("model-a" "model-b")
+ (register-custom-model! 'test-provider model-config)
+ (lookup-model-by-reference 'my-model) ; => "test-model"
  }|
 }
 
 @subsection{Configuration Extraction Functions}
 
-@defproc[(extract-provider-config [toml-data hash?]) (or/c hash? #f)]{
- Extracts provider configuration from TOML data. Returns a hash of provider configuration or @racket[#f] if not found.
+@defproc[(extract-request-parameters [toml-data hash?]) (or/c hash? #f)]{
+ Extracts request parameters from TOML data. Returns a hash of request parameters with symbol keys or an empty hash if not found.
  
  @codeblock|{
- ;; Example usage
  (define toml-data 
-   (hash "provider" (hash "name" "custom-provider"
-                         "endpoint" "https://api.example.com/v1/chat"
-                         "api_key_env" "CUSTOM_API_KEY")))
+   (hash "request_parameters" 
+         (hash "temperature" 0.7
+               "max_tokens" 1024
+               "thinking" (hash "enabled" #t))))
  
- (extract-provider-config toml-data)
+ (extract-request-parameters toml-data)
+ ; => #hash((temperature . 0.7)
+ ;         (max_tokens . 1024)
+ ;         (thinking . #hash((enabled . #t))))
  }|
 }
 
-@defproc[(extract-model-config [toml-data hash?]) (or/c hash? #f)]{
- Extracts model configuration from TOML data. Returns a hash of model configuration or @racket[#f] if not found.
+@defproc[(extract-providers-list [toml-data hash?]) (or/c (listof hash?) #f)]{
+ Extracts providers list from TOML data. Returns a list of provider configurations or @racket[#f].
  
  @codeblock|{
- ;; Example usage
  (define toml-data 
-   (hash "model" (hash "name" "custom-model"
-                      "context_window" 16384)))
+   (hash "providers" 
+         (list (hash "name" "provider1"
+                    "endpoint" "https://api1.test.com")
+               (hash "name" "provider2"
+                    "endpoint" "https://api2.test.com"))))
  
- (extract-model-config toml-data)
+ (extract-providers-list toml-data)
  }|
 }
 
-@section{Internal Helper Functions}
+@defproc[(extract-models-list [toml-data hash?]) (or/c (listof hash?) #f)]{
+ Extracts models list from TOML data. Returns a list of model configurations or @racket[#f].
+ 
+ @codeblock|{
+ (define toml-data 
+   (hash "models" 
+         (list (hash "name" "model1"
+                    "context_window" 8192)
+               (hash "name" "model2"
+                    "context_window" 16384))))
+ 
+ (extract-models-list toml-data)
+ }|
+}
 
-The module also provides several internal helper functions that support the public API. These functions handle tasks such as response parsing, validation, and template management.
+@subsection{Helper Functions}
+
+@defproc[(string-keys->symbol-keys [h hash?]) hash?]{
+ Recursively converts all string keys in a hash table to symbol keys.
+ 
+ @codeblock|{
+ (define h (hash "temperature" 0.7
+                 "nested" (hash "enabled" #t)))
+ 
+ (string-keys->symbol-keys h)
+ ; => #hash((temperature . 0.7)
+ ;         (nested . #hash((enabled . #t))))
+ }|
+}
+
+@defproc[(get-hash-value [h hash?] [key any/c] [default any/c]) any/c]{
+ Safely gets a value from a hash with different key formats (string/symbol).
+ 
+ @codeblock|{
+ (define h (hash 'temperature 0.7
+                 "max_tokens" 1024))
+ 
+ (get-hash-value h 'temperature 0.5) ; => 0.7
+ (get-hash-value h "max_tokens" 512) ; => 1024
+ (get-hash-value h 'unknown 0) ; => 0
+ }|
+}
+
+@section{Request Formatting and Response Parsing}
+
+@defproc[(create-request-format-fn [base-fn procedure?] [provider-sym symbol?]) procedure?]{
+ Creates a request format function that incorporates custom parameters.
+ 
+ @codeblock|{
+ (define my-base-fn 
+   (lambda (messages system-message model)
+     (hash 'messages messages
+           'model model
+           'system_message system-message)))
+ 
+ (define enhanced-fn 
+   (create-request-format-fn my-base-fn 'test-provider))
+ }|
+}
 
 @defproc[(create-response-parser [response-path string?]) procedure?]{
- Creates a response parser function based on a path expression. Takes a path string (e.g., "choices[0].message.content") and returns a function that extracts content from response objects following that path.
+ Creates a response parser function based on a path expression.
  
  @codeblock|{
- ;; Example usage
- (define parser (create-response-parser "data.results[0].content"))
- (define response (hash 'data (hash 'results (list (hash 'content "Hello")))))
- (parser response) ; => "Hello"
+ (define parser 
+   (create-response-parser "choices[0].message.content"))
+ 
+ (define response 
+   (hash 'choices 
+         (list (hash 'message 
+                    (hash 'content "Hello world")))))
+ 
+ (parser response) ; => "Hello world"
  }|
 }
 
-@defproc[(validate-provider-config [config-hash hash?]) (or/c string? #f)]{
- Validates provider configuration. Returns an error message string or @racket[#f] if the configuration is valid.
+@section{Default Functions}
+
+@defproc[(default-headers-fn [api-key string?]) (listof string?)]{
+ Default function for generating request headers.
+ 
+ @codeblock|{
+ (default-headers-fn "sk-1234")
+ ; => (list "Content-Type: application/json"
+ ;         "Authorization: Bearer sk-1234")
+ }|
 }
 
-@defproc[(validate-model-config [config-hash hash?]) (or/c string? #f)]{
- Validates model configuration. Returns an error message string or @racket[#f] if the configuration is valid.
+@defproc[(default-request-format-fn [messages (listof hash?)]
+                                  [system-message string?]
+                                  [model string?]) hash?]{
+ Default function for formatting request payload.
+ 
+ @codeblock|{
+ (default-request-format-fn 
+   (list (hash 'role "user" 'content "Hi"))
+   "Be helpful"
+   "gpt-4")
+ }|
+}
+
+@defproc[(default-response-parse-fn [response hash?]) string?]{
+ Default function for parsing response data with fallbacks for common formats.
+ 
+ @codeblock|{
+ (define response 
+   (hash 'choices 
+         (list (hash 'message 
+                    (hash 'content "Hello")))))
+ 
+ (default-response-parse-fn response) ; => "Hello"
+ }|
+}
+
+@defproc[(default-token-counter-fn [text string?]) exact-nonnegative-integer?]{
+ Default function for counting tokens in text (simple approximation).
+ 
+ @codeblock|{
+ (default-token-counter-fn "Hello, world!") ; => 4
+ }|
 }
 
 @section{Provider Templates}
 
 The module includes built-in templates for common API patterns:
 
-@itemlist[
-  @item{@bold{openai-like} - Template for OpenAI-compatible APIs}
-  @item{@bold{anthropic-like} - Template for Anthropic Claude-compatible APIs}
+@itemize[
+@item{@bold{openai-like}: For OpenAI-compatible APIs with the following defaults:
+  @codeblock|{
+  (hash 'headers-fn
+        (lambda (api-key)
+          (list "Content-Type: application/json"
+                (format "Authorization: Bearer ~a" api-key)))
+        'request-format-fn
+        (lambda (messages system-message model)
+          (hash 'model model
+                'messages (cons (hash 'role "system"
+                                    'content system-message)
+                              messages)))
+        'response-parse-fn
+        (lambda (response)
+          (hash-ref (hash-ref (car (hash-ref response 'choices)) 
+                            'message) 
+                  'content)))
+  }|
+}
+
+@item{@bold{anthropic-like}: For Anthropic-compatible APIs with the following defaults:
+  @codeblock|{
+  (hash 'headers-fn
+        (lambda (api-key)
+          (list "Content-Type: application/json"
+                (format "x-api-key: ~a" api-key)
+                "anthropic-version: 2023-06-01"))
+        'request-format-fn
+        (lambda (messages system-message model)
+          (hash 'model model
+                'max_tokens 4096
+                'system system-message
+                'messages
+                (for/list ([msg messages])
+                  (hash 'role (if (equal? (hash-ref msg 'role) 
+                                        "assistant")
+                                "assistant"
+                                "user")
+                        'content (hash-ref msg 'content)))))
+        'response-parse-fn
+        (lambda (response)
+          (cond
+            [(hash-has-key? response 'completion)
+             (hash-ref response 'completion)]
+            [(hash-has-key? response 'content)
+             (hash-ref (car (hash-ref response 'content)) 
+                      'text)]
+            [else "Error: Unable to parse response"])))
+  }|
+}
 ]
 
-These templates provide default implementations for:
-@itemlist[
-  @item{Headers generation}
-  @item{Request formatting}
-  @item{Response parsing}
-]
+@section{Rate Limits}
 
-@section{Example: Registering a Custom Provider and Model}
-
-@codeblock|{
-;; 1. Create provider configuration
-(define provider-config 
-  (hash "name" "my-custom-llm"
-        "endpoint" "https://api.my-llm-service.com/v1/chat"
-        "api_key_env" "MY_LLM_API_KEY"
-        "template" "openai-like"))
-
-;; 2. Register the provider
-(define provider-sym (register-custom-provider! provider-config))
-
-;; 3. Create model configuration
-(define model-config 
-  (hash "name" "my-custom-model"
-        "context_window" 32768
-        "capabilities" '("text-to-text" "function-calling")
-        "pricing" (hash "input_price" 0.0005
-                        "output_price" 0.0015
-                        "currency" "USD")))
-
-;; 4. Register the model
-(register-custom-model! provider-sym model-config)
-
-;; 5. Now the custom provider and model can be used with LLM-MD
-}|
+@defstruct[provider-rate-limits ([requests_per_minute exact-nonnegative-integer?]
+                                [tokens_per_minute exact-nonnegative-integer?]
+                                [concurrent_requests exact-nonnegative-integer?])]{
+ Structure defining provider rate limits.
+ 
+ @codeblock|{
+ (provider-rate-limits 1000 100000 20)
+ }|
+}
