@@ -7,6 +7,7 @@
 
 (require "types.rkt"
          "models.rkt"
+         racket/pretty
          racket/contract)
 
 (provide
@@ -54,15 +55,26 @@
 ;; @param urn Provider symbol or LLM URN
 ;; @return Provider configuration struct
 ;; @example (get-provider-config 'openai)
-(define/contract (get-provider-config urn)
-  (-> (or/c llm-urn? symbol?) provider-config?)
-  (define provider
-    (if (llm-urn? urn)
-        (llm-urn-provider urn)
-        urn))
-  (hash-ref provider-configs provider
-            (λ () (error 'get-provider-config
-                         "Unknown provider: ~a" provider))))
+(define/contract (get-provider-config provider-or-urn [model #f])
+  (->* ((or/c symbol? llm-urn?)) ((or/c string? #f)) provider-config?)
+  
+  ;; Get the provider symbol
+  (define provider-sym
+    (if (llm-urn? provider-or-urn)
+        (llm-urn-provider provider-or-urn)
+        provider-or-urn))
+
+  ;; Get the effective model
+  (define effective-model
+    (if (llm-urn? provider-or-urn)
+        (llm-urn-model provider-or-urn)
+        model))
+
+  ;; Get the base config
+  (define config
+    (hash-ref provider-configs provider-sym
+              (lambda () (error 'get-provider-config "Unknown provider: ~a" provider-sym))))
+  config)
 
 ;; @brief Get provider rate limits
 ;; @param provider Provider symbol
@@ -181,7 +193,7 @@
          (hash-ref response 'completion)]
 
         ;; If we can't find the expected fields
-        [else "Unable to parse Claude response"]))
+        [else (pretty-print response)]))
 
     '(text-to-text image-to-text multimodal)
     "2024-01"

@@ -13,6 +13,7 @@
          "../interpreter/utils.rkt")
 
 (provide
+ custom-provider-configs
  (contract-out
   [register-custom-provider! (-> hash? (or/c symbol? #f))]
   [register-custom-model! (-> symbol? hash? (or/c string? #f))]

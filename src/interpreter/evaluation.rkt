@@ -403,7 +403,58 @@ Hello there!
              (define conv (evaluate-llm-md ast env))
 
              ;; Verify that 'system' takes precedence
-             (check-equal? (conversation-system-message conv) "New system message format")))
+             (check-equal? (conversation-system-message conv) "New system message format"))
+
+
+(test-case "evaluate-llm-md processes direct model URN with parameters"
+  ;; Create test content with a direct model URN and parameters
+  (define test-llm-md-content
+    "### context >>>
+system = \"You are a helpful research assistant\"
+lang = \"llm-md\"
+poem = \"./examples/test.txt\"
+model = \"urn:llm:anthropic:claude-3-7-sonnet-20250219\"
+parameters = { temperature = 0.7, thinking = { enabled = true, budget_tokens = 8000 } }
+
+### user >>> 
+
+Tell me what you can do and how we can work together?
+")
+
+  ;; Clear any existing values from previous tests
+  (when (get-model-parameters "claude-3-7-sonnet-20250219")
+    (set-model-parameters! "claude-3-7-sonnet-20250219" (make-hash)))
+  
+  ;; Parse and evaluate the LLM-MD content
+  (define-values (ast start end) 
+    (parse-llm-md (open-input-string test-llm-md-content)))
+  
+  ;; Debug: Inspect the context message
+  (define contexts (filter context-message? (llm-md-file-messages ast)))
+  (define context-msg (and (pair? contexts) (first contexts)))
+  (when context-msg
+    (printf "Context message present, TOML data: ~a\n" (context-message-toml-data context-msg))
+    (define toml-data (context-message-toml-data context-msg))
+    (printf "Keys in TOML data: ~a\n" (hash-keys toml-data))
+    (printf "Has 'system' key: ~a\n" (hash-has-key? toml-data 'system))
+    (printf "Has \"system\" key: ~a\n" (hash-has-key? toml-data "system")))
+  
+  ;; Create the testing environment
+  (define env (make-environment))
+  (define conv (evaluate-llm-md ast env))
+  
+  ;; Verify the conversation was created properly
+  (check-true (conversation? conv))
+  (check-equal? (conversation-system-message conv) "You are a helpful research assistant")
+  
+  ;; Verify parameters were associated with the model
+  (check-not-false (get-model-parameters "claude-3-7-sonnet-20250219"))
+  (define model-params (get-model-parameters "claude-3-7-sonnet-20250219"))
+  (when model-params
+    (check-equal? (hash-ref model-params 'temperature) 0.7)
+    (check-true (hash? (hash-ref model-params 'thinking)))
+    (check-true (hash-ref (hash-ref model-params 'thinking) 'enabled))
+    (check-equal? (hash-ref (hash-ref model-params 'thinking) 'budget_tokens) 8000))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Example Usage

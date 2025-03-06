@@ -15,6 +15,7 @@
          "./src/llms/api.rkt"
          "./src/llms/utils.rkt"
          "./src/llms/types.rkt"
+         "./src/llms/custom-providers.rkt"
          "./src/interpreter/utils.rkt"
          "./src/interpreter/evaluation.rkt"
          "./src/interpreter/environment.rkt")
@@ -26,6 +27,19 @@
                        ((or/c #f path-string?) boolean?)
                        void?)]
   [format-assistant-response (-> conversation? string?)]))
+
+
+;; Helper function to safely get a value from a hash with either string or symbol keys
+(define (get-hash-value hash key default)
+  (cond
+    [(not hash) default]
+    [(hash-has-key? hash key) (hash-ref hash key)]
+    [(and (string? key) (hash-has-key? hash (string->symbol key)))
+     (hash-ref hash (string->symbol key))]
+    [(and (symbol? key) (hash-has-key? hash (symbol->string key)))
+     (hash-ref hash (symbol->string key))]
+    [else default]))
+
 
 ;; @function parse-and-print-llm-md
 ;; @description Parses an LLM-MD file and pretty-prints its AST.
@@ -45,6 +59,7 @@
         (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
           (pretty-print ast))))))
 
+
 ;; @function format-assistant-response
 ;; @description Formats assistant messages from a conversation for appending to files.
 ;; @param conv [conversation?] The conversation containing messages
@@ -58,14 +73,6 @@
    ""))
 
 ;; @function process-llm-md
-;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
-;; @param file-path [path-string?] Path to the input LLM-MD file
-;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
-;; @param append-to-input? [boolean?] Whether to append assistant response to input file
-;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
-;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
-;; @return [void?]
-; @function process-llm-md
 ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
 ;; @param file-path [path-string?] Path to the input LLM-MD file
 ;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
@@ -104,15 +111,15 @@
           ;; Evaluate the AST to get a conversation
           (define conv (evaluate-llm-md ast env))
           
-         ;; Try to extract model from TOML context data
+          ;; Try to extract model from TOML context data
+          (define context-msg 
+            (let ([contexts (filter context-message? (llm-md-file-messages ast))])
+              (and (pair? contexts) (first contexts))))
+          
           (define context-model
-            (let* ([contexts (filter context-message? (llm-md-file-messages ast))])
-              (if (and (pair? contexts)
-                       (hash-has-key? (context-message-toml-data (first contexts)) "model"))
-                  (let ([model-value (hash-ref (context-message-toml-data (first contexts)) "model")])
-                    (displayln (format "Found model in context: ~a" model-value))
-                    model-value)
-                  #f)))
+            (if context-msg
+                (get-hash-value (context-message-toml-data context-msg) "model" #f)
+                #f))
 
           ;; Parse URN if present
           (define extracted-model
@@ -146,6 +153,26 @@
                         [else #f]))]))
 
           (displayln (format "Using model: ~a" effective-model))
+
+          ;; Add this debug output
+          (when effective-model
+            (define params (get-model-parameters effective-model))
+            (when params
+              (displayln (format "Custom parameters for model ~a:" effective-model))
+              (for ([(k v) (in-hash params)])
+                (displayln (format "  ~a: ~a" k v)))))
+
+          (when context-model
+            (let ([model-name (if (and (string? context-model)
+                                       (string-prefix? context-model "urn:llm:"))
+                                  (let ([parsed-urn (parse-llm-urn context-model)])
+                                    (llm-urn-model parsed-urn))
+                                  context-model)])
+              (when model-name
+                (define params (get-model-parameters model-name))
+                (when params
+                  (displayln (format "Found custom parameters for model ~a: ~a"
+                                     model-name params))))))
           
           ;; Send the conversation to the LLM provider and get a response
           (define response 
@@ -181,7 +208,6 @@
             (with-output-to-file file-path
               #:exists 'append
               (λ () (display (format-assistant-response updated-conv))))))))))
-
 
 (module+ main
   (define parse-only? #f)
