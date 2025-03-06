@@ -5,6 +5,7 @@
          racket/port
          racket/string
          racket/list
+         racket/pretty
          racket/contract
          "ast.rkt"
          "lexer.rkt"
@@ -442,27 +443,7 @@
      
      ;; Fallback for special tokens using a separate non-terminal
      [(token-text) $1])
-
-    (token-text
-     [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
-     [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
-     [(LINK-START) (token->text-content 'LINK-START)]
-     [(LINK-END) (token->text-content 'LINK-END)]
-     [(IMAGE-START) (token->text-content 'IMAGE-START)]
-     [(COLON) (token->text-content 'COLON)]
-     [(EQUALS) (token->text-content 'EQUALS)]
-     [(MESSAGE-DELIMITER) (token->text-content 'MESSAGE-DELIMITER)]
-     [(FAN-OUT) (token->text-content 'FAN-OUT)]
-     [(FAN-IN) (token->text-content 'FAN-IN)]
-     [(SEQUENTIAL-FLOW) (token->text-content 'SEQUENTIAL-FLOW)]
-     [(COMMAND-START) (token->text-content 'COMMAND-START)]
-     [(COMMAND-END) (token->text-content 'COMMAND-END)]
-     [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]
-     [(PENDING-RESPONSE) (token->text-content 'PENDING-RESPONSE)]
-     [(COMMENT-START) (token->text-content 'COMMENT-START)]
-     [(TERMINATOR) (token->text-content 'TERMINATOR)]
-     [(SHELL-COMMAND-SEPARATOR) (token->text-content 'SHELL-COMMAND-SEPARATOR)])
-
+    
     (escaped-content
      [(escaped-lines) (string-join $1 "\n")])
 
@@ -574,6 +555,27 @@
     
     (comment
      [(COMMENT-START TEXT NEWLINE) (comment $2)])
+    
+    (token-text
+     [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
+     [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
+     [(LINK-START) (token->text-content 'LINK-START)]
+     [(LINK-END) (token->text-content 'LINK-END)]
+     [(IMAGE-START) (token->text-content 'IMAGE-START)]
+     [(COLON) (token->text-content 'COLON)]
+     [(EQUALS) (token->text-content 'EQUALS)]
+     [(MESSAGE-DELIMITER) (token->text-content 'MESSAGE-DELIMITER)]
+     [(FAN-OUT) (token->text-content 'FAN-OUT)]
+     [(FAN-IN) (token->text-content 'FAN-IN)]
+     [(SEQUENTIAL-FLOW) (token->text-content 'SEQUENTIAL-FLOW)]
+     [(COMMAND-START) (token->text-content 'COMMAND-START)]
+     [(COMMAND-END) (token->text-content 'COMMAND-END)]
+     [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]
+     [(PENDING-RESPONSE) (token->text-content 'PENDING-RESPONSE)]
+     [(COMMENT-START) (token->text-content 'COMMENT-START)]
+     [(TERMINATOR) (token->text-content 'TERMINATOR)]
+     [(SHELL-COMMAND-SEPARATOR) (token->text-content 'SHELL-COMMAND-SEPARATOR)])
+
     )))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -601,4 +603,42 @@
     (define chain (parse-agent-chain "### user >>> Assistant >>> (Researcher >>> Critic)\n"))
     (check-true (agent-chain? chain))
     (check-equal? (length (agent-chain-elements chain)) 3))
+
+  ;; Test 1: Basic shell command in a command block
+  (test-case "Parse shell command in command block"
+    (define input "{{$ echo 'hello world'}}")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1) ; Should be a single command
+    (check-true (llm-md-command? (car result)))
+    (check-true (shell-command? (llm-md-command-content (car result))))
+    (check-equal? (shell-command-shell (llm-md-command-content (car result))) #f)
+    (check-equal? (shell-command-command (llm-md-command-content (car result))) 
+                  " echo 'hello world'"))
+  
+  ;; Test 2: Shell command with variable as shell
+  (test-case "Parse shell command with variable"
+    (define input "{{@bash $ echo 'testing'}}")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (check-true (llm-md-command? (car result)))
+    (check-true (shell-command? (llm-md-command-content (car result))))
+    (check-equal? (shell-command-shell (llm-md-command-content (car result))) "bash"))
+  
+  ;; Test 3: Command within mixed content
+  (test-case "Parse mixed content with shell command"
+    (define input "Text before\n\n{{$ echo 'dogs are the best'}}\n\nText after")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 7)
+    (check-true (llm-md-command? (list-ref result 2)))
+    (check-true (shell-command? (llm-md-command-content (list-ref result 2)))))
+  
+  ;; Test 4: Multiple commands in one message
+  (test-case "Parse multiple commands in one message"
+    (define input "{{$ echo 'first'}}\n{{@var = 42}}")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 3) ;; Two commands separated by newline
+    (check-true (llm-md-command? (car result)))
+    (check-true (llm-md-command? (caddr result)))
+    (check-true (shell-command? (llm-md-command-content (car result))))
+    (check-true (assignment? (llm-md-command-content (caddr result)))))
 )
