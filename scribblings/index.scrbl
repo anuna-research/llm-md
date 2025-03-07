@@ -35,17 +35,17 @@
 
 @title[#:style (style #f 
                      (make-meta-tags
-                       #:description "LLM-MD - a simple, powerful tool to use AI."
+                       #:description "llm-md - a simple, powerful tool to use AI."
                        #:keywords "LLM, Markdown, Grammar, BNF"
                        #:author "Hugo O'Connor"
-                       #:og-title "LLM-MD - Large Language Model Markdown"
+                       #:og-title "llm-md - Large Language Model Markdown"
                        #:og-type "documentation"
                        #:og-url "https://llm.md"
                        #:og-image "https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/c2b1aa50-0938-4721-178f-da2109c93100/public"
                        #:og-image-type "image/avif"
                        #:og-image-width "1200"
                        #:og-image-height "630"))
-      ]{LLM-MD: Large Language Model Markdown Documentation}
+      ]{llm-md: Large Language Model Markdown Documentation}
 @author{Hugo O'Connor}
 
 @nested[#:style 'inset]{
@@ -58,7 +58,7 @@
   @nested{
     @tt{-i <file-path>, --input <file-path>}
     @linebreak{}
-    @hspace[2]Input LLM-MD file to process
+    @hspace[2]Input llm-md file to process
     
     @tt{-p, --parse}
     @linebreak{}
@@ -100,35 +100,66 @@
   @para{To build the executable from source:}
   
   @codeblock|{
+    raco pkg update -a && raco pkg install --auto --no-docs
     raco exe -o llm-md main.rkt
   }|
-  
-  @hyperlink["https://gitlab.com/anuna/llm-md"]{llm-md git repo}
+
+ @bold{Git repo:}
+ @linebreak{}
+ @hyperlink["https://gitlab.com/anuna/llm-md"]{https://gitlab.com/anuna/llm-md}
 }
 
 @table-of-contents[]
 
 @section{Overview}
 
-LLM-MD is a domain-specific language for defining and managing conversations with Large Language Models (LLMs). 
-It provides a structured way to:
+LLM-MD is a domain-specific language for defining and managing conversations with Large Language Models (LLMs). It provides a structured framework for creating, orchestrating, and analyzing complex LLM interactions through a markdown-inspired syntax.
 
 @itemlist[
-  @item{Define agent-based conversations}
-  @item{Manage message flows between agents}
-  @item{Handle context and state}
-  @item{Process commands and operations}
+  @item{Define agent-based conversations with multiple participants and personas}
+  @item{Orchestrate a directed graph of messages between agents using sequential, fan-out, and fan-in operations}
+  @item{Manage context, state, and variables throughout conversation lifecycles}
+  @item{Process embedded commands, shell operations, and control flow structures}
+  @item{Configure and interact with any RESTful LLM provider (OpenAI, Anthropic, Google, Mistral)}
+  @item{Parse and transform conversation structures with a comprehensive AST}
+  @item{Stream responses for real-time interaction and feedback}
+  @item{Maintain conversation history as flat files with automatic response appending}
+  @item{Extend functionality through custom provider configurations}
 ]
+
+LLM-MD combines the readability of markdown with the power of a programming language, enabling both simple conversational prototyping and sophisticated multi-agent systems development in a single, expressive format.
+
+@subsection{Separation of Concerns}
+
+LLM-MD provides a clean separation of concerns that makes it flexible and powerful:
+
+@itemlist[
+  @item{@bold{Content vs. Structure} - Separate the conversation content from the structural flow and agent relationships}
+  @item{@bold{Logic vs. Presentation} - Distinguish between the logical flow of interactions and their textual presentation}
+  @item{@bold{Configuration vs. Execution} - Decouple provider/model configuration from the actual conversation execution}
+  @item{@bold{Plain Text Advantage} - Works with any text editor, enabling seamless integration with existing workflows}
+  @item{@bold{File-Based Interface} - Conversations are stored as readable, versionable text files that can be managed with standard version control tools}
+  @item{@bold{Tool Independence} - Process and execute conversations from the command line without requiring specialized IDEs or interfaces. Avoid vendor lock-in}
+]
+
+This separation makes LLM-MD both accessible to beginners and powerful for experts, allowing conversations to be created, edited, and shared using standard tools while maintaining the full expressive power of a purpose-built conversational programming language.
 
 @section{Version History}
 
 @itemlist[
-  @item{@bold{0.1.0-alpha} (2024)
+  @item{@bold{Glossolalia - 0.1.0-alpha} (March 2025)
     @itemlist[
       @item{Initial alpha release}
-      @item{Basic AST structure implementation}
-      @item{Core message and agent types}
-      @item{Basic command processing}
+      @item{Complete parser implementation with lexer and abstract syntax tree (AST) structures}
+      @item{Interpreter with environment, agent, and execution context management}
+      @item{Support for multiple LLM providers including OpenAI, Anthropic, Google, and Mistral}
+      @item{Command processing system with shell commands, variable operations, and control flow}
+      @item{Agent-based conversation modeling with sequential, fan-out, and fan-in operations}
+      @item{Context management with TOML configuration}
+      @item{Streaming response support for compatible providers}
+      @item{Custom provider configuration API}
+      @item{Cost estimation and token counting utilities}
+      @item{Error handling and logging infrastructure}
     ]
   }
 ]
@@ -137,9 +168,26 @@ It provides a structured way to:
 @include-section["parser-module.scrbl"]
 @include-section["interpreter-module.scrbl"]
 @include-section["llms-module.scrbl"] 
-
 @include-section["llm-md-bnf.scrbl"] 
 
 @section{License}
 
-This documentation and the associated software are provided under the Apache License Version 2.0
+This documentation and the associated software are provided under the Apache License Version 2.0 @~cite[bib-OConnor2024]
+
+
+@(require scriblib/autobib)
+
+@(define-cite ~cite citet generate-bibliography #:style author+date-style)
+
+@(define bib-OConnor2024
+   (make-bib
+    #:title    "llm-md: A Domain-Specific Language for Large Language Model Conversations"
+    #:author   (authors "Hugo O'Connor")
+    #:date     "2024"
+    #:location (techrpt-location #:institution "Anuna Research"
+                                 #:number "AR-2024-01")
+    #:url      "https://llm.md"
+    #:note     "Version 0.1.0-alpha \"Glossolalia\""))
+
+
+@(generate-bibliography #:sec-title "Citation")

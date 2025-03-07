@@ -1,11 +1,11 @@
-# LLM-MD: Large Language Model Markdown Documentation
+# llm-md: Large Language Model Markdown Documentation
 
 Hugo O'Connor
 
 _This is an alpha release. The API may change significantly._
 **Usage:** `llm-md [ <option> ... ] [<file-arg>]`
 **Options:**
-`-i <file-path>, –input <file-path>`     Input LLM-MD file to process
+`-i <file-path>, –input <file-path>`     Input llm-md file to process
 `-p, –parse`     Only parse and print AST (don’t evaluate)
 `-o <file-path>, –output <file-path>`     Save output to specified file
 `–no-append`     Don’t append response to input file (responses are
@@ -21,11 +21,14 @@ example, `-h-` is the same as `-h –`.
 **Build Instructions:**
 To build the executable from source:
 ```racket
-raco exe -o llm-md main.rkt
+raco pkg update -a && raco pkg install --auto --no-docs
+raco exe -o llm-md main.rkt                            
 ```
-[llm-md git repo](https://gitlab.com/anuna/llm-md)
+**Git repo:**
+[https://gitlab.com/anuna/llm-md](https://gitlab.com/anuna/llm-md)
 
     1 Overview                                          
+      1.1 Separation of Concerns                        
                                                         
     2 Version History                                   
                                                         
@@ -143,13 +146,19 @@ raco exe -o llm-md main.rkt
         5.5.4 Default Functions                         
         5.5.5 Provider Templates                        
         5.5.6 Rate Limits                               
-      5.6 LLM Utilities                                 
+      5.6 Enhanced LLM Provider Configuration           
         5.6.1 Overview                                  
-        5.6.2 URN Handling                              
-        5.6.3 Model Capabilities                        
-        5.6.4 Pricing and Cost Estimation               
-        5.6.5 Contracts                                 
-        5.6.6 Dependencies                              
+        5.6.2 API Reference                             
+        5.6.3 Internal Behavior                         
+        5.6.4 Error Handling                            
+        5.6.5 Logging                                   
+      5.7 LLM Utilities                                 
+        5.7.1 Overview                                  
+        5.7.2 URN Handling                              
+        5.7.3 Model Capabilities                        
+        5.7.4 Pricing and Cost Estimation               
+        5.7.5 Contracts                                 
+        5.7.6 Dependencies                              
                                                         
     6 LLM-MD Grammar Specification                      
       6.1 Overview                                      
@@ -168,32 +177,105 @@ raco exe -o llm-md main.rkt
         6.2.12 Comments                                 
                                                         
     7 License                                           
+                                                        
+    Citation                                            
 
 ## 1. Overview
 
 LLM-MD is a domain-specific language for defining and managing
 conversations with Large Language Models (LLMs). It provides a
-structured way to:
+structured framework for creating, orchestrating, and analyzing complex
+LLM interactions through a markdown-inspired syntax.
 
-* Define agent-based conversations
+* Define agent-based conversations with multiple participants and
+  personas
 
-* Manage message flows between agents
+* Orchestrate a directed graph of messages between agents using
+  sequential, fan-out, and fan-in operations
 
-* Handle context and state
+* Manage context, state, and variables throughout conversation
+  lifecycles
 
-* Process commands and operations
+* Process embedded commands, shell operations, and control flow
+  structures
+
+* Configure and interact with any RESTful LLM provider (OpenAI,
+  Anthropic, Google, Mistral)
+
+* Parse and transform conversation structures with a comprehensive AST
+
+* Stream responses for real-time interaction and feedback
+
+* Maintain conversation history as flat files with automatic response
+  appending
+
+* Extend functionality through custom provider configurations
+
+LLM-MD combines the readability of markdown with the power of a
+programming language, enabling both simple conversational prototyping
+and sophisticated multi-agent systems development in a single,
+expressive format.
+
+### 1.1. Separation of Concerns
+
+LLM-MD provides a clean separation of concerns that makes it flexible
+and powerful:
+
+* **Content vs. Structure** - Separate the conversation content from the
+  structural flow and agent relationships
+
+* **Logic vs. Presentation** - Distinguish between the logical flow of
+  interactions and their textual presentation
+
+* **Configuration vs. Execution** - Decouple provider/model
+  configuration from the actual conversation execution
+
+* **Plain Text Advantage** - Works with any text editor, enabling
+  seamless integration with existing workflows
+
+* **File-Based Interface** - Conversations are stored as readable,
+  versionable text files that can be managed with standard version
+  control tools
+
+* **Tool Independence** - Process and execute conversations from the
+  command line without requiring specialized IDEs or interfaces. Avoid
+  vendor lock-in
+
+This separation makes LLM-MD both accessible to beginners and powerful
+for experts, allowing conversations to be created, edited, and shared
+using standard tools while maintaining the full expressive power of a
+purpose-built conversational programming language.
 
 ## 2. Version History
 
-* **0.1.0-alpha** (2024)
+* **Glossolalia - 0.1.0-alpha** (March 2025)
 
   * Initial alpha release
 
-  * Basic AST structure implementation
+  * Complete parser implementation with lexer and abstract syntax tree
+    (AST) structures
 
-  * Core message and agent types
+  * Interpreter with environment, agent, and execution context
+    management
 
-  * Basic command processing
+  * Support for multiple LLM providers including OpenAI, Anthropic,
+    Google, and Mistral
+
+  * Command processing system with shell commands, variable operations,
+    and control flow
+
+  * Agent-based conversation modeling with sequential, fan-out, and
+    fan-in operations
+
+  * Context management with TOML configuration
+
+  * Streaming response support for compatible providers
+
+  * Custom provider configuration API
+
+  * Cost estimation and token counting utilities
+
+  * Error handling and logging infrastructure
 
 ## 3. Parser Module
 
@@ -3504,16 +3586,120 @@ Structure defining provider rate limits.
 (provider-rate-limits 1000 100000 20)
 ```
 
-### 5.6. LLM Utilities
+### 5.6. Enhanced LLM Provider Configuration
 
 #### 5.6.1. Overview
+
+The enhanced provider module serves as a bridge between built-in and
+custom LLM providers, applying model-specific parameters and
+configurations. It provides functionality to enhance provider
+configurations with custom parameters while maintaining compatibility
+with the base provider interface.
+
+#### 5.6.2. API Reference
+
+```racket
+(get-enhanced-provider-config  provider-or-urn 
+                              [model])         
+ -> provider-config?                           
+  provider-or-urn : (or/c symbol? llm-urn?)    
+  model : (or/c string? #f) = #f               
+```
+
+Returns an enhanced provider configuration that incorporates both base
+provider settings and any custom model parameters.
+
+The function accepts either a provider symbol or an LLM URN, and
+optionally a model name. When using an LLM URN, the model parameter is
+extracted from the URN itself.
+
+If custom parameters exist for the specified model, they are merged with
+the base provider configuration, enhancing the request formatter to
+include these parameters.
+
+```racket
+; Using a provider symbol                                 
+(get-enhanced-provider-config 'openai "gpt-4")            
+                                                          
+; Using an LLM URN                                        
+(get-enhanced-provider-config                             
+  (llm-urn #:provider 'openai                             
+           #:model "gpt-4"                                
+           #:version "1"))                                
+                                                          
+; Example with custom parameters                          
+(define base-config                                       
+  (get-enhanced-provider-config 'anthropic "claude-2"))   
+                                                          
+; The enhanced config will include custom model parameters
+; if they exist for "claude-2"                            
+(define messages                                          
+  (list (hash 'role "user"                                
+              'content "Hello")))                         
+                                                          
+((provider-config-format-request-fn base-config)          
+ messages                                                 
+ "Be helpful"                                             
+ "claude-2")                                              
+; Returns a request hash with merged custom parameters    
+```
+
+#### 5.6.3. Internal Behavior
+
+The enhanced provider configuration system follows these steps:
+
+* Extracts the provider symbol from either the direct symbol input or
+  LLM URN
+
+* Determines the effective model from either the explicit model
+  parameter or LLM URN
+
+* Retrieves the base configuration from either built-in or custom
+  provider configs
+
+* If custom model parameters exist:
+
+  * Creates an enhanced request formatter that preserves the original
+    formatter’s behavior
+
+  * Merges custom model parameters into the request
+
+  * Maintains mutable hash compatibility for request objects
+
+* Returns either the enhanced or original configuration based on
+  parameter availability
+
+#### 5.6.4. Error Handling
+
+The function will raise an error in the following cases:
+
+* When the specified provider is not found in either built-in or custom
+  configurations
+
+* If the provider configuration format is invalid or missing required
+  components
+
+#### 5.6.5. Logging
+
+The module implements informational logging for:
+
+* When custom parameters are being applied to a model
+
+* The specific parameters being merged into requests
+
+This logging helps track configuration enhancement operations during
+development and debugging.
+
+### 5.7. LLM Utilities
+
+#### 5.7.1. Overview
 
 This module provides utility functions for working with LLM (Language
 Learning Model) URNs, model capabilities, and cost estimation. It
 includes validation, parsing, and analysis tools for LLM-related
 operations.
 
-#### 5.6.2. URN Handling
+#### 5.7.2. URN Handling
 
 ```racket
 (validate-urn urn) -> boolean?
@@ -3560,7 +3746,7 @@ error if the input is not a valid LLM URN string.
 ; => raises error                     
 ```
 
-#### 5.6.3. Model Capabilities
+#### 5.7.3. Model Capabilities
 
 ```racket
 (get-model-types model) -> (listof symbol?)
@@ -3598,7 +3784,7 @@ Checks if a model supports a specific capability type.
 ; => #f                                     
 ```
 
-#### 5.6.4. Pricing and Cost Estimation
+#### 5.7.4. Pricing and Cost Estimation
 
 ```racket
 (get-model-pricing model) -> (or/c model-pricing? #f)
@@ -3646,7 +3832,7 @@ The cost is calculated as:
 ; => #f                                 
 ```
 
-#### 5.6.5. Contracts
+#### 5.7.5. Contracts
 
 All exported functions are protected by contracts:
 
@@ -3663,7 +3849,7 @@ All exported functions are protected by contracts:
 * `estimate-cost`: `(-> string? exact-nonnegative-integer?
   exact-nonnegative-integer? (or/c real? #f))`
 
-#### 5.6.6. Dependencies
+#### 5.7.6. Dependencies
 
 This module requires:
 
@@ -3792,4 +3978,10 @@ Agent message content is treated as plain text:
 ## 7. License
 
 This documentation and the associated software are provided under the
-Apache License Version 2.0
+Apache License Version 2.0  \(Hugo O'Connor 2024)
+
+## Citation
+
+Hugo O'Connor. llm-md: A Domain-Specific Language for Large Language
+Model Conversations. Anuna Research, AR-2024-01, 2024.              
+[https://llm.md](https://llm.md) Version 0.1.0-alpha "Glossolalia"  
