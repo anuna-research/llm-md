@@ -14,6 +14,9 @@ src/
 ### interpreter.rkt
 The main interpreter module that coordinates parsing and execution of LLM-MD files. Handles file loading, AST interpretation, and execution flow.
 
+### evaluation.rkt
+Evaluates a parsed LLM-MD AST and produces a conversation struct. Handles system message extraction from TOML context, message evaluation, and conversation serialization.
+
 ### agents.rkt 
 Implements agent-related functionality including:
 - Agent state management
@@ -95,6 +98,12 @@ Provider-specific implementations:
 - Rate limits
 - Feature support
 - Request formatting
+
+### enhanced-providers.rkt
+Bridges built-in and custom providers, applying model parameters to enhance provider capabilities.
+
+### custom-providers.rkt
+Enables dynamic registration of user-defined LLM providers and models with custom parameters.
 
 ### types.rkt
 Type definitions for LLM interactions:
