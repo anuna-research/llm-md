@@ -8,54 +8,54 @@
          "../parser/ast.rkt")
 
 ;; Provide utilities with proper contracts
-(provide
- with-profiling
- (contract-out
-  [format-error-message (-> (or/c exn? string?) boolean? string?)]
-  [display-error (-> (or/c exn? string?) boolean? void?)]
-  [with-error-handling (-> (-> any) boolean? any)] 
-  [colored-text (-> string? symbol? string?)]
-
-  ;; Logging functions
-  [debug-print (-> string? any/c ... void?)]
-  [log-debug (-> string? any/c ... void?)]
-  [log-info (-> string? any/c ... void?)]
-  [log-error (-> string? any/c ... void?)]
-  
-  [pretty-print-ast (-> llm-md-file? void?)]
-  [print-profile-report (-> void?)]
-  ;; Debug and profile parameters
-  [enable-debug-output? (parameter/c boolean?)]
-  [enable-profiling? (parameter/c boolean?)]
-  
-  ;; Cache operations
-  [clear-caches! (-> void?)]
-  [with-clean-caches (-> (-> any) any)]
-  
-  ;; Memory management
-  [cleanup-agent-states! (-> void?)]
-  [touch-agent-state! (-> agent-state? void?)]
-  
-  ;; Environment utilities
-  [make-scope (-> environment? environment?)]))
+(provide with-profiling
+         (contract-out [format-error-message (-> (or/c exn? string?) boolean? string?)]
+                       [display-error (-> (or/c exn? string?) boolean? void?)]
+                       [with-error-handling (-> (-> any) boolean? any)]
+                       [colored-text (-> string? symbol? string?)]
+                       ;; Logging functions
+                       [debug-print (-> string? any/c ... void?)]
+                       [log-debug (-> string? any/c ... void?)]
+                       [log-info (-> string? any/c ... void?)]
+                       [log-error (-> string? any/c ... void?)]
+                       [pretty-print-ast (-> llm-md-file? void?)]
+                       [print-profile-report (-> void?)]
+                       ;; Debug and profile parameters
+                       [enable-debug-output? (parameter/c boolean?)]
+                       [enable-profiling? (parameter/c boolean?)]
+                       ;; Cache operations
+                       [clear-caches! (-> void?)]
+                       [with-clean-caches (-> (-> any) any)]
+                       ;; Memory management
+                       [cleanup-agent-states! (-> void?)]
+                       [touch-agent-state! (-> agent-state? void?)]
+                       ;; Environment utilities
+                       [make-scope (-> environment? environment?)]))
 
 ;; ANSI color codes
 (define color-codes
-  (hash 'red "\033[31m"
-        'green "\033[32m"
-        'yellow "\033[33m"
-        'blue "\033[34m"
-        'magenta "\033[35m"
-        'cyan "\033[36m"
-        'bold "\033[1m"
-        'reset "\033[0m"))
+  (hash 'red
+        "\033[31m"
+        'green
+        "\033[32m"
+        'yellow
+        "\033[33m"
+        'blue
+        "\033[34m"
+        'magenta
+        "\033[35m"
+        'cyan
+        "\033[36m"
+        'bold
+        "\033[1m"
+        'reset
+        "\033[0m"))
 
 ;; @function color-supported?
 ;; @description Checks if terminal supports color output
 ;; @return Boolean indicating color support
 (define (color-supported?)
-  (and (not (equal? (getenv "NO_COLOR") "1"))
-       (not (equal? (getenv "TERM") "dumb"))))
+  (and (not (equal? (getenv "NO_COLOR") "1")) (not (equal? (getenv "TERM") "dumb"))))
 
 ;; @function colored-text
 ;; @description Formats text with ANSI color codes if supported
@@ -65,10 +65,7 @@
 (define/contract (colored-text text color)
   (-> string? symbol? string?)
   (if (color-supported?)
-      (string-append 
-       (hash-ref color-codes color "")
-       text 
-       (hash-ref color-codes 'reset ""))
+      (string-append (hash-ref color-codes color "") text (hash-ref color-codes 'reset ""))
       text))
 
 ;; @function format-llm-error
@@ -79,35 +76,36 @@
   (cond
     ;; Rate limiting errors
     [(regexp-match #rx"rate-limit-error: (.+)" msg)
-     => (λ (m) 
-          (string-append
-           (colored-text "Rate Limit Error: " 'bold)
-           (colored-text (second m) 'red)
-           "\n\nSuggestion: Reduce request frequency or wait before retrying."))]
-    
+     =>
+     (λ (m)
+       (string-append (colored-text "Rate Limit Error: " 'bold)
+                      (colored-text (second m) 'red)
+                      "\n\nSuggestion: Reduce request frequency or wait before retrying."))]
+
     ;; Authentication errors
     [(regexp-match #rx"authentication-error: (.+)" msg)
-     => (λ (m)
-          (string-append
-           (colored-text "Authentication Error: " 'bold)
-           (colored-text (second m) 'red)
-           "\n\nSuggestion: Check your API key environment variable."))]
-    
+     =>
+     (λ (m)
+       (string-append (colored-text "Authentication Error: " 'bold)
+                      (colored-text (second m) 'red)
+                      "\n\nSuggestion: Check your API key environment variable."))]
+
     ;; Context length errors
     [(regexp-match #rx"context-length-error: (.+)" msg)
-     => (λ (m)
-          (string-append
-           (colored-text "Context Length Error: " 'bold)
-           (colored-text (second m) 'red)
-           "\n\nSuggestion: Reduce your input size or use a model with larger context window."))]
-    
+     =>
+     (λ (m)
+       (string-append
+        (colored-text "Context Length Error: " 'bold)
+        (colored-text (second m) 'red)
+        "\n\nSuggestion: Reduce your input size or use a model with larger context window."))]
+
     ;; Generic API errors
     [(regexp-match #rx"API request failed \\(([0-9]+)\\): (.+)" msg)
-     => (λ (m)
-          (string-append
-           (colored-text (format "API Error (Status ~a): " (second m)) 'bold)
-           (colored-text (third m) 'red)))]
-    
+     =>
+     (λ (m)
+       (string-append (colored-text (format "API Error (Status ~a): " (second m)) 'bold)
+                      (colored-text (third m) 'red)))]
+
     [else #f]))
 
 ;; @function format-parser-error
@@ -118,24 +116,22 @@
   (cond
     ;; Parse errors with line/column
     [(regexp-match #rx"Parse error at line ([0-9]+), column ([0-9]+):[ \n]*(.*)" msg)
-     => (λ (m)
-          (define line (second m))
-          (define col (third m))
-          (define details (string-trim (fourth m)))
-          
-          (string-append
-           (colored-text "Parse Error: " 'bold)
-           "at " 
-           (colored-text (format "line ~a, column ~a" line col) 'yellow)
-           "\n\n"
-           (colored-text details 'red)))]
-    
+     =>
+     (λ (m)
+       (define line (second m))
+       (define col (third m))
+       (define details (string-trim (fourth m)))
+
+       (string-append (colored-text "Parse Error: " 'bold)
+                      "at "
+                      (colored-text (format "line ~a, column ~a" line col) 'yellow)
+                      "\n\n"
+                      (colored-text details 'red)))]
+
     ;; Other parsing errors
     [(regexp-match #rx"error while parsing" msg)
-     (string-append
-      (colored-text "Parse Error: " 'bold)
-      (colored-text msg 'red))]
-    
+     (string-append (colored-text "Parse Error: " 'bold) (colored-text msg 'red))]
+
     [else #f]))
 
 ;; @function format-error-message
@@ -145,30 +141,27 @@
 ;; @return Formatted error message
 (define/contract (format-error-message error include-stack?)
   (-> (or/c exn? string?) boolean? string?)
-  
-  (define msg 
-    (cond [(string? error) error]
-          [(exn? error) (exn-message error)]
-          [else (format "~a" error)]))
-  
+
+  (define msg
+    (cond
+      [(string? error) error]
+      [(exn? error) (exn-message error)]
+      [else (format "~a" error)]))
+
   ;; Try specific formatters first
-  (define formatted 
+  (define formatted
     (or (format-llm-error msg)
         (format-parser-error msg)
-        
         ;; Generic formatting
-        (string-append
-         (colored-text "Error: " 'bold)
-         msg)))
-  
+        (string-append (colored-text "Error: " 'bold) msg)))
+
   ;; Add stack trace if requested and available
   (if (and include-stack? (exn? error))
-      (string-append 
-       formatted
-       "\n\n"
-       (colored-text "Stack Trace:" 'bold)
-       "\n"
-       (exn->string error))  ;; Use built-in exn->string
+      (string-append formatted
+                     "\n\n"
+                     (colored-text "Stack Trace:" 'bold)
+                     "\n"
+                     (exn->string error)) ;; Use built-in exn->string
       formatted))
 
 ;; @function display-error
@@ -182,8 +175,7 @@
     (displayln (format-error-message error include-stack?))))
 
 ;; Logger setup
-(define interpreter-logger
-  (make-logger 'llm-md-interpreter (current-logger)))
+(define interpreter-logger (make-logger 'llm-md-interpreter (current-logger)))
 
 ;; Parameters for controlling behavior
 (define enable-debug-output? (make-parameter #f))
@@ -207,14 +199,13 @@
 
 ;; Error handling wrapper
 (define (with-error-handling thunk debug-mode?)
-  (with-handlers
-      ([exn:fail? (λ (e)
-                    (log-error "Interpretation error: ~a" (exn-message e))
-                    (display-error e debug-mode?)  ;; Display error with debug info
-                    (raise e))]
-       [exn:break? (λ (e)
-                     (log-info "Interpretation interrupted")
-                     (raise e))])
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "Interpretation error: ~a" (exn-message e))
+                               (display-error e debug-mode?) ;; Display error with debug info
+                               (raise e))]
+                  [exn:break? (λ (e)
+                                (log-info "Interpretation interrupted")
+                                (raise e))])
     (thunk)))
 
 ;; Profiling support
@@ -223,23 +214,30 @@
 (define-syntax-rule (with-profiling name body ...)
   (if (enable-profiling?)
       (let ([start (current-inexact-milliseconds)])
-        (begin0
-          (begin body ...)
+        (begin0 (begin
+                  body ...)
           (let ([end (current-inexact-milliseconds)])
-            (hash-update! execution-times
-                         'name
-                         (λ (old) (cons (- end start) old))
-                         '()))))
-      (begin body ...)))
+            (hash-update! execution-times 'name (λ (old) (cons (- end start) old)) '()))))
+      (begin
+        body ...)))
 
 (define (print-profile-report)
   (when (enable-profiling?)
     (printf "\nProfile Report:\n")
     (for ([(name times) (in-hash execution-times)])
-      (define times-list (if (empty? times) '(0) times))
+      (define times-list
+        (if (empty? times)
+            '(0)
+            times))
       (define avg (/ (apply + times-list) (length times-list)))
-      (define maxval (if (empty? times-list) 0 (apply max times-list)))
-      (define minval (if (empty? times-list) 0 (apply min times-list)))
+      (define maxval
+        (if (empty? times-list)
+            0
+            (apply max times-list)))
+      (define minval
+        (if (empty? times-list)
+            0
+            (apply min times-list)))
       (printf "~a:\n" name)
       (printf "  Calls: ~a\n" (length times-list))
       (printf "  Average: ~ams\n" (real->decimal-string avg 2))
@@ -287,19 +285,17 @@
        (let ([agent (agent-element-agent e)]
              [op (agent-element-operation e)]
              [label (agent-element-label e)])
-         (printf "~aAgent: ~a\n" indent-str
-                 (match agent
-                   [(? agent? a)
-                    (agent-id-name (agent-identifier a))]
-                   [(? node-reference? r)
-                    (format "@~a" (agent-id-name (node-reference-identifier r)))]
-                   [_ "Unknown agent type"]))
+         (printf
+          "~aAgent: ~a\n"
+          indent-str
+          (match agent
+            [(? agent? a) (agent-id-name (agent-identifier a))]
+            [(? node-reference? r) (format "@~a" (agent-id-name (node-reference-identifier r)))]
+            [_ "Unknown agent type"]))
          (when op
-           (printf "~a  Operation: ~a\n" indent-str
-                   (operation-type op)))
+           (printf "~a  Operation: ~a\n" indent-str (operation-type op)))
          (when label
-           (printf "~a  Label: ~a\n" indent-str
-                   (agent-label-name label))))])))
+           (printf "~a  Label: ~a\n" indent-str (agent-label-name label))))])))
 
 ;; @function pretty-print-content
 ;; @description Pretty prints a content item
@@ -308,37 +304,30 @@
 (define (pretty-print-content item indent)
   (define indent-str (make-string indent #\space))
   (match item
-    [(? text-content? t)
-     (printf "~aText: ~a\n" indent-str (text-content-text t))]
-    [(? string-text? t)
-     (printf "~aString: \"~a\"\n" indent-str (string-text-text t))]
+    [(? text-content? t) (printf "~aText: ~a\n" indent-str (text-content-text t))]
+    [(? string-text? t) (printf "~aString: \"~a\"\n" indent-str (string-text-text t))]
     [(? link? l)
      (printf "~aLink: [~a](~a)~a\n"
-             indent-str 
+             indent-str
              (link-text l)
              (link-url l)
-             (if (link-title l) 
-                 (format " \"~a\"" (link-title l)) 
+             (if (link-title l)
+                 (format " \"~a\"" (link-title l))
                  ""))]
     [(? image? i)
      (printf "~aImage: ![~a](~a)~a\n"
-             indent-str 
+             indent-str
              (image-alt-text i)
              (image-url i)
-             (if (image-title i) 
-                 (format " \"~a\"" (image-title i)) 
+             (if (image-title i)
+                 (format " \"~a\"" (image-title i))
                  ""))]
     [(? llm-md-command? c)
-     (printf "~aCommand~a:\n" 
-             indent-str 
-             (if (llm-md-command-force-modifier? c) " (forced)" ""))
+     (printf "~aCommand~a:\n" indent-str (if (llm-md-command-force-modifier? c) " (forced)" ""))
      (pretty-print-command (llm-md-command-content c) (+ indent 2))]
-    [(? comment? c)
-     (printf "~aComment: ;; ~a\n" indent-str (comment-text c))]
-    [(? escaped-text? e)
-     (printf "~aEscaped: ```~a```\n" indent-str (escaped-text-text e))]
-    [(? newline-content?)
-     (printf "~a<newline>\n" indent-str)]
+    [(? comment? c) (printf "~aComment: ;; ~a\n" indent-str (comment-text c))]
+    [(? escaped-text? e) (printf "~aEscaped: ```~a```\n" indent-str (escaped-text-text e))]
+    [(? newline-content?) (printf "~a<newline>\n" indent-str)]
     [_ (printf "~aUnknown content type: ~a\n" indent-str item)]))
 
 ;; @function pretty-print-command
@@ -351,13 +340,13 @@
     [(? shell-command? s)
      (printf "~aShell~a: ~a\n"
              indent-str
-             (if (shell-command-shell s) 
-                 (format " (~a)" (shell-command-shell s)) 
+             (if (shell-command-shell s)
+                 (format " (~a)" (shell-command-shell s))
                  "")
              (shell-command-command s))]
     [(? variable-operation? v)
      (printf "~aVariable Operation: ~a = ~a\n"
-             indent-str 
+             indent-str
              (variable-operation-name v)
              (variable-operation-value v))]
     [(? assignment? a)
@@ -366,24 +355,12 @@
              (variable-id (assignment-variable a))
              (assignment-operator a)
              (assignment-value a))]
-    [(? return-statement? r)
-     (printf "~aReturn: ~a\n" 
-             indent-str 
-             (return-statement-expression r))]
-    [(? break-statement?)
-     (printf "~aBreak\n" indent-str)]
-    [(? continue-statement?)
-     (printf "~aContinue\n" indent-str)]
-    [(? pending-response?)
-     (printf "~aPending Response\n" indent-str)]
-    [(? variable? v)
-     (printf "~aVariable Reference: ~a\n" 
-             indent-str 
-             (variable-id v))]
-    [(? text-content? t)
-     (printf "~aText: ~a\n" 
-             indent-str 
-             (text-content-text t))]
+    [(? return-statement? r) (printf "~aReturn: ~a\n" indent-str (return-statement-expression r))]
+    [(? break-statement?) (printf "~aBreak\n" indent-str)]
+    [(? continue-statement?) (printf "~aContinue\n" indent-str)]
+    [(? pending-response?) (printf "~aPending Response\n" indent-str)]
+    [(? variable? v) (printf "~aVariable Reference: ~a\n" indent-str (variable-id v))]
+    [(? text-content? t) (printf "~aText: ~a\n" indent-str (text-content-text t))]
     [_ (printf "~aUnknown command type: ~a\n" indent-str cmd)]))
 
 ;; @function pretty-print-hash
@@ -395,10 +372,10 @@
   (for ([(key value) (in-hash hash)])
     (printf "~a~a: " indent-str key)
     (match value
-      [(? hash?) 
+      [(? hash?)
        (printf "\n")
        (pretty-print-hash value (+ indent 2))]
-      [(? list?) 
+      [(? list?)
        (printf "\n")
        (for ([item value])
          (printf "~a  - ~a\n" indent-str item))]
@@ -413,10 +390,7 @@
   (hash-clear! expression-cache))
 
 (define (with-clean-caches thunk)
-  (dynamic-wind
-    clear-caches!
-    thunk
-    clear-caches!))
+  (dynamic-wind clear-caches! thunk clear-caches!))
 
 ;; Memory management
 (define agent-states (make-hash))
@@ -437,66 +411,52 @@
 ;; Unit tests
 (module+ test
   (require rackunit)
-  
+
   (test-case "Logging Functions"
-    (check-not-exn
-     (λ () (log-debug "Test debug message")))
-    (check-not-exn
-     (λ () (log-info "Test info message")))
-    (check-not-exn
-     (λ () (log-error "Test error message"))))
-  
+    (check-not-exn (λ () (log-debug "Test debug message")))
+    (check-not-exn (λ () (log-info "Test info message")))
+    (check-not-exn (λ () (log-error "Test error message"))))
+
   (test-case "Error Handling"
-    (check-exn
-     exn:fail?
-     (λ () (with-error-handling
-             (λ () (error "Test error")) #f)))
-    
-    (check-not-exn
-     (λ () (with-error-handling
-             (λ () 42) #f))))
-  
+    (check-exn exn:fail? (λ () (with-error-handling (λ () (error "Test error")) #f)))
+
+    (check-not-exn (λ () (with-error-handling (λ () 42) #f))))
+
   (test-case "Profiling"
     (parameterize ([enable-profiling? #t])
-      (with-profiling test
-        (sleep 0.1))
-      (check-not-exn
-       (λ () (print-profile-report)))))
-  
+      (with-profiling test (sleep 0.1))
+      (check-not-exn (λ () (print-profile-report)))))
+
   (test-case "Cache Management"
     (clear-caches!)
     (check-equal? (hash-count variable-cache) 0)
     (check-equal? (hash-count expression-cache) 0)
-    
-    (check-not-exn
-     (λ () (with-clean-caches
-             (λ () (void))))))
-  
+
+    (check-not-exn (λ () (with-clean-caches (λ () (void))))))
+
   (test-case "Memory Management"
     (define test-state (agent-state "test" (make-hash) '() 0))
-    (check-not-exn
-     (λ () (touch-agent-state! test-state)))
-    (check-not-exn
-     (λ () (cleanup-agent-states!))))
+    (check-not-exn (λ () (touch-agent-state! test-state)))
+    (check-not-exn (λ () (cleanup-agent-states!))))
 
   (test-case "Error Formatting - LLM Errors"
     (define rate-limit-error "rate-limit-error: Too many requests")
     (define formatted (format-error-message rate-limit-error #f))
     (check-true (string-contains? formatted "Rate Limit Error"))
     (check-true (string-contains? formatted "Too many requests")))
-  
+
   (test-case "Error Formatting - Parser Errors"
     (define parse-error "Parse error at line 10, column 5: Unexpected token")
     (define formatted (format-error-message parse-error #f))
     (check-true (string-contains? formatted "Parse Error"))
     (check-true (string-contains? formatted "line 10"))
     (check-true (string-contains? formatted "column 5")))
-  
+
   (test-case "Error Formatting - Generic Errors"
     (define generic-error "Something went wrong")
     (define formatted (format-error-message generic-error #f))
     (check-true (string-contains? formatted "Error")))
-  
+
   (test-case "Colored Text"
     (define with-color (colored-text "test" 'red))
     (check-true (string? with-color))))

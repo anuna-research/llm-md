@@ -19,24 +19,17 @@
          html-parsing
          sxml)
 
-(provide
- (contract-out
-  ;; Main interface functions
-  [interpret-file (->* (path-string?)
-                      (#:debug? boolean?
-                       #:profile? boolean?)
-                      any/c)]
-  [interpret-string (->* (string?)
-                        (#:debug? boolean?
-                         #:profile? boolean?)
-                        any/c)]
-  ;; Core interpreter functions
-  [interpret-llm-md (-> llm-md-file? any/c)]
-  [interpret-message (-> message? environment? any/c)]
-  [interpret-content-item (-> any/c environment? any/c)]
-  ;; Initialization and shutdown
-  [initialize-interpreter! (-> void?)]
-  [shutdown-interpreter! (-> void?)]))
+(provide (contract-out
+          ;; Main interface functions
+          [interpret-file (->* (path-string?) (#:debug? boolean? #:profile? boolean?) any/c)]
+          [interpret-string (->* (string?) (#:debug? boolean? #:profile? boolean?) any/c)]
+          ;; Core interpreter functions
+          [interpret-llm-md (-> llm-md-file? any/c)]
+          [interpret-message (-> message? environment? any/c)]
+          [interpret-content-item (-> any/c environment? any/c)]
+          ;; Initialization and shutdown
+          [initialize-interpreter! (-> void?)]
+          [shutdown-interpreter! (-> void?)]))
 
 ;; @function interpret-llm-md
 ;; @description Main interpreter function for LLM-MD files
@@ -46,12 +39,12 @@
   (log-debug "Starting interpretation of LLM-MD file")
   (unless (llm-md-file? ast)
     (error 'interpret-llm-md "Invalid AST structure"))
-  
+
   (define global-env (make-environment))
   (with-new-context "global"
-    (λ ()
-      (for/list ([msg (llm-md-file-messages ast)])
-        (interpret-message msg global-env)))))
+                    (λ ()
+                      (for/list ([msg (llm-md-file-messages ast)])
+                        (interpret-message msg global-env)))))
 
 ;; @function interpret-message
 ;; @description Interprets a single message in the LLM-MD file
@@ -64,14 +57,14 @@
      (log-debug "Interpreting agent message")
      (printf "Agent chain: ~a\n" chain)
      (printf "Content: ~a\n" content)
-     
+
      (define agent-result
        (begin
          (printf "Interpreting agent chain...\n")
          (let ([result (interpret-agent-chain chain env)])
            (printf "Agent chain result: ~a\n" result)
            result)))
-     
+
      (define content-result
        (begin
          (printf "Interpreting content items...\n")
@@ -80,7 +73,7 @@
            (let ([result (interpret-content-item item env)])
              (printf "Item result: ~a\n" result)
              result))))
-     
+
      (printf "Completed message interpretation\n")
      (list agent-result content-result)]
 
@@ -89,14 +82,14 @@
      (printf "Setting variables from TOML data: ~a\n" data)
      (for ([(key value) (in-hash data)])
        (printf "Setting ~a = ~a\n" key value)
-       (set-variable!
-        (if (symbol? key) (symbol->string key) key)
-        value
-        env))
+       (set-variable! (if (symbol? key)
+                          (symbol->string key)
+                          key)
+                      value
+                      env))
      data]
-    
-    [_ (error 'interpret-message "Invalid message structure: ~a" msg)]))
 
+    [_ (error 'interpret-message "Invalid message structure: ~a" msg)]))
 
 ;; @function interpret-content-item
 ;; @description Interprets a content item in a message
@@ -107,32 +100,35 @@
   (match item
     [(text-content text) text]
     [(string-text text) text]
-    
-    [(link text url title)
+
+    [(link text
+           url
+           title)
      (process-link text url title env)]
 
     [(image alt url title)
-     `(image (@ (alt ,alt) 
-               (url ,url) 
-               ,@(if title `((title ,title)) '())))]
-    
+     `(image (@ (alt ,alt)
+                (url ,url)
+                ,@(if title
+                      `((title ,title))
+                      '())))]
+
     [(llm-md-command force? content)
      (printf "Interpreting command: ~a, ~a, ~a \n" content force? env)
      (define result (interpret-command content force? env))
      (printf "Command result: ~a\n" result)
      result]
-    
-    [(comment text) (void)]  ; Comments are ignored
+
+    [(comment text) (void)] ; Comments are ignored
     [(escaped-text text) text]
     [(newline-content) "\n"]
 
     [(newline-content)
      (printf "Newline\n")
      "\n"]
-    
-    [(? pair?) 
-     (map (λ (x) (interpret-content-item x env)) item)]
-    
+
+    [(? pair?) (map (λ (x) (interpret-content-item x env)) item)]
+
     [_ (error 'interpret-content-item "Invalid content item: ~a" item)]))
 
 ;; @function interpret-file
@@ -141,31 +137,29 @@
 ;; @param debug? Optional flag to enable debug output
 ;; @param profile? Optional flag to enable profiling
 ;; @return The result of interpretation
-(define (interpret-file path
-                       #:debug? [debug? #f]
-                       #:profile? [profile? #f])
+(define (interpret-file path #:debug? [debug? #f] #:profile? [profile? #f])
   (unless (path-string? path)
     (error 'interpret-file "Invalid path: ~a" path))
-  
+
   (parameterize ([enable-debug-output? debug?]
                  [enable-profiling? profile?])
     (with-profiling 'total-interpretation
-      (with-error-handling
-       (λ ()
-         (let-values ([(ast start end) (with-input-from-file path
-                     (λ () (parse-llm-md (current-input-port))))])
-           (log-debug "Parsed AST from file: ~a" path)
-           (when debug?
-             (pretty-print-ast ast))
-           
-           (define result (interpret-llm-md ast))
-           
-           (when profile?
-             (print-profile-report))
-           
-           result))
-        #f
-        ))))
+                    (with-error-handling
+                     (λ ()
+                       (let-values ([(ast start end) (with-input-from-file
+                                                      path
+                                                      (λ () (parse-llm-md (current-input-port))))])
+                         (log-debug "Parsed AST from file: ~a" path)
+                         (when debug?
+                           (pretty-print-ast ast))
+
+                         (define result (interpret-llm-md ast))
+
+                         (when profile?
+                           (print-profile-report))
+
+                         result))
+                     #f))))
 
 ;; @function interpret-string
 ;; @description Interprets an LLM-MD string
@@ -173,40 +167,36 @@
 ;; @param debug? Optional flag to enable debug output
 ;; @param profile? Optional flag to enable profiling
 ;; @return The result of interpretation
-(define (interpret-string str
-                         #:debug? [debug? #f]
-                         #:profile? [profile? #f])
+(define (interpret-string str #:debug? [debug? #f] #:profile? [profile? #f])
   (unless (string? str)
     (error 'interpret-string "Input must be a string"))
-  
+
   (parameterize ([enable-debug-output? debug?]
                  [enable-profiling? profile?])
-    (with-profiling 'total-interpretation
-      (with-error-handling
-       (λ ()
-         (let-values ([(ast start-pos end-pos)
-                      (with-input-from-string str
-                        (λ () (parse-llm-md (current-input-port))))])
-           (log-debug "Parsed AST from string")
-           (when debug?
-             (pretty-print-ast ast))
-           
-           (define result (interpret-llm-md ast))
-           
-           (when profile?
-             (print-profile-report))
-           
-           result))
-        #f
-        ))))
+    (with-profiling
+     'total-interpretation
+     (with-error-handling
+      (λ ()
+        (let-values ([(ast start-pos end-pos)
+                      (with-input-from-string str (λ () (parse-llm-md (current-input-port))))])
+          (log-debug "Parsed AST from string")
+          (when debug?
+            (pretty-print-ast ast))
+
+          (define result (interpret-llm-md ast))
+
+          (when profile?
+            (print-profile-report))
+
+          result))
+      #f))))
 
 ;; @function fetch-url-content
 ;; @description Fetches HTML content from URL and extracts readable text
 ;; @param url-string The URL to fetch content from
 ;; @return Text content extracted from the URL
 (define (fetch-url-content url-string)
-  (with-handlers ([exn:fail? (lambda (e) 
-                              (format "Error fetching URL: ~a" (exn-message e)))])
+  (with-handlers ([exn:fail? (lambda (e) (format "Error fetching URL: ~a" (exn-message e)))])
     (let* ([url (string->url url-string)]
            [port (get-pure-port url)]
            [html (port->string port)])
@@ -214,8 +204,10 @@
       (let* ([sxml (html->xexp html)]
              [text
               (string-join
-               ((sxpath "//body//text()[not(ancestor::script) and not(ancestor::style) and normalize-space(.) != '']")
-                sxml) " ")])
+               ((sxpath
+                 "//body//text()[not(ancestor::script) and not(ancestor::style) and normalize-space(.) != '']")
+                sxml)
+               " ")])
         text))))
 
 ;; @function process-link
@@ -227,32 +219,37 @@
 ;; @return Processed link structure
 (define (process-link text url title env)
   (define fetch-urls-value (lookup-variable/default "fetch-urls" env #t))
-  
+
   (printf "fetch-urls value: ~a\n" fetch-urls-value)
-  
+
   ;; Only include URL content if fetching is explicitly enabled
   (if (and fetch-urls-value
            (not (equal? fetch-urls-value #f))
            (not (equal? fetch-urls-value "false"))
            (not (equal? fetch-urls-value 0))
            (string? url)
-           (or (string-prefix? url "http://")
-               (string-prefix? url "https://")))
-      
+           (or (string-prefix? url "http://") (string-prefix? url "https://")))
+
       ;; Fetching is enabled - try to get content
       (let ([url-content (fetch-url-content url)])
         (printf "URL content fetched: ~a\n" url-content)
-        `(link (@ (text ,text) 
-                  (url ,url) 
-                  ,@(if title `((title ,title)) '())
-                  ,@(if url-content `((content ,url-content)) '()))))
-      
+        `(link (@ (text ,text)
+                  (url ,url)
+                  ,@(if title
+                        `((title ,title))
+                        '())
+                  ,@(if url-content
+                        `((content ,url-content))
+                        '()))))
+
       ;; Fetching is disabled - skip content entirely
       (begin
         (printf "URL fetching disabled or invalid URL\n")
-        `(link (@ (text ,text) 
-                  (url ,url) 
-                  ,@(if title `((title ,title)) '()))))))
+        `(link (@ (text ,text)
+                  (url ,url)
+                  ,@(if title
+                        `((title ,title))
+                        '()))))))
 
 ;; @function initialize-interpreter!
 ;; @description Initializes the interpreter
@@ -270,81 +267,61 @@
 
 ;; Register cleanup with plumber
 (define interpreter-plumber (make-plumber))
-(plumber-add-flush! interpreter-plumber
-                    (λ (p) (shutdown-interpreter!)))
+(plumber-add-flush! interpreter-plumber (λ (p) (shutdown-interpreter!)))
 
 (module+ test
   (require rackunit)
 
   (test-case "Basic String Interpretation"
     (define input "### User >>> Assistant\nHello, world!")
-    (check-not-exn
-     (λ () (interpret-string input)))
-    
-    (check-exn
-     exn:fail?
-     (λ () (interpret-string 42))))
+    (check-not-exn (λ () (interpret-string input)))
+
+    (check-exn exn:fail? (λ () (interpret-string 42))))
 
   (test-case "Content Item Interpretation"
     (define env (make-environment))
-    
+
     (set-variable! "fetch-urls" #f env)
-    
-    (check-equal? 
-     (interpret-content-item (text-content "hello") env)
-     "hello")
-    
-    (check-equal?
-     (interpret-content-item 
-      (link "text" "url" "title") env)
-     '(link (@ (text "text") (url "url") (title "title"))))
-    
-    (check-equal?
-     (interpret-content-item 
-      (image "alt" "url" "title") env)
-     '(image (@ (alt "alt") (url "url") (title "title"))))
-    
-    (check-equal?
-     (interpret-content-item (newline-content) env)
-     "\n"))
+
+    (check-equal? (interpret-content-item (text-content "hello") env) "hello")
+
+    (check-equal? (interpret-content-item (link "text"
+                                                "url"
+                                                "title")
+                                          env)
+                  '(link (@ (text "text") (url "url") (title "title"))))
+
+    (check-equal? (interpret-content-item (image "alt" "url" "title") env)
+                  '(image (@ (alt "alt") (url "url") (title "title"))))
+
+    (check-equal? (interpret-content-item (newline-content) env) "\n"))
 
   (test-case "Message Interpretation"
     (define env (make-environment))
-    (define msg 
-      (agent-message
-       (agent-chain
-        (list (agent-element (agent (agent-id "User")) #f #f)))
-       (list (text-content "Hello"))))
-    
-    (check-not-exn
-     (λ () (interpret-message msg env))))
+    (define msg
+      (agent-message (agent-chain (list (agent-element (agent (agent-id "User")) #f #f)))
+                     (list (text-content "Hello"))))
+
+    (check-not-exn (λ () (interpret-message msg env))))
 
   (test-case "Debug and Profile Options"
     (define input "### User >>> Assistant\nTest message")
-    
-    (check-not-exn
-     (λ () (interpret-string input #:debug? #t)))
-    
-    (check-not-exn
-     (λ () (interpret-string input #:profile? #t))))
+
+    (check-not-exn (λ () (interpret-string input #:debug? #t)))
+
+    (check-not-exn (λ () (interpret-string input #:profile? #t))))
 
   (test-case "Initialization and Shutdown"
-    (check-not-exn
-     (λ () 
-       (initialize-interpreter!)
-       (shutdown-interpreter!)))))
+    (check-not-exn (λ ()
+                     (initialize-interpreter!)
+                     (shutdown-interpreter!)))))
 
 (module+ main
   (initialize-interpreter!)
   (command-line
    #:program "llm-md-interpreter"
-   #:once-each
-   [("-d" "--debug") "Enable debug output"
-                     (enable-debug-output? #t)]
-   [("-p" "--profile") "Enable profiling"
-                       (enable-profiling? #t)]
+   #:once-each [("-d" "--debug") "Enable debug output" (enable-debug-output? #t)]
+   [("-p" "--profile") "Enable profiling" (enable-profiling? #t)]
    #:args (filename)
-   (interpret-file filename
-                   #:debug? (enable-debug-output?)
-                   #:profile? (enable-profiling?))
+   (interpret-file filename #:debug? (enable-debug-output?) #:profile? (enable-profiling?))
    (shutdown-interpreter!)))

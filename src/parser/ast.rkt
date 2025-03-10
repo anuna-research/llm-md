@@ -15,8 +15,7 @@
 ;; LLM-MD File
 ;; Represents an LLM-MD file containing multiple messages.
 
-(struct llm-md-file
-  ([messages #:mutable])   ; List of messages
+(struct llm-md-file ([messages #:mutable]) ; List of messages
   #:guard (lambda (messages name)
             (unless (and (list? messages) (andmap message? messages))
               (error 'llm-md-file "messages must be a list of messages"))
@@ -27,21 +26,17 @@
 ;; Represents a message in the LLM-MD file.
 
 ;; Define message as a base struct with no fields
-(struct message ()
-  #:transparent)
+(struct message () #:transparent)
 
 ;; Agent Message inherits from message
-(struct agent-message message
-  (agent-chain content)
-  #:transparent)
+(struct agent-message message (agent-chain content) #:transparent)
 
 ;; Context Message inherits from message
-(struct context-message message
-  ([toml-data #:mutable])    ; Changed from text-content to toml-data
+(struct context-message message ([toml-data #:mutable]) ; Changed from text-content to toml-data
   #:guard (lambda (data name)
             (unless (hash? data)
-              (error 'context-message 
-                     "Context message data must be a hash table (parsed TOML), got: ~a" 
+              (error 'context-message
+                     "Context message data must be a hash table (parsed TOML), got: ~a"
                      data))
             data)
   #:transparent)
@@ -49,8 +44,7 @@
 ;; Agent Chain
 ;; Represents a chain of agents.
 
-(struct agent-chain
-  ([elements #:mutable])
+(struct agent-chain ([elements #:mutable])
   #:guard (lambda (elements name)
             (unless (and (list? elements) (andmap agent-element? (flatten elements)))
               (error 'agent-chain "elements must be a list of agent elements"))
@@ -60,10 +54,7 @@
 ;; Agent Element
 ;; Represents an agent element in the chain.
 
-(struct agent-element
-  ([agent]
-   [operation #:mutable]
-   [label #:mutable])
+(struct agent-element ([agent] [operation #:mutable] [label #:mutable])
   #:guard (lambda (agent operation label name)
             (unless (agent-type? agent)
               (error 'agent-element "agent must be an agent or terminator"))
@@ -77,8 +68,7 @@
 ;; Agent
 ;; Represents an agent.
 
-(struct agent
-  ([identifier])
+(struct agent ([identifier])
   #:guard (lambda (identifier name)
             (unless (agent-id? identifier)
               (error 'agent "identifier must be an agent-id"))
@@ -88,14 +78,12 @@
 ;; Terminator
 ;; Represents a terminator in the agent chain.
 
-(struct terminator ()
-  #:transparent)
+(struct terminator () #:transparent)
 
 ;; Agent Identifier
 ;; Represents an agent identifier.
 
-(struct agent-id
-  ([name])
+(struct agent-id ([name])
   #:guard (lambda (name id-name)
             (unless (string? name)
               (error 'agent-id "name must be a string"))
@@ -104,8 +92,7 @@
 
 ;; Operation
 ;; Represents an operation between agents.
-(struct operation
-  ([type])
+(struct operation ([type])
   #:guard (lambda (type name)
             (unless (symbol? type)
               (error 'operation "type must be a symbol"))
@@ -115,9 +102,7 @@
 ;; Fan-Out Chain
 ;; Represents a fan-out operation chain.
 
-(struct fan-out-chain
-  ([source]
-   [targets])
+(struct fan-out-chain ([source] [targets])
   #:guard (lambda (source targets name)
             (unless (agent-element? source)
               (error 'fan-out-chain "source must be an agent-element"))
@@ -129,9 +114,7 @@
 ;; Fan-In Chain
 ;; Represents a fan-in operation chain.
 
-(struct fan-in-chain
-  ([sources]
-   [target])
+(struct fan-in-chain ([sources] [target])
   #:guard (lambda (sources target name)
             (unless (and (list? sources) (andmap agent-element? sources))
               (error 'fan-in-chain "sources must be a list of agent elements"))
@@ -143,8 +126,7 @@
 ;; Sequential Chain
 ;; Represents a sequential chain of agents.
 
-(struct sequential-chain
-  ([agents])
+(struct sequential-chain ([agents])
   #:guard (lambda (agents name)
             (unless (and (list? agents) (andmap agent-element? agents))
               (error 'sequential-chain "agents must be a list of agent elements"))
@@ -157,8 +139,7 @@
 ;; Text Content
 ;; Represents plain text in the message content.
 
-(struct text-content
-  ([text])
+(struct text-content ([text])
   #:guard (lambda (text name)
             (unless (string? text)
               (error 'text-content "text must be a string"))
@@ -167,8 +148,7 @@
 
 ;; String Text
 ;; Represents quoted text in the message content.
-(struct string-text
-  ([text])
+(struct string-text ([text])
   #:guard (lambda (text name)
             (unless (string? text)
               (error 'string-text "text must be a string"))
@@ -178,10 +158,7 @@
 ;; Link
 ;; Represents a link in the message content.
 
-(struct link
-  ([text]
-   [url]
-   [title])
+(struct link ([text] [url] [title])
   #:guard (lambda (text url title name)
             (unless (string? text)
               (error 'link "text must be a string"))
@@ -195,10 +172,7 @@
 ;; Image
 ;; Represents an image in the message content.
 
-(struct image
-  ([alt-text]
-   [url]
-   [title])
+(struct image ([alt-text] [url] [title])
   #:guard (lambda (alt-text url title name)
             (unless (string? alt-text)
               (error 'image "alt-text must be a string"))
@@ -212,24 +186,19 @@
 ;; LLM-MD Command
 ;; Represents an LLM-MD command in the message content.
 
-(struct llm-md-command
-  ([force-modifier?]
-   [content])
+(struct llm-md-command ([force-modifier?] [content])
   #:guard (lambda (force-modifier? content name)
             (unless (boolean? force-modifier?)
               (error 'llm-md-command "force-modifier? must be a boolean"))
             (unless (command-content? content)
-              (error 'llm-md-command 
-                    (format "content must be a command-content, got: ~a" content)))
+              (error 'llm-md-command (format "content must be a command-content, got: ~a" content)))
             (values force-modifier? content))
   #:transparent)
 
 ;; Shell Command
 ;; Represents a shell command.
 
-(struct shell-command
-  ([shell]
-   [command])
+(struct shell-command ([shell] [command])
   #:guard (lambda (shell command name)
             (unless (or (string? shell) (not shell))
               (error 'shell-command "shell must be a string or #f"))
@@ -241,36 +210,32 @@
 ;; Variable Operation
 ;; Represents a variable operation.
 
-(struct variable-operation
-  ([name]
-   [value])
-  #:guard (lambda (name value constructor-name)
-            (unless (string? name)
-              (error 'variable-operation "name must be a string"))
-            (unless (or (string? value)
-                       (number? value)
-                       (boolean? value)
-                       (pending-response? value)
-                       (llm-md-command? value)
-                       (variable? value)  ; Add this line
-                       (text-content? value)  ; Add this line
-                       (not value))
-              (error 'variable-operation 
-                    (format "value must be a valid variable value, got: ~a" value)))
-            (values name value))
+(struct variable-operation ([name] [value])
+  #:guard
+  (lambda (name value constructor-name)
+    (unless (string? name)
+      (error 'variable-operation "name must be a string"))
+    (unless (or (string? value)
+                (number? value)
+                (boolean? value)
+                (pending-response? value)
+                (llm-md-command? value)
+                (variable? value) ; Add this line
+                (text-content? value) ; Add this line
+                (not value))
+      (error 'variable-operation (format "value must be a valid variable value, got: ~a" value)))
+    (values name value))
   #:transparent)
 
 ;; Pending Response
 ;; Represents a pending response placeholder.
 
-(struct pending-response ()
-  #:transparent)
+(struct pending-response () #:transparent)
 
 ;; Comment
 ;; Represents a comment in the message content.
 
-(struct comment
-  ([text])
+(struct comment ([text])
   #:guard (lambda (text name)
             (unless (string? text)
               (error 'comment "text must be a string"))
@@ -280,8 +245,7 @@
 ;; Escaped Text
 ;; Represents escaped text in the message content.
 
-(struct escaped-text
-  ([text])
+(struct escaped-text ([text])
   #:guard (lambda (text name)
             (unless (string? text)
               (error 'escaped-text "text must be a string"))
@@ -291,12 +255,10 @@
 ;; Newline Content
 ;; Represents a newline in the message content.
 
-(struct newline-content ()
-  #:transparent)
+(struct newline-content () #:transparent)
 
 ;; Agent Label
-(struct agent-label
-  ([name])  ; Just a string, not an agent-id
+(struct agent-label ([name]) ; Just a string, not an agent-id
   #:guard (lambda (name struct-name)
             (unless (string? name)
               (error 'agent-label "name must be a string"))
@@ -304,26 +266,17 @@
   #:transparent)
 
 ;; Node Reference
-(struct node-reference
-  ([identifier])
-  #:transparent)
+(struct node-reference ([identifier]) #:transparent)
 
 ;; Variable
-(struct variable
-  ([id])  ; Simple, clear, and not a reserved word
+(struct variable ([id]) ; Simple, clear, and not a reserved word
   #:transparent)
 
 ;; Assignment
-(struct assignment
-  ([variable]
-   [operator]
-   [value])
-  #:transparent)
+(struct assignment ([variable] [operator] [value]) #:transparent)
 
 ;; Control Statements
-(struct return-statement
-  ([expression])
-  #:transparent)
+(struct return-statement ([expression]) #:transparent)
 
 (struct break-statement () #:transparent)
 
@@ -347,10 +300,7 @@
 
 ;; @brief Predicate for agent types (agents, terminators or node-ref).
 (define (agent-type? x)
-  (or (agent? x)
-      (terminator? x)
-      (agent-chain? x)
-      (node-reference? x)))
+  (or (agent? x) (terminator? x) (agent-chain? x) (node-reference? x)))
 
 ;; @brief Predicate for command content.
 (define (command-content? x)
@@ -367,23 +317,13 @@
       (variable? x)))
 
 (define (expression? x)
-  (or (variable? x)
-      (number? x)
-      (boolean? x)
-      (string? x)
-      (llm-md-command? x)
-      (pending-response? x)))
+  (or (variable? x) (number? x) (boolean? x) (string? x) (llm-md-command? x) (pending-response? x)))
 
 ;; TOML data validation
 (define (valid-toml-data? data)
   (and (hash? data)
        (for/and ([(k v) (in-hash data)])
-         (and (string? k)
-              (or (string? v)
-                  (number? v)
-                  (boolean? v)
-                  (hash? v)
-                  (list? v))))))
+         (and (string? k) (or (string? v) (number? v) (boolean? v) (hash? v) (list? v))))))
 
 ;; The 'agent-element?' predicate is automatically provided by the 'agent-element' struct.
 
@@ -396,37 +336,34 @@
 (module+ test
   (require rackunit)
 
-
   ;; Add tests for new structures
   (test-case "Agent Label"
-             (define label (agent-label "User"))
-             (check-true (agent-label? label)))
+    (define label (agent-label "User"))
+    (check-true (agent-label? label)))
 
   (test-case "Node Reference"
-             (define ref (node-reference (agent-id "Assistant")))
-             (check-true (node-reference? ref)))
+    (define ref (node-reference (agent-id "Assistant")))
+    (check-true (node-reference? ref)))
 
   (test-case "Variable Operation"
-             (define var-op (variable-operation "x" 42))
-             (check-true (variable-operation? var-op)))
-  
+    (define var-op (variable-operation "x" 42))
+    (check-true (variable-operation? var-op)))
+
   (test-case "Assignment"
-             (define assign (assignment (variable "x") '= 42))
-             (check-true (assignment? assign)))
+    (define assign (assignment (variable "x") '= 42))
+    (check-true (assignment? assign)))
 
   (test-case "Control Statements"
-             (define ret-stmt (return-statement 42))
-             (check-true (return-statement? ret-stmt))
-             (check-true (break-statement? (break-statement)))
-             (check-true (continue-statement? (continue-statement))))
+    (define ret-stmt (return-statement 42))
+    (check-true (return-statement? ret-stmt))
+    (check-true (break-statement? (break-statement)))
+    (check-true (continue-statement? (continue-statement))))
 
   ;; Update existing tests if needed
   (test-case "Updated Agent Element"
-             (define agent-elem (agent-element 
-                                               (agent (agent-id "Assistant"))
-                                               (operation 'sequential)
-                                               (agent-label "User")))
-             (check-true (agent-element? agent-elem)))
+    (define agent-elem
+      (agent-element (agent (agent-id "Assistant")) (operation 'sequential) (agent-label "User")))
+    (check-true (agent-element? agent-elem)))
 
   ;; Example of creating an agent identifier
   (define agent1-id (agent-id "User"))
@@ -444,5 +381,4 @@
   (check-true (agent? agent1))
   (check-true (text-content? content-item))
   (check-true (agent-element? agent-elem))
-  (check-true (message? msg))
-  )
+  (check-true (message? msg)))
