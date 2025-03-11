@@ -1,0 +1,344 @@
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>llm-md: Conversations with Large Language Models</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+
+  <!-- and it's easy to individually load additional languages -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/go.min.js"></script>
+
+  <script>hljs.highlightAll();</script>
+
+  <style>
+    body {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 20px;
+      font-family: system-ui, -apple-system, sans-serif;
+      line-height: 1.5;
+    }
+    .margin-note {
+      float: right;
+      width: 200px;
+      margin-right: -250px;
+      font-size: 0.9em;
+      color: #555;
+      font-style: italic;
+      padding: 0.5em;
+      background: #f9f9f9;
+      border-left: 3px solid #ddd;
+    }
+    pre {
+      background: #f5f5f5;
+      padding: 10px;
+      overflow-x: auto;
+      border-radius: 4px;
+    }
+    h1, h2, h3 { margin-top: 1.5em; }
+  </style>
+</head>
+<body>
+  <h1>llm-md: Conversations with Large Language Models</h1>
+
+<div class="margin-note">Status: Alpha Release. The API may change significantly.</div>
+
+Large Language Models have transformed how we interact with AI. llm-md provides a structured, readable way to define and manage these interactions using a markdown-inspired syntax.
+
+<h2>Introduction</h2>
+
+llm-md is a domain-specific language for defining, orchestrating, and analyzing conversations with Large Language Models. With a clean, text-based syntax that builds on familiar markdown conventions, llm-md makes it easy to create sophisticated AI interactions while keeping your prompts and conversations clean and manageable.
+
+<div class="margin-note">llm-md maintains a clean separation between conversation content and structural flow.</div>
+
+<p>At its core, llm-md allows you to:</p>
+<ul><li>Define agent-based conversations with multiple participants</li>
+<li>Orchestrate message flow between agents</li>
+<li>Manage context, state, and variables throughout conversations</li>
+<li>Process embedded commands and control structures</li>
+<li>Work with any major LLM provider</li></ul>
+
+<h2>Installation</h2>
+
+<p>To install llm-md, build the executable from source:</p>
+
+<pre><code class="bash">raco pkg update -a &amp;&amp; raco pkg install --auto --no-docs
+raco exe -o llm-md main.rkt</code></pre>
+
+<div class="margin-note">Make sure Racket is installed on your system before running these commands.</div>
+
+<h2>Basic Usage</h2>
+
+<p>A simple llm-md file contains messages from different agents in a conversation:</p>
+
+<pre><code class="markdown">### user &gt;&gt;&gt;
+What is the capital of France?
+
+### assistant &gt;&gt;&gt;
+Paris is the capital of France.</code></pre>
+
+<p>To run this conversation, save it to a file (e.g., <code>simple.md</code>) and execute:</p>
+
+<pre><code class="bash">llm-md -i simple.md</code></pre>
+
+<div class="margin-note">By default, responses are appended directly to your input file, preserving the conversation history.</div>
+
+<p>This processes the file and sends the user message to the LLM, which generates the assistant's response and appends it to your file.</p>
+
+<h2>Core Concepts</h2>
+
+<h3>Agents and Messages</h3>
+
+<p>In llm-md, conversations happen between agents. An agent represents a participant in the conversation:</p>
+
+<ul><li>Each message starts with <code>###</code> followed by the agent name</li>
+<li>The <code>user</code> agent typically represents your input</li>
+<li>Other agents (like <code>assistant</code>) represent LLM responses</li></ul>
+
+<div class="margin-note">Think of agents as different personalities or roles in a conversation.</div>
+
+<h3>Message Flow</h3>
+
+<p>llm-md allows you to control the flow of messages between agents using operations:</p>
+
+<ul><li><code>&gt;&gt;&gt;</code> (Sequential flow): Messages flow from one agent to the next</li>
+<li><code>&gt;&gt;=</code> (Fan-out): A message from one agent is sent to multiple agents</li>
+<li><code>=&gt;&gt;</code> (Fan-in): Messages from multiple agents are combined for a single agent</li></ul>
+
+<p>For example:</p>
+
+<pre><code class="markdown">### user &gt;&gt;&gt; assistant
+What's the capital of France?</code></pre>
+
+<div class="margin-note">Operations give you precise control over complex conversation patterns.</div>
+
+<p>This directs the user's message to the assistant, who will generate a response.</p>
+
+<h3>Context and Configuration</h3>
+
+<p>You can define context and configuration at the beginning of your llm-md file:</p>
+
+<pre><code class="markdown">### context &gt;&gt;&gt;
+system_message = "You are a helpful assistant specialized in geography."
+temperature = 0.7
+provider = "anthropic"
+model = "claude-3-opus-20240229"</code></pre>
+
+<div class="margin-note">Context is crucial for coherent LLM conversations, as it provides background for each message.</div>
+
+<h2>Commands and Variables</h2>
+
+<p>llm-md allows you to embed commands and variables within your conversations:</p>
+
+<h3>Variables</h3>
+
+<p>Define and use variables to make your prompts more dynamic:</p>
+
+<pre><code class="markdown">### user &gt;&gt;&gt;
+{{@topic = "climate change"}}
+Tell me about @topic.</code></pre>
+
+<div class="margin-note">Variables make prompts more reusable and parametrizable.</div>
+
+<h3>Shell Commands</h3>
+
+<p>Execute shell commands and use their output:</p>
+
+<pre><code class="markdown">### user &gt;&gt;&gt;
+The current date is $date.
+Let's analyze this file: {{$cat data.csv}}</code></pre>
+
+<div class="margin-note">Use <code>!!</code> prefix to force execution of potentially dangerous commands: <code>{{!!$rm file.txt}}</code></div>
+
+<h3>Control Statements</h3>
+
+<p>Use control flow structures in your conversations:</p>
+
+<pre><code class="markdown">### user &gt;&gt;&gt;
+{{@if query_type == "factual"}}
+Please provide a factual answer.
+@else
+Please provide a creative response.
+@endif</code></pre>
+
+<h2>Multi-Agent Conversations</h2>
+
+<p>Complex reasoning often benefits from multiple perspectives. llm-md allows you to create multi-agent conversations:</p>
+
+<pre><code class="markdown">### user &gt;&gt;&gt; researcher &gt;&gt;&gt; explainer
+
+Explain quantum computing.
+
+### researcher &gt;&gt;&gt;
+
+Quantum computing leverages quantum mechanical phenomena such as superposition and entanglement to perform calculations. Unlike classical bits that are either 0 or 1, quantum bits (qubits) can exist in multiple states simultaneously...
+
+### explainer &gt;&gt;&gt;
+
+In simple terms, quantum computing is like having a massive parallel calculator. While normal computers work with bits (0s and 1s), quantum computers use qubits that can be 0, 1, or both at the same time - giving them the ability to explore multiple solutions simultaneously.</code></pre>
+
+<div class="margin-note">Multi-agent conversations can model complex reasoning processes, with each agent representing a different thinking stage.</div>
+
+<h2>Advanced Features</h2>
+
+<h3>Fan-out and Fan-in Operations</h3>
+
+<p>Create sophisticated conversation patterns with fan-out and fan-in operations:</p>
+
+<pre><code class="markdown">### user &gt;&gt;&gt; researcher
+What are the latest advancements in quantum computing?
+
+### researcher &gt;&gt;= expert1 expert2 expert3
+Here are the key findings...
+
+### expert1 expert2 expert3 =&gt;&gt; summarizer
+[Expert responses...]
+
+### summarizer &gt;&gt;&gt; user
+Based on the expert analysis, the main advancements are...</code></pre>
+
+<div class="margin-note">These operations can be combined to create powerful reasoning chains.</div>
+
+<h3>Custom Provider Configurations</h3>
+
+<p>Configure different LLM providers for your conversation:</p>
+
+<pre><code class="markdown">### context &gt;&gt;&gt;
+provider = "anthropic"
+model = "claude-3-opus-20240229"
+temperature = 0.7
+max_tokens = 1000</code></pre>
+
+<p>You can also specify providers and models from the command line:</p>
+
+<pre><code class="bash">llm-md -i conversation.md --provider anthropic --model claude-3-opus-20240229</code></pre>
+
+<h2>Command-line Reference</h2>
+
+<p>llm-md offers various command-line options:</p>
+
+<pre><code class="text">llm-md [ &lt;option&gt; ... ] [&lt;file-arg&gt;]
+
+Options:
+  -i &lt;file-path&gt;, --input &lt;file-path&gt;     Input llm-md file to process
+  -p, --parse                             Only parse and print AST (don't evaluate)
+  -o &lt;file-path&gt;, --output &lt;file-path&gt;    Save output to specified file
+  --no-append                             Don't append response to input file
+  -d, --debug                             Show detailed error information
+  --provider &lt;provider-name&gt;              LLM provider to use (anthropic, openai)
+  --model &lt;model-name&gt;                    Model to use (defaults to provider's default)
+  --help, -h                              Show this help</code></pre>
+
+<div class="margin-note">Use <code>-p</code> to validate your llm-md file without sending requests to an LLM.</div>
+
+<h2>Working with Multiple Formats</h2>
+
+<p>llm-md was designed to address limitations of traditional template systems. You can use the same llm-md source to generate outputs in various formats (HTML, LaTeX, PDF) by defining appropriate templates and renderers.</p>
+
+<div class="margin-note">This multi-output capability is particularly useful for publishing content across different platforms.</div>
+
+<h2>Practical Examples</h2>
+
+<h3>Chain-of-Thought Reasoning</h3>
+
+<pre><code class="markdown">### context &gt;&gt;&gt;
+system = "You are a helpful problem-solving assistant."
+
+### user &gt;&gt;&gt;
+Solve this step by step: If it takes 3 workers 4 hours to build a wall, how long would it take 6 workers to build the same wall?
+
+### assistant &gt;&gt;&gt;
+I'll solve this step by step:
+
+1) First, I need to find the total amount of work required.
+   - 3 workers × 4 hours = 12 worker-hours
+
+2) If the total work is 12 worker-hours, then with 6 workers:
+   - 12 worker-hours ÷ 6 workers = 2 hours
+
+Therefore, it would take 6 workers 2 hours to build the same wall.</code></pre>
+
+<h3>Multi-Agent Debate</h3>
+
+<pre><code class="markdown">### context &gt;&gt;&gt;
+system  = "You are participating in a debate on an important topic."
+
+### user &gt;&gt;&gt;
+Should artificial intelligence research be regulated by governments?
+
+### proponent &gt;&gt;&gt; opponent
+Yes, AI research should be regulated by governments for several key reasons:
+
+1. Existential risk mitigation: Advanced AI systems could pose serious risks to humanity if developed without proper safeguards.
+
+2. Ethical concerns: AI development raises numerous ethical questions about privacy, surveillance, autonomy, and bias that require oversight.
+
+3. Economic disruption: Unregulated AI could lead to rapid job displacement without adequate social support systems.
+
+4. Preventing dangerous applications: Without regulation, AI could be weaponized or used for harmful purposes.
+
+5. Global coordination: Government regulation helps ensure international cooperation on safe development standards.
+
+Regulation doesn't mean stifling innovation - it means ensuring AI development proceeds responsibly with appropriate guardrails.
+
+### opponent &gt;&gt;&gt; moderator
+While I appreciate these concerns, government regulation of AI research would be counterproductive for several reasons:
+
+1. Innovation chilling: Heavy-handed regulation would slow progress and push research to less regulated jurisdictions.
+
+2. Regulatory incompetence: Most government bodies lack the technical expertise to effectively regulate rapidly evolving AI technologies.
+
+3. One-size-fits-all problems: Different AI applications require different approaches, making blanket regulations ineffective.
+
+4. Self-regulation effectiveness: The AI research community has demonstrated willingness to self-regulate through organizations like the Partnership on AI.
+
+5. Competitive disadvantage: Countries with strict regulations would fall behind in the global AI race.
+
+Instead of government regulation, we should focus on industry standards, ethics education, and targeted oversight of specific high-risk applications.
+
+### moderator &gt;&gt;&gt;
+Both perspectives raise valid points in this complex debate.
+
+Key areas of agreement:
+- AI development presents both opportunities and risks
+- Some form of oversight is necessary
+- Balancing innovation and safety is crucial
+
+Key areas of disagreement:
+- Whether government regulation is the appropriate mechanism
+- Effectiveness of self-regulation by the industry
+- Impact of regulation on innovation and competitiveness
+
+A nuanced approach might include:
+1. Tiered regulatory frameworks based on risk assessment
+2. Public-private partnerships for standard development
+3. International coordination on basic principles
+4. Sector-specific guidelines rather than blanket rules
+5. Regular reassessment as technology evolves
+
+The ideal solution likely involves elements from both perspectives: appropriate government oversight for high-risk applications combined with industry-led standards and ethics frameworks for lower-risk areas.</code></pre>
+
+<div class="margin-note">This pattern enables AI-powered debates that explore multiple perspectives on complex issues.</div>
+
+<h2>Best Practices</h2>
+
+<ol><li><strong>Start Simple</strong>: Begin with basic conversations before moving to complex multi-agent interactions</li>
+
+<li><strong>Use Clear Agent Names</strong>: Choose descriptive names that reflect each agent's role or perspective</li>
+
+<li><strong>Structure Complex Reasoning</strong>: Break down complex tasks into smaller steps with specialized agents</li>
+
+<li><strong>Keep Context Concise</strong>: Include only relevant information in your system messages</li>
+
+<li><strong>Version Your Conversations</strong>: Since responses are appended to your files, use version control to track changes</li>
+
+<li><strong>Test Flow Operations</strong>: Use the <code>--parse</code> flag to validate your conversation structure before execution</li></ol>
+
+<div class="margin-note">These practices will help you create more effective and maintainable llm-md conversations.</div>
+
+<h2>Conclusion</h2>
+
+<p>llm-md provides a powerful way to define and manage conversations with Large Language Models. Whether you're building simple question-answering systems or complex reasoning chains, llm-md gives you the structure and control you need while keeping your conversation files clean and readable.</p>
+
+</body>
+</html>
