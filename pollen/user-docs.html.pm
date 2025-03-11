@@ -53,6 +53,29 @@ llm-md -i simple.md
 
 ◊p{This processes the file and sends the user message to the LLM, which generates the assistant's response and appends it to your file.}
 
+◊h2{Design Philosophy}
+
+◊p{Rather than treating LLMs as oracles that simply provide answers, llm-md conceptualizes them as sophisticated tools that require metacognitive awareness to use effectively.}
+
+◊margin{Metacognition—thinking about thinking—is central to llm-md's approach to AI interaction.}
+
+◊p{At its core, llm-md embraces principles of metacognition by making explicit what is often implicit in LLM interactions. The structured nature of agent conversations externally represents different thinking approaches, encouraging reflection on problems from multiple perspectives. Problem solving patterns can be shared amongst peers as flat files.}
+
+◊p{The design of llm-md prioritizes three key principles:}
+
+◊ul{
+  
+  ◊li{◊strong{Process Transparency}: Unlike standard LLM interfaces that hide the machinery of thought, llm-md exposes thinking processes through its syntax, commands, and flow control}
+  
+  ◊li{◊strong{Separation of Concerns}: llm-md cleanly separates content from structure, logic from presentation, and configuration from execution—mirroring metacognitive discipline}
+  
+  ◊li{◊strong{Active Construction}: Users are transformed from passive consumers to active constructors, articulating information flow, reasoning processes, and contextual frameworks}
+}
+
+◊p{These philosophical principles manifest in concrete features such as agent chains that make reasoning paths explicit, command processing that exposes computational steps, and flow control structures that model complex thinking patterns.}
+
+◊p{By treating LLMs as tools rather than oracles, llm-md encourages users to develop awareness of their own thinking processes, maintain control over their interactions with AI, and reflect meaningfully on the outcomes—skills that research shows lead to more effective problem-solving and learning.}
+
 ◊h2{Core Concepts}
 
 ◊h3{Agents and Messages}
