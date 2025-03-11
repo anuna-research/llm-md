@@ -24,12 +24,12 @@ llm-md is a domain-specific language for defining, orchestrating, and analyzing 
 
 ◊p{To install llm-md, build the executable from source:}
 
+◊margin{Make sure Racket is installed on your system before running these commands.}
+
 ◊pre{◊code[#:class "bash"]{
 raco pkg update -a && raco pkg install --auto --no-docs
 raco exe -o llm-md main.rkt
 }}
-
-◊margin{Make sure Racket is installed on your system before running these commands.}
 
 ◊h2{Basic Usage}
 
@@ -45,11 +45,11 @@ Paris is the capital of France.
 
 ◊p{To run this conversation, save it to a file (e.g., ◊code{simple.md}) and execute:}
 
+◊margin{By default, responses are appended directly to your input file, preserving the conversation history.}
+
 ◊pre{◊code[#:class "bash"]{
 llm-md -i simple.md
 }}
-
-◊margin{By default, responses are appended directly to your input file, preserving the conversation history.}
 
 ◊p{This processes the file and sends the user message to the LLM, which generates the assistant's response and appends it to your file.}
 
@@ -59,17 +59,19 @@ llm-md -i simple.md
 
 ◊p{In llm-md, conversations happen between agents. An agent represents a participant in the conversation:}
 
+◊margin{Think of agents as different personalities or roles in a conversation.}
+
 ◊ul{
   ◊li{Each message starts with ◊code{###} followed by the agent name}
   ◊li{The ◊code{user} agent typically represents your input}
   ◊li{Other agents (like ◊code{assistant}) represent LLM responses}
 }
 
-◊margin{Think of agents as different personalities or roles in a conversation.}
-
 ◊h3{Message Flow}
 
 ◊p{llm-md allows you to control the flow of messages between agents using operations:}
+
+◊margin{Operations allow you to contstruct complex workflows of messages between agents}
 
 ◊ul{
   ◊li{◊code{>>>} (Sequential flow): Messages flow from one agent to the next}
@@ -84,13 +86,13 @@ llm-md -i simple.md
 What's the capital of France?
 }}
 
-◊margin{Operations give you precise control over complex conversation patterns.}
-
 ◊p{This directs the user's message to the assistant, who will generate a response.}
 
 ◊h3{Context and Configuration}
 
 ◊p{You can define context and configuration at the beginning of your llm-md file:}
+
+◊margin{Context is crucial for coherent LLM conversations, as it provides background for each message.}
 
 ◊pre{◊code[#:class "markdown"]{
 ### context >>>
@@ -100,8 +102,6 @@ provider = "anthropic"
 model = "claude-3-opus-20240229"
 }}
 
-◊margin{Context is crucial for coherent LLM conversations, as it provides background for each message.}
-
 ◊h2{Commands and Variables}
 
 ◊p{llm-md allows you to embed commands and variables within your conversations:}
@@ -110,25 +110,25 @@ model = "claude-3-opus-20240229"
 
 ◊p{Define and use variables to make your prompts more dynamic:}
 
+◊margin{Variables make prompts more reusable and parametrizable.}
+
 ◊pre{◊code[#:class "markdown"]{
 ### user >>>
 {{@topic = "climate change"}}
 Tell me about @topic.
 }}
 
-◊margin{Variables make prompts more reusable and parametrizable.}
-
 ◊h3{Shell Commands}
 
 ◊p{Execute shell commands and use their output:}
+
+◊margin{Use ◊code{!!} prefix to force execution of potentially dangerous commands: ◊code{{{!!$rm file.txt}}}}
 
 ◊pre{◊code[#:class "markdown"]{
 ### user >>>
 The current date is $date.
 Let's analyze this file: {{$cat data.csv}}
 }}
-
-◊margin{Use ◊code{!!} prefix to force execution of potentially dangerous commands: ◊code{{{!!$rm file.txt}}}}
 
 ◊h3{Control Statements}
 
@@ -147,6 +147,8 @@ Please provide a creative response.
 
 ◊p{Complex reasoning often benefits from multiple perspectives. llm-md allows you to create multi-agent conversations:}
 
+◊margin{Multi-agent conversations can model complex reasoning processes, with each agent representing a different thinking stage.}
+
 ◊pre{◊code[#:class "markdown"]{
 ### user >>> researcher >>> explainer
 
@@ -161,13 +163,13 @@ Quantum computing leverages quantum mechanical phenomena such as superposition a
 In simple terms, quantum computing is like having a massive parallel calculator. While normal computers work with bits (0s and 1s), quantum computers use qubits that can be 0, 1, or both at the same time - giving them the ability to explore multiple solutions simultaneously.
 }}
 
-◊margin{Multi-agent conversations can model complex reasoning processes, with each agent representing a different thinking stage.}
-
 ◊h2{Advanced Features}
 
 ◊h3{Fan-out and Fan-in Operations}
 
 ◊p{Create sophisticated conversation patterns with fan-out and fan-in operations:}
+
+◊margin{These operations can be combined to create powerful reasoning chains.}
 
 ◊pre{◊code[#:class "markdown"]{
 ### user >>> researcher
@@ -182,8 +184,6 @@ Here are the key findings...
 ### summarizer >>> user
 Based on the expert analysis, the main advancements are...
 }}
-
-◊margin{These operations can be combined to create powerful reasoning chains.}
 
 ◊h3{Custom Provider Configurations}
 
@@ -207,6 +207,8 @@ llm-md -i conversation.md --provider anthropic --model claude-3-opus-20240229
 
 ◊p{llm-md offers various command-line options:}
 
+◊margin{Use ◊code{-p} to parse your llm-md file without sending requests to an LLM.}
+
 ◊pre{◊code[#:class "text"]{
 llm-md [ <option> ... ] [<file-arg>]
 
@@ -221,103 +223,10 @@ Options:
   --help, -h                              Show this help
 }}
 
-◊margin{Use ◊code{-p} to validate your llm-md file without sending requests to an LLM.}
-
-◊h2{Working with Multiple Formats}
-
-◊p{llm-md was designed to address limitations of traditional template systems. You can use the same llm-md source to generate outputs in various formats (HTML, LaTeX, PDF) by defining appropriate templates and renderers.}
-
-◊margin{This multi-output capability is particularly useful for publishing content across different platforms.}
-
-◊h2{Practical Examples}
-
-◊h3{Chain-of-Thought Reasoning}
-
-◊pre{◊code[#:class "markdown"]{
-### context >>>
-system = "You are a helpful problem-solving assistant."
-
-### user >>>
-Solve this step by step: If it takes 3 workers 4 hours to build a wall, how long would it take 6 workers to build the same wall?
-
-### assistant >>>
-I'll solve this step by step:
-
-1) First, I need to find the total amount of work required.
-   - 3 workers × 4 hours = 12 worker-hours
-
-2) If the total work is 12 worker-hours, then with 6 workers:
-   - 12 worker-hours ÷ 6 workers = 2 hours
-
-Therefore, it would take 6 workers 2 hours to build the same wall.
-}}
-
-◊h3{Multi-Agent Debate}
-
-◊pre{◊code[#:class "markdown"]{
-### context >>>
-system  = "You are participating in a debate on an important topic."
-
-### user >>>
-Should artificial intelligence research be regulated by governments?
-
-### proponent >>> opponent
-Yes, AI research should be regulated by governments for several key reasons:
-
-1. Existential risk mitigation: Advanced AI systems could pose serious risks to humanity if developed without proper safeguards.
-
-2. Ethical concerns: AI development raises numerous ethical questions about privacy, surveillance, autonomy, and bias that require oversight.
-
-3. Economic disruption: Unregulated AI could lead to rapid job displacement without adequate social support systems.
-
-4. Preventing dangerous applications: Without regulation, AI could be weaponized or used for harmful purposes.
-
-5. Global coordination: Government regulation helps ensure international cooperation on safe development standards.
-
-Regulation doesn't mean stifling innovation - it means ensuring AI development proceeds responsibly with appropriate guardrails.
-
-### opponent >>> moderator
-While I appreciate these concerns, government regulation of AI research would be counterproductive for several reasons:
-
-1. Innovation chilling: Heavy-handed regulation would slow progress and push research to less regulated jurisdictions.
-
-2. Regulatory incompetence: Most government bodies lack the technical expertise to effectively regulate rapidly evolving AI technologies.
-
-3. One-size-fits-all problems: Different AI applications require different approaches, making blanket regulations ineffective.
-
-4. Self-regulation effectiveness: The AI research community has demonstrated willingness to self-regulate through organizations like the Partnership on AI.
-
-5. Competitive disadvantage: Countries with strict regulations would fall behind in the global AI race.
-
-Instead of government regulation, we should focus on industry standards, ethics education, and targeted oversight of specific high-risk applications.
-
-### moderator >>>
-Both perspectives raise valid points in this complex debate.
-
-Key areas of agreement:
-- AI development presents both opportunities and risks
-- Some form of oversight is necessary
-- Balancing innovation and safety is crucial
-
-Key areas of disagreement:
-- Whether government regulation is the appropriate mechanism
-- Effectiveness of self-regulation by the industry
-- Impact of regulation on innovation and competitiveness
-
-A nuanced approach might include:
-1. Tiered regulatory frameworks based on risk assessment
-2. Public-private partnerships for standard development
-3. International coordination on basic principles
-4. Sector-specific guidelines rather than blanket rules
-5. Regular reassessment as technology evolves
-
-The ideal solution likely involves elements from both perspectives: appropriate government oversight for high-risk applications combined with industry-led standards and ethics frameworks for lower-risk areas.
-}}
-
-◊margin{This pattern enables AI-powered debates that explore multiple perspectives on complex issues.}
-
 ◊h2{Best Practices}
 
+◊margin{These practices will help you create more effective and maintainable llm-md conversations.}
+                
 ◊ol{
   ◊li{◊strong{Start Simple}: Begin with basic conversations before moving to complex multi-agent interactions}
   
@@ -331,8 +240,6 @@ The ideal solution likely involves elements from both perspectives: appropriate 
   
   ◊li{◊strong{Test Flow Operations}: Use the ◊code{--parse} flag to validate your conversation structure before execution}
 }
-
-◊margin{These practices will help you create more effective and maintainable llm-md conversations.}
 
 ◊h2{Conclusion}
 
