@@ -3,17 +3,18 @@
 
 ◊margin{Status: Alpha Release. The API may change significantly.}
 
-Large Language Models have transformed how we interact with AI. llm-md provides a structured, readable way to define and manage these interactions using a markdown-inspired syntax.
+llm-md provides a structured, readable way to define and manage interactions with large language models using a markdown-inspired syntax.
 
 ◊h2{Introduction}
 
-llm-md is a domain-specific language for defining, orchestrating, and analyzing conversations with Large Language Models. With a clean, text-based syntax that builds on familiar markdown conventions, llm-md makes it easy to create sophisticated AI interactions while keeping your prompts and conversations clean and manageable.
+llm-md is a domain-specific language for defining, orchestrating, and analyzing conversations with Large Language Models. With a clean, text-based syntax that builds on familiar markdown conventions, llm-md makes it easy to create sophisticated AI interactions providing access to system and network resources, while keeping prompts and conversations clean and manageable.
 
 ◊margin{llm-md maintains a clean separation between conversation content and structural flow.}
 
 ◊p{At its core, llm-md allows you to:}
 ◊ul{
   ◊li{Define agent-based conversations with multiple participants}
+  ◊li{Splice resources from your system or from the network into your conversations}
   ◊li{Orchestrate message flow between agents}
   ◊li{Manage context, state, and variables throughout conversations}
   ◊li{Process embedded commands and control structures}
@@ -33,9 +34,12 @@ raco exe -o llm-md main.rkt
 
 ◊h2{Basic Usage}
 
-◊p{A simple llm-md file contains messages from different agents in a conversation:}
+◊p{A simple llm-md file contains three types of  messages within a conversation; context, user, and agent}
 
 ◊pre{◊code[#:class "markdown"]{
+### context >>>
+system = "You are a geography expert"
+
 ### user >>>
 What is the capital of France?
 
@@ -45,7 +49,7 @@ Paris is the capital of France.
 
 ◊p{To run this conversation, save it to a file (e.g., ◊code{simple.md}) and execute:}
 
-◊margin{By default, responses are appended directly to your input file, preserving the conversation history.}
+◊margin{By default, responses append to your input file, preserving the conversation history.}
 
 ◊pre{◊code[#:class "bash"]{
 llm-md -i simple.md
@@ -55,26 +59,26 @@ llm-md -i simple.md
 
 ◊h2{Design Philosophy}
 
-◊p{Rather than treating LLMs as oracles that simply provide answers, llm-md conceptualizes them as sophisticated tools that require metacognitive awareness to use effectively.}
+◊p{Rather than treating LLMs as oracles that simply provide answers, llm-md treats them as tools that require metacognitive awareness and active engagement to access the best results. llm-md is a little language to contruct resusable patterns of problem solving by creating AI workflows specific to your requirements.}
 
 ◊margin{Metacognition—thinking about thinking—is central to llm-md's approach to AI interaction.}
 
-◊p{At its core, llm-md embraces principles of metacognition by making explicit what is often implicit in LLM interactions. The structured nature of agent conversations externally represents different thinking approaches, encouraging reflection on problems from multiple perspectives. Problem solving patterns can be shared amongst peers as flat files.}
+◊p{At its core, llm-md embraces principles of metacognition by making explicit what is often implicit in LLM interactions and hidden as 'magic'. Structuring agent conversations externally represents different thinking approaches, encouraging reflection on problems from multiple perspectives with llm-md files as an artefact. Problem solving patterns can be shared amongst peers as flat files.}
 
 ◊p{The design of llm-md prioritizes three key principles:}
 
 ◊ul{
   
-  ◊li{◊strong{Process Transparency}: Unlike standard LLM interfaces that hide the machinery of thought, llm-md exposes thinking processes through its syntax, commands, and flow control}
+  ◊li{◊strong{Process Transparency}: Unlike standard LLM interfaces that hide the machinery of thought, or disregard the intermediate steps to a solution, llm-md exposes thinking processes through its syntax, commands, and flow control}
   
   ◊li{◊strong{Separation of Concerns}: llm-md cleanly separates content from structure, logic from presentation, and configuration from execution—mirroring metacognitive discipline}
   
   ◊li{◊strong{Active Construction}: Users are transformed from passive consumers to active constructors, articulating information flow, reasoning processes, and contextual frameworks}
 }
 
-◊p{These philosophical principles manifest in concrete features such as agent chains that make reasoning paths explicit, command processing that exposes computational steps, and flow control structures that model complex thinking patterns.}
+◊p{By treating LLMs as tools rather than black boxes, llm-md helps users become more aware of their own thinking processes, maintain control over their AI interactions, and meaningfully reflect on the outcomes.}
 
-◊p{By treating LLMs as tools rather than oracles, llm-md encourages users to develop awareness of their own thinking processes, maintain control over their interactions with AI, and reflect meaningfully on the outcomes—skills that research shows lead to more effective problem-solving and learning.}
+◊p{llm-md is free, open-source software with no vendor affiliations. We've designed it to be interoperable, with minimal dependencies on existing software. We believe in a future where AI technology is widely accessible and empowers individuals rather than limiting them.}
 
 ◊h2{Core Concepts}
 
@@ -85,7 +89,7 @@ llm-md -i simple.md
 ◊margin{Think of agents as different personalities or roles in a conversation.}
 
 ◊ul{
-  ◊li{Each message starts with ◊code{###} followed by the agent name}
+  ◊li{Each message starts with ◊code{###} followed by the agent name and a flow-control operation (eg. >>>)}
   ◊li{The ◊code{user} agent typically represents your input}
   ◊li{Other agents (like ◊code{assistant}) represent LLM responses}
 }

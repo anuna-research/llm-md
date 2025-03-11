@@ -58,16 +58,17 @@
 
 <div class="margin-note">Status: Alpha Release. The API may change significantly.</div>
 
-Large Language Models have transformed how we interact with AI. llm-md provides a structured, readable way to define and manage these interactions using a markdown-inspired syntax.
+llm-md provides a structured, readable way to define and manage interactions with large language models using a markdown-inspired syntax.
 
 <h2>Introduction</h2>
 
-llm-md is a domain-specific language for defining, orchestrating, and analyzing conversations with Large Language Models. With a clean, text-based syntax that builds on familiar markdown conventions, llm-md makes it easy to create sophisticated AI interactions while keeping your prompts and conversations clean and manageable.
+llm-md is a domain-specific language for defining, orchestrating, and analyzing conversations with Large Language Models. With a clean, text-based syntax that builds on familiar markdown conventions, llm-md makes it easy to create sophisticated AI interactions providing access to system and network resources, while keeping prompts and conversations clean and manageable.
 
 <div class="margin-note">llm-md maintains a clean separation between conversation content and structural flow.</div>
 
 <p>At its core, llm-md allows you to:</p>
 <ul><li>Define agent-based conversations with multiple participants</li>
+<li>Splice resources from your system or from the network into your conversations</li>
 <li>Orchestrate message flow between agents</li>
 <li>Manage context, state, and variables throughout conversations</li>
 <li>Process embedded commands and control structures</li>
@@ -84,9 +85,12 @@ raco exe -o llm-md main.rkt</code></pre>
 
 <h2>Basic Usage</h2>
 
-<p>A simple llm-md file contains messages from different agents in a conversation:</p>
+<p>A simple llm-md file contains three types of  messages within a conversation; context, user, and agent</p>
 
-<pre><code class="markdown">### user &gt;&gt;&gt;
+<pre><code class="markdown">### context &gt;&gt;&gt;
+system = "You are a geography expert"
+
+### user &gt;&gt;&gt;
 What is the capital of France?
 
 ### assistant &gt;&gt;&gt;
@@ -94,7 +98,7 @@ Paris is the capital of France.</code></pre>
 
 <p>To run this conversation, save it to a file (e.g., <code>simple.md</code>) and execute:</p>
 
-<div class="margin-note">By default, responses are appended directly to your input file, preserving the conversation history.</div>
+<div class="margin-note">By default, responses append to your input file, preserving the conversation history.</div>
 
 <pre><code class="bash">llm-md -i simple.md</code></pre>
 
@@ -102,24 +106,24 @@ Paris is the capital of France.</code></pre>
 
 <h2>Design Philosophy</h2>
 
-<p>Rather than treating LLMs as oracles that simply provide answers, llm-md conceptualizes them as sophisticated tools that require metacognitive awareness to use effectively.</p>
+<p>Rather than treating LLMs as oracles that simply provide answers, llm-md treats them as tools that require metacognitive awareness and active engagement to access the best results. llm-md is a little language to contruct resusable patterns of problem solving by creating AI workflows specific to your requirements.</p>
 
 <div class="margin-note">Metacognition—thinking about thinking—is central to llm-md's approach to AI interaction.</div>
 
-<p>At its core, llm-md embraces principles of metacognition by making explicit what is often implicit in LLM interactions. The structured nature of agent conversations externally represents different thinking approaches, encouraging reflection on problems from multiple perspectives. Problem solving patterns can be shared amongst peers as flat files.</p>
+<p>At its core, llm-md embraces principles of metacognition by making explicit what is often implicit in LLM interactions and hidden as 'magic'. Structuring agent conversations externally represents different thinking approaches, encouraging reflection on problems from multiple perspectives with llm-md files as an artefact. Problem solving patterns can be shared amongst peers as flat files.</p>
 
 <p>The design of llm-md prioritizes three key principles:</p>
 
 <ul>
-<li><strong>Process Transparency</strong>: Unlike standard LLM interfaces that hide the machinery of thought, llm-md exposes thinking processes through its syntax, commands, and flow control</li>
+<li><strong>Process Transparency</strong>: Unlike standard LLM interfaces that hide the machinery of thought, or disregard the intermediate steps to a solution, llm-md exposes thinking processes through its syntax, commands, and flow control</li>
 
 <li><strong>Separation of Concerns</strong>: llm-md cleanly separates content from structure, logic from presentation, and configuration from execution—mirroring metacognitive discipline</li>
 
 <li><strong>Active Construction</strong>: Users are transformed from passive consumers to active constructors, articulating information flow, reasoning processes, and contextual frameworks</li></ul>
 
-<p>These philosophical principles manifest in concrete features such as agent chains that make reasoning paths explicit, command processing that exposes computational steps, and flow control structures that model complex thinking patterns.</p>
+<p>By treating LLMs as tools rather than black boxes, llm-md helps users become more aware of their own thinking processes, maintain control over their AI interactions, and meaningfully reflect on the outcomes.</p>
 
-<p>By treating LLMs as tools rather than oracles, llm-md encourages users to develop awareness of their own thinking processes, maintain control over their interactions with AI, and reflect meaningfully on the outcomes—skills that research shows lead to more effective problem-solving and learning.</p>
+<p>llm-md is free, open-source software with no vendor affiliations. We've designed it to be interoperable, with minimal dependencies on existing software. We believe in a future where AI technology is widely accessible and empowers individuals rather than limiting them.</p>
 
 <h2>Core Concepts</h2>
 
@@ -129,7 +133,7 @@ Paris is the capital of France.</code></pre>
 
 <div class="margin-note">Think of agents as different personalities or roles in a conversation.</div>
 
-<ul><li>Each message starts with <code>###</code> followed by the agent name</li>
+<ul><li>Each message starts with <code>###</code> followed by the agent name and a flow-control operation (eg. &gt;&gt;&gt;)</li>
 <li>The <code>user</code> agent typically represents your input</li>
 <li>Other agents (like <code>assistant</code>) represent LLM responses</li></ul>
 
