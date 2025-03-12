@@ -118,18 +118,24 @@
                (get-hash-value (context-message-toml-data context-msg) "model" #f)
                #f))
 
-         ;; Parse URN if present
-         (define extracted-model
+         ;; Parse URN if present and extract both provider and model
+         (define-values (extracted-provider extracted-model)
            (if (and context-model (string? context-model) (string-prefix? context-model "urn:llm:"))
                (let ([parsed-urn (parse-llm-urn context-model)])
                  (displayln (format "Parsed URN: provider=~a, model=~a"
                                     (llm-urn-provider parsed-urn)
                                     (llm-urn-model parsed-urn)))
-                 ;; If provider in URN is different, consider updating 'provider' variable
-                 (llm-urn-model parsed-urn))
+                 ;; Return both provider and model from URN
+                 (values (llm-urn-provider parsed-urn) (llm-urn-model parsed-urn)))
                (begin
                  (displayln (format "Using context model directly: ~a" context-model))
-                 context-model)))
+                 (values provider context-model))))
+
+         ;; Command-line provider takes precedence over extracted provider
+         (define effective-provider
+           (if (not (eq? provider 'anthropic)) ; Only override if not default
+               provider
+               extracted-provider))
 
          ;; Command-line model takes precedence over context model
          (define effective-model
@@ -147,7 +153,7 @@
                 (displayln "Using default model for provider")
                 (case provider
                   [(anthropic) "claude-3-7-sonnet-20250219"]
-                  [(openai) "gpt-4"]
+                  [(openai) "o3-mini-2025-01-31"]
                   [else #f]))]))
 
          (displayln (format "Using model: ~a" effective-model))
@@ -173,7 +179,7 @@
          ;; Send the conversation to the LLM provider and get a response
          (define response
            (cond
-             [effective-model (send-prompt provider conv #:model effective-model)]
+             [effective-model (send-prompt effective-provider conv #:model effective-model)]
              [else (send-prompt provider conv)]))
 
          ;; Add the response to the conversation

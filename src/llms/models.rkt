@@ -25,6 +25,12 @@
         128000
         "gpt-3.5-turbo"
         16385
+        "o3-mini-2025-01-31"
+        200000
+        "o1-mini-2024-09-12"
+        128000
+        "o1-2024-12-17"
+        200000
         ;; Anthropic Models - Claude 3.7
         "claude-3-7-sonnet-20250219"
         200000
@@ -72,6 +78,8 @@
         (model-pricing 0.01 0.03 'USD)
         "gpt-3.5-turbo"
         (model-pricing 0.0005 0.0015 'USD)
+        "o3-mini-2025-01-31"
+        (model-pricing 0.0011 0.0044 'USD)
         ;; Anthropic Pricing - Claude 3.7
         "claude-3-7-sonnet-20250219"
         (model-pricing 0.003 0.015 'USD)
@@ -99,7 +107,12 @@
 ;; Maps providers to their available models
 (define provider-models
   (hash 'openai
-        '("gpt-4" "gpt-4-turbo-preview" "gpt-3.5-turbo")
+        '("gpt-4" "gpt-4-turbo-preview"
+                  "gpt-3.5-turbo"
+                  "o3-mini-2025-01-31"
+                  "gpt-4o-mini-2024-07-18"
+                  "o1-2024-12-17"
+                  "o1-mini-2024-09-12")
         'azure-openai
         '("gpt-4" "gpt-35-turbo" "gpt-4-turbo")
         'anthropic

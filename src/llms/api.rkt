@@ -26,13 +26,13 @@
                         (->* ((or/c symbol? llm-urn?) conversation?)
                              (#:model string?
                                       #:streaming? boolean?
-                                      #:temperature (real-in 0 1)
+                                      #:temperature (or/c #f (real-in 0 1))
                                       #:max-tokens (or/c #f exact-positive-integer?))
                              (or/c string? async-channel?))]
                        [send-prompt/stream
                         (->* ((or/c symbol? llm-urn?) conversation?)
                              (#:model string?
-                                      #:temperature (real-in 0 1)
+                                      #:temperature (or/c #f (real-in 0 1))
                                       #:max-tokens (or/c #f exact-positive-integer?))
                              async-channel?)]
                        [format-provider-error (-> symbol? any/c provider-error?)]
@@ -191,12 +191,12 @@
                               conv
                               #:model [model #f]
                               #:streaming? [streaming? #f]
-                              #:temperature [temperature 0.7]
+                              #:temperature [temperature #f]
                               #:max-tokens [max-tokens #f])
   (->* ((or/c symbol? llm-urn?) conversation?)
        (#:model string?
                 #:streaming? boolean?
-                #:temperature (real-in 0 1)
+                #:temperature (or/c #f (real-in 0 1))
                 #:max-tokens (or/c #f exact-positive-integer?))
        (or/c string? async-channel?))
 
@@ -258,11 +258,11 @@
     (define has-custom-max-tokens? (hash-has-key? request-data 'max_tokens))
 
     ;; Prefer custom temperature if it exists
-    (if has-custom-temperature?
-        (displayln (format "Using custom temperature: ~a" (hash-ref request-data 'temperature)))
+    (if (and has-custom-temperature? (not (false? temperature)))
         (begin
-          (displayln (format "Setting temperature to: ~a" temperature))
-          (hash-set! request-data 'temperature temperature)))
+          (displayln (format "Setting temperature in send-prompt to: ~a" temperature))
+          (hash-set! request-data 'temperature temperature))
+        (println "temperature not set"))
 
     ;; Prefer custom max_tokens if it exists, otherwise use provided value if any
     (if has-custom-max-tokens?
@@ -361,10 +361,12 @@
 (define/contract (send-prompt/stream provider-or-urn
                                      conv
                                      #:model [model #f]
-                                     #:temperature [temperature 0.7]
+                                     #:temperature [temperature #f]
                                      #:max-tokens [max-tokens #f])
   (->* ((or/c symbol? llm-urn?) conversation?)
-       (#:model string? #:temperature (real-in 0 1) #:max-tokens (or/c #f exact-positive-integer?))
+       (#:model string?
+                #:temperature (or/c #f (real-in 0 1))
+                #:max-tokens (or/c #f exact-positive-integer?))
        async-channel?)
   (send-prompt provider-or-urn
                conv

@@ -181,7 +181,10 @@
                                   "")])
            ;; Build each message hash with a role and content.
            (hash 'role
-                 (string-downcase (format "~a" agent-part))
+                 (cond
+                   [(list? agent-part) (string-downcase (car agent-part))]
+                   [(symbol? agent-part) (string-downcase (symbol->string agent-part))]
+                   [else (string-downcase (format "~a" agent-part))])
                  'content
                  (if (list? content-part)
                      (string-join (map (lambda (x)
