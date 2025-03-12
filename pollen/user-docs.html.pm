@@ -1,5 +1,5 @@
 #lang pollen
-◊h1{llm-md: Conversations with Large Language Models}
+◊h1{llm-md: LLM conversations as flat files}
 
 ◊margin{Status: Alpha Release. The API may change significantly.}
 
@@ -18,7 +18,7 @@ llm-md is a domain-specific language for defining, orchestrating, and analyzing 
   ◊li{Orchestrate message flow between agents}
   ◊li{Manage context, state, and variables throughout conversations}
   ◊li{Process embedded commands and control structures}
-  ◊li{Work with any major LLM provider}
+  ◊li{Work with any LLM provider}
 }
 
 ◊h2{Installation}
@@ -117,7 +117,7 @@ What's the capital of France?
 
 ◊h3{Context and Configuration}
 
-◊p{You can define context and configuration at the beginning of your llm-md file:}
+◊p{You can define context and configuration at the beginning of your llm-md file using TOML:}
 
 ◊margin{Context is crucial for coherent LLM conversations, as it provides background for each message.}
 
@@ -142,7 +142,7 @@ model = "claude-3-opus-20240229"
 ◊pre{◊code[#:class "markdown"]{
 ### user >>>
 {{@topic = "climate change"}}
-Tell me about @topic.
+Tell me about {{@topic}}
 }}
 
 ◊h3{Shell Commands}
@@ -153,21 +153,21 @@ Tell me about @topic.
 
 ◊pre{◊code[#:class "markdown"]{
 ### user >>>
-The current date is $date.
-Let's analyze this file: {{$cat data.csv}}
+Let's analyze this file: {{@shell $ cat data.csv}}
 }}
 
-◊h3{Control Statements}
+◊h3{Links}
 
-◊p{Use control flow structures in your conversations:}
+◊p{Fetch URLs with markdown link syntax}
 
 ◊pre{◊code[#:class "markdown"]{
 ### user >>>
-{{@if query_type == "factual"}}
-Please provide a factual answer.
-@else
-Please provide a creative response.
-@endif
+
+Please tell me how to use this llm-md cli?
+
+Here are the docs;
+[llmd-docs](https://llm.md/user-docs)
+
 }}
 
 ◊h2{Multi-Agent Conversations}
@@ -224,7 +224,7 @@ temperature = 0.7
 max_tokens = 1000
 }}
 
-◊p{You can also specify providers and models from the command line:}
+◊p{You can also specify default providers and models from the command line:}
 
 ◊pre{◊code[#:class "bash"]{
 llm-md -i conversation.md --provider anthropic --model claude-3-opus-20240229

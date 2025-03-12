@@ -1,7 +1,21 @@
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>llm-md: Conversations with Large Language Models</title>
+  <meta http-equiv="content-type" content="text/html; charset=utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=0.8">
+  <meta content="llm-md - a simple, powerful tool to use AI." name="description">
+  <meta content="LLM, Markdown, Grammar, BNF" name="keywords">
+  <meta content="Hugo O'Connor" name="author">
+  <meta content="llm-md - Large Language Model Markdown" property="og:title">
+  <meta content="llm-md - a simple, powerful tool to use AI." property="og:description">
+  <meta content="documentation" property="og:type">
+  <meta content="https://llm.md" property="og:url">
+  <meta content="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/c2b1aa50-0938-4721-178f-da2109c93100/public" property="og:image">
+  <meta content="image/avif" property="og:image:type">
+  <meta content="1200" property="og:image:width">
+  <meta content="630" property="og:image:height">
+  <meta content="width=device-width, initial-scale=1" name="viewport">
+  <title>llm-md: LLM conversations as flat files</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 
@@ -54,7 +68,7 @@
   </style>
 </head>
 <body>
-  <h1>llm-md: Conversations with Large Language Models</h1>
+  <h1>llm-md: LLM conversations as flat files</h1>
 
 <div class="margin-note">Status: Alpha Release. The API may change significantly.</div>
 
@@ -72,7 +86,7 @@ llm-md is a domain-specific language for defining, orchestrating, and analyzing 
 <li>Orchestrate message flow between agents</li>
 <li>Manage context, state, and variables throughout conversations</li>
 <li>Process embedded commands and control structures</li>
-<li>Work with any major LLM provider</li></ul>
+<li>Work with any LLM provider</li></ul>
 
 <h2>Installation</h2>
 
@@ -156,7 +170,7 @@ What's the capital of France?</code></pre>
 
 <h3>Context and Configuration</h3>
 
-<p>You can define context and configuration at the beginning of your llm-md file:</p>
+<p>You can define context and configuration at the beginning of your llm-md file using TOML:</p>
 
 <div class="margin-note">Context is crucial for coherent LLM conversations, as it provides background for each message.</div>
 
@@ -178,7 +192,7 @@ model = "claude-3-opus-20240229"</code></pre>
 
 <pre><code class="markdown">### user &gt;&gt;&gt;
 {{@topic = "climate change"}}
-Tell me about @topic.</code></pre>
+Tell me about {{@topic}}</code></pre>
 
 <h3>Shell Commands</h3>
 
@@ -187,19 +201,19 @@ Tell me about @topic.</code></pre>
 <div class="margin-note">Use <code>!!</code> prefix to force execution of potentially dangerous commands: <code>{{!!$rm file.txt}}</code></div>
 
 <pre><code class="markdown">### user &gt;&gt;&gt;
-The current date is $date.
-Let's analyze this file: {{$cat data.csv}}</code></pre>
+Let's analyze this file: {{@shell $ cat data.csv}}</code></pre>
 
-<h3>Control Statements</h3>
+<h3>Links</h3>
 
-<p>Use control flow structures in your conversations:</p>
+<p>Fetch URLs with markdown link syntax</p>
 
 <pre><code class="markdown">### user &gt;&gt;&gt;
-{{@if query_type == "factual"}}
-Please provide a factual answer.
-@else
-Please provide a creative response.
-@endif</code></pre>
+
+Please tell me how to use this llm-md cli?
+
+Here are the docs;
+[llmd-docs](https://llm.md/user-docs)
+</code></pre>
 
 <h2>Multi-Agent Conversations</h2>
 
@@ -249,7 +263,7 @@ model = "claude-3-opus-20240229"
 temperature = 0.7
 max_tokens = 1000</code></pre>
 
-<p>You can also specify providers and models from the command line:</p>
+<p>You can also specify default providers and models from the command line:</p>
 
 <pre><code class="bash">llm-md -i conversation.md --provider anthropic --model claude-3-opus-20240229</code></pre>
 

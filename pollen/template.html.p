@@ -1,6 +1,20 @@
 <html>
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="content-type" content="text/html; charset=utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=0.8">
+  <meta content="llm-md - a simple, powerful tool to use AI." name="description">
+  <meta content="LLM, Markdown, Grammar, BNF" name="keywords">
+  <meta content="Hugo O'Connor" name="author">
+  <meta content="llm-md - Large Language Model Markdown" property="og:title">
+  <meta content="llm-md - a simple, powerful tool to use AI." property="og:description">
+  <meta content="documentation" property="og:type">
+  <meta content="https://llm.md" property="og:url">
+  <meta content="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/c2b1aa50-0938-4721-178f-da2109c93100/public" property="og:image">
+  <meta content="image/avif" property="og:image:type">
+  <meta content="1200" property="og:image:width">
+  <meta content="630" property="og:image:height">
+  <meta content="width=device-width, initial-scale=1" name="viewport">
   <title>◊(let ([title-content (select 'h1 doc)]) 
            (if (txexpr? title-content)
                (->html title-content)
