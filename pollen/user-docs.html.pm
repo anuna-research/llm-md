@@ -59,7 +59,7 @@ llm-md -i simple.md
 
 ◊h2{Design Philosophy}
 
-◊p{Rather than treating LLMs as oracles that simply provide answers, llm-md treats them as tools that require metacognitive awareness and active engagement to access the best results. llm-md is a little language to contruct resusable patterns of problem solving by creating AI workflows specific to your requirements.}
+◊p{Unlike conventional approaches that treat Large Language Models (LLMs) as oracles delivering ready-made answers, llm-md conceptualizes them as sophisticated tools requiring metacognitive awareness and deliberate interaction to yield optimal results. llm-md functions as a specialized language designed to construct reusable problem-solving patterns by enabling users to create AI workflows tailored specifically to their unique requirements.}
 
 ◊margin{Metacognition—thinking about thinking—is central to llm-md's approach to AI interaction.}
 
