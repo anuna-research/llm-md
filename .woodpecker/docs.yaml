@@ -9,3 +9,4 @@
   when:
     path:
       include: ['./docs/**']
+      on_empty: true
