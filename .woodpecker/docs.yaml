@@ -1,12 +1,14 @@
-- name: deploy-to-cloudflare
-  image: node:16
-  commands:
-    - npm install -g wrangler
-    - wrangler pages deploy docs --project-name llm-md
-  environment:
-    CLOUDFLARE_API_TOKEN:
-      from_secret: cloudflare_api_token
-  when:
-    path:
-      include: ['./docs/**']
+when:
+  - path:
+      include:
+        - ./docs/**
       on_empty: true
+steps:
+  - name: deploy-to-cloudflare
+    image: node:16
+    commands:
+      - npm install -g wrangler
+      - wrangler pages deploy docs --project-name llm-md
+    environment:
+      CLOUDFLARE_API_TOKEN:
+        from_secret: cloudflare_api_token
