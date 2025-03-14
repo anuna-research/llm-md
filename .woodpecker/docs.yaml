@@ -1,4 +1,3 @@
-# Deploy to Cloudflare Pages
 - name: deploy-to-cloudflare
   image: node:16
   commands:
