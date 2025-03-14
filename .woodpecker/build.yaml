@@ -1,0 +1,21 @@
+when:
+  - event: push
+    branch: main
+  - event: manual
+
+steps:
+  - name: build-docker-image
+    image: woodpeckerci/plugin-kaniko
+    settings:
+      repo: ${CI_REPO_OWNER}/llm-md
+      registry: docker.io
+      username:
+        from_secret: docker_username
+      password:
+        from_secret: docker_password
+      tags: latest,${CI_COMMIT_SHA}
+      dockerfile: Dockerfilesteps:
+  - name: build
+    image: racket/racket:8.16
+    commands:
+      - raco pkg update -a && raco pkg install --auto --no-docs

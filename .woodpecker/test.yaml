@@ -1,0 +1,13 @@
+when:
+  - event: push
+    branch: main
+  - event: manual
+
+steps:
+  - name: run-tests
+    image: docker.io/${CI_REPO_OWNER}/llm-md:${CI_COMMIT_SHA}
+    commands:
+      - raco test ./src
+
+depends_on:
+  - build
