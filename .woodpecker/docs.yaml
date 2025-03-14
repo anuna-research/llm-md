@@ -8,4 +8,4 @@
       from_secret: cloudflare_api_token
   when:
     path:
-      include: ['./docs/**']  # Run when docs folder changes
+      include: ['./docs/**']
