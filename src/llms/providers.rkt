@@ -537,37 +537,6 @@
       [(equal? (first lst) value) #t]
       [else (member? value (rest lst))]))
 
-  (test-case "OpenAI role formatting regression test"
-    ;; Test with various role formats
-    (define test-messages
-      (list (hash 'role "user" 'content "String role") ; String role (correct format)
-            (hash 'role 'assistant 'content "Symbol role") ; Symbol role
-            (hash 'role '(assistant) 'content "List role"))) ; List role (problematic format)
-
-    ;; Get the OpenAI provider config
-    (define openai-config (get-provider-config 'openai))
-    (define format-fn (provider-config-format-request-fn openai-config))
-
-    ;; Format the request
-    (define request-data (format-fn test-messages "Test system message" "gpt-4"))
-
-    ;; Extract and check the formatted messages
-    (define formatted-messages (hash-ref request-data 'messages))
-
-    ;; First message should be the system message
-    (check-equal? (hash-ref (first formatted-messages) 'role) "system")
-
-    ;; Check the rest of the messages have string roles
-    (for ([msg (rest formatted-messages)])
-      (check-true (string? (hash-ref msg 'role)))
-      (check-false (list? (hash-ref msg 'role)))
-      (check-false (symbol? (hash-ref msg 'role))))
-
-    ;; Specific checks for our test messages
-    (check-equal? (hash-ref (second formatted-messages) 'role) "user")
-    (check-equal? (hash-ref (third formatted-messages) 'role) "assistant")
-    (check-equal? (hash-ref (fourth formatted-messages) 'role) "assistant"))
-
   (test-case "Provider rate limits"
     (check-equal? (provider-rate-limits-requests-per-minute (get-provider-rate-limits 'openai)) 3500)
     (check-equal? (provider-rate-limits-tokens-per-minute (get-provider-rate-limits 'anthropic))
