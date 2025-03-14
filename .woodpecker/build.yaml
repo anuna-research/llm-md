@@ -4,7 +4,7 @@ when:
   - event: manual
 
 steps:
-  - name: build-docker-imag
+  - name: build-docker-image
     image: woodpeckerci/plugin-docker-buildx      
     settings:
       repo: anunaresearch/llm-md
@@ -14,3 +14,6 @@ steps:
         from_secret: docker_password
       tags: latest,${CI_COMMIT_SHA}
       dockerfile: Dockerfile
+      cache_from: type=registry,ref=anunaresearch/llm-md:cache
+      cache_to: type=registry,ref=anunaresearch/llm-md:cache,mode=max
+      platforms: linux/amd64
