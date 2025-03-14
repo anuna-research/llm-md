@@ -7,7 +7,7 @@ steps:
   - name: build-docker-image
     image: woodpeckerci/plugin-kaniko
     settings:
-      repo: ${CI_REPO_OWNER}/llm-md
+      repo: anunaresearch/llm-md
       registry: docker.io
       username:
         from_secret: docker_username
