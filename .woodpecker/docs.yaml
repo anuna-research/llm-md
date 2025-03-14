@@ -11,3 +11,5 @@ steps:
     environment:
       CLOUDFLARE_API_TOKEN:
         from_secret: cloudflare_token
+      CLOUDFLARE_ACCOUNT_ID:
+        from_secret: cloudflare_account_id
