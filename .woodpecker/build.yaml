@@ -4,11 +4,10 @@ when:
   - event: manual
 
 steps:
-  - name: build-docker-image
-    image: woodpeckerci/plugin-kaniko
+  - name: build-docker-imag
+    image: woodpeckerci/plugin-docker-buildx      
     settings:
       repo: anunaresearch/llm-md
-      registry: docker.io
       username:
         from_secret: docker_username
       password:
