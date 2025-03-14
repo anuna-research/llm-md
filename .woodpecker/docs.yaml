@@ -4,7 +4,7 @@ when:
     event: [push, manual]
 steps:
   - name: deploy-to-cloudflare
-    image: node:16
+    image: node:22
     commands:
       - npm install -g wrangler
       - wrangler pages deploy docs --project-name llm-md
