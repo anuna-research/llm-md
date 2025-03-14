@@ -11,7 +11,7 @@ llm-md is a domain-specific language for defining, orchestrating, and analyzing 
 
 ◊margin{llm-md maintains a clean separation between conversation content and structural flow.}
 
-◊p{At its core, llm-md allows you to:}
+◊p{llm-md allows you to:}
 ◊ul{
   ◊li{Define agent-based conversations with multiple participants}
   ◊li{Splice resources from your system or from the network into your conversations}

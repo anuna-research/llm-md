@@ -1,9 +1,7 @@
 when:
-  - path:
-      include:
-        - ./docs/**
-      branch: main
-      on_empty: true
+  - path: 'docs/**'
+    branch: main      
+    on_empty: true
 steps:
   - name: deploy-to-cloudflare
     image: node:16
