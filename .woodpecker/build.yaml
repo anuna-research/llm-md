@@ -2,13 +2,15 @@ when:
   - event: push
     branch: main
   - event: manual
-   - path:
+  - path:
       include:
-        - ['./src/**', 'main.rkt', 'Dockerfile', 'info.rkt']
-
+        - - ./src/**
+          - main.rkt
+          - Dockerfile
+          - info.rkt
 steps:
   - name: build-docker-image
-    image: woodpeckerci/plugin-docker-buildx      
+    image: woodpeckerci/plugin-docker-buildx
     settings:
       repo: anunaresearch/llm-md
       username:
