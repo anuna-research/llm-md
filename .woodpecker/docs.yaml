@@ -1,7 +1,9 @@
 when:
-  - path: 'docs/**'
+  - event: [push, manual]
     branch: main
-    event: [push, manual]
+    path:
+      include: ['docs/**']
+
 steps:
   - name: deploy-to-cloudflare
     image: node:22
