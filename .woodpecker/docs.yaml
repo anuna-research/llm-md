@@ -10,4 +10,4 @@ steps:
       - wrangler pages deploy docs --project-name llm-md
     environment:
       CLOUDFLARE_API_TOKEN:
-        from_secret: cloudflare_api_token
+        from_secret: cloudflare_token
