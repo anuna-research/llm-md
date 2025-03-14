@@ -2,6 +2,9 @@ when:
   - event: push
     branch: main
   - event: manual
+   - path:
+      include:
+        - ['./src/**', 'main.rkt', 'Dockerfile', 'info.rkt']
 
 steps:
   - name: build-docker-image

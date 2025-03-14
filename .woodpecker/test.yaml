@@ -2,6 +2,9 @@ when:
   - event: push
     branch: main
   - event: manual
+  - path:
+      include:
+        - ./src/**
 
 steps:
   - name: run-tests
