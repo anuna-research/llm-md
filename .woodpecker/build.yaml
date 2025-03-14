@@ -14,8 +14,4 @@ steps:
       password:
         from_secret: docker_password
       tags: latest,${CI_COMMIT_SHA}
-      dockerfile: Dockerfilesteps:
-  - name: build
-    image: racket/racket:8.16
-    commands:
-      - raco pkg update -a && raco pkg install --auto --no-docs
+      dockerfile: Dockerfile
