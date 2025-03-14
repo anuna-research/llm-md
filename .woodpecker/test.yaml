@@ -1,8 +1,7 @@
 when:
-  - event: push
-    branch: main
-  - event: manual
   - path: 'src/**'
+    branch: main
+    event: [push, manual]
 
 steps:
   - name: run-tests

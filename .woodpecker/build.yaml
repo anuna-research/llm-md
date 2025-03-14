@@ -1,10 +1,9 @@
 when:
-  - event: push
-    branch: main
-  - event: manual
   - path:
       include: ['src/**', 'main.rkt', 'Dockerfile', 'info.rkt']
       on_empty: true
+      branch: main
+      event: [push, manual]
 steps:
   - name: build-docker-image
     image: woodpeckerci/plugin-docker-buildx
