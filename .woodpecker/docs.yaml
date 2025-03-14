@@ -1,7 +1,7 @@
 when:
   - path: 'docs/**'
-    branch: main      
-    on_empty: true
+    branch: main
+    event: [push, manual]
 steps:
   - name: deploy-to-cloudflare
     image: node:16
