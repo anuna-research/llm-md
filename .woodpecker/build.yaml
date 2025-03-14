@@ -8,7 +8,7 @@ steps:
     image: woodpeckerci/plugin-kaniko
     settings:
       repo: anunaresearch/llm-md
-      registry: hub.docker.com
+      registry: docker.io
       username:
         from_secret: docker_username
       password:
