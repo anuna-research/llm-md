@@ -1,7 +1,7 @@
 #lang pollen
 ◊h1{llm-md: LLM conversations as flat files}
 
-◊margin{Status: Alpha Release. The API may change significantly.}
+◊margin{Status: Alpha Release. The API may change significantly. ◊a[#:href "https://codeberg.org/anuna/llm-md"]{Checkout the llm-md git repo}}
 
 llm-md provides a structured, readable way to define and manage interactions with large language models using a markdown-inspired syntax.
 

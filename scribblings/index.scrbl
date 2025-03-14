@@ -106,7 +106,7 @@
 
  @bold{Git repo:}
  @linebreak{}
- @hyperlink["https://gitlab.com/anuna/llm-md"]{https://gitlab.com/anuna/llm-md}
+ @hyperlink["https://codeberg.org/anuna/llm-md"]{https://codeberg.org/anuna/llm-md}
 }
 
 @table-of-contents[]

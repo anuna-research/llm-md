@@ -7,6 +7,7 @@
 SCRIBBLE_SOURCE="scribblings/index.scrbl"
 OUTPUT_DIR="docs"
 DOC_NAME="llm-md"
+POLLEN_DIR="./pollen"
 
 # Utility functions
 log() {
@@ -54,6 +55,36 @@ generate_documentation() {
     return $?
 }
 
+generate_pollen_docs() {
+    log "info" "Generating Pollen user documentation..."
+    
+    if [ ! -d "$POLLEN_DIR" ]; then
+        log "error" "Pollen directory not found at $POLLEN_DIR"
+        return 1
+    fi
+    
+    # Change to pollen directory
+    pushd "$POLLEN_DIR" > /dev/null || return 1
+    
+    # Render pollen documents
+    if raco pollen render; then
+        # Copy the rendered HTML to docs directory
+        if cp user-docs.html "../$OUTPUT_DIR/user-docs.html"; then
+            log "success" "Pollen user documentation generated successfully"
+            popd > /dev/null || return 1
+            return 0
+        else
+            log "error" "Failed to copy user-docs.html to $OUTPUT_DIR"
+            popd > /dev/null || return 1
+            return 1
+        fi
+    else
+        log "error" "Failed to render Pollen documents"
+        popd > /dev/null || return 1
+        return 1
+    fi
+}
+
 verify_output() {
     local format=$1
     local expected_file
@@ -76,7 +107,7 @@ verify_output() {
 
 generate_all_formats() {
     local success_count=0
-    local total_formats=4
+    local total_formats=5  # Increased to include pollen docs
     
     # HTML
     if generate_documentation "html" ""; then
@@ -102,6 +133,17 @@ generate_all_formats() {
     fi
     echo "----------------------------------------"
     
+    # Pollen User Docs
+    if generate_pollen_docs; then
+        if [ -f "$OUTPUT_DIR/user-docs.html" ]; then
+            log "success" "Pollen user docs verified"
+            ((success_count++))
+        else
+            log "error" "Pollen user docs missing"
+        fi
+    fi
+    echo "----------------------------------------"
+    
     return $success_count
 }
 
@@ -116,11 +158,11 @@ main() {
     success_count=$?
     
     # Summary
-    if [ "$success_count" -eq 4 ]; then
+    if [ "$success_count" -eq 5 ]; then  # Updated to check for 5 formats
         log "success" "All documentation formats generated successfully"
         log "info" "Documentation available in: $OUTPUT_DIR"
     else
-        log "error" "Generated $success_count out of 4 formats"
+        log "error" "Generated $success_count out of 5 formats"  # Updated message
         exit 1
     fi
 }

@@ -25,7 +25,7 @@ raco pkg update -a && raco pkg install --auto --no-docs
 raco exe -o llm-md main.rkt                            
 ```
 **Git repo:**
-[https://gitlab.com/anuna/llm-md](https://gitlab.com/anuna/llm-md)
+[https://codeberg.org/anuna/llm-md](https://codeberg.org/anuna/llm-md)
 
     1 Overview                                          
       1.1 Separation of Concerns                        
