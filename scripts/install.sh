@@ -4,9 +4,20 @@ set -e
 
 # Define variables
 TOOL_NAME="llm-md"
-# Instead of querying the API for latest release, use a hardcoded version
-# or get it from your version.json file hosted on llm.md
-VERSION=$(curl -s https://llm.md/version.json | grep -o '"version":"[^"]*' | cut -d'"' -f4 || echo "0.1.0-alpha.5")
+VERSION_JSON=$(curl -s https://llm.md/version.json)
+if [ $? -ne 0 ] || [ -z "$VERSION_JSON" ]; then
+    echo "Warning: Could not fetch version information from https://llm.md/version.json"
+    VERSION="0.1.0-alpha.5"  # fallback version
+else
+    # Extract version using a more flexible pattern
+    VERSION=$(echo "$VERSION_JSON" | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p')
+    if [ -z "$VERSION" ]; then
+        echo "Warning: Could not parse version from version.json"
+        VERSION="0.1.0-alpha.5"  # fallback version
+    else
+        echo "Found version: $VERSION"
+    fi
+fi
 BASE_URL="https://codeberg.org/anuna/llm-md/releases/download/v${VERSION}"
 
 echo "Installing ${TOOL_NAME} v${VERSION}..."
