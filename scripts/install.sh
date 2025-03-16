@@ -4,8 +4,8 @@ set -e
 
 # Define variables
 TOOL_NAME="llm-md"
-VERSION=$(curl -s https://codeberg.org/api/v1/repos/anunaresearch/llm-md/releases/latest | grep -o '"tag_name":"[^"]*' | cut -d'"' -f4)
-BASE_URL="https://codeberg.org/anunaresearch/llm-md/releases/download/${VERSION}"
+VERSION=$(curl -s https://codeberg.org/api/v1/repos/anuna/llm-md/releases/latest | grep -o '"tag_name":"[^"]*' | cut -d'"' -f4)
+BASE_URL="https://codeberg.org/anuna/llm-md/releases/download${VERSION}"
 
 # Detect platform
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
