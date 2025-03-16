@@ -5,7 +5,7 @@ set -e
 
 if [ $# -ne 1 ]; then
     echo "Usage: ./release.sh VERSION"
-    echo "Example: ./release.sh 0.1.0"
+    echo "Example: ./release.sh 0.1.0-alpha"
     exit 1
 fi
 
@@ -24,14 +24,22 @@ if ! git diff-index --quiet HEAD --; then
     exit 1
 fi
 
-# Update version in main.rkt
+# Update version in main.rkt (macOS/BSD compatible)
 echo "Updating version in main.rkt to $VERSION"
-sed -i "s/define current-version \"[^\"]*\"/define current-version \"$VERSION\"/" main.rkt
-
-# Update version in scribblings if it exists
-if [ -f "info.rkt" ]; then
-    echo "Updating version in info.rkt"
-    sed -i "s/define version \"[^\"]*\"/define version \"$VERSION\"/" info.rkt
+if [[ "$OSTYPE" == "darwin"* ]]; then
+    # macOS (BSD sed)
+    sed -i '' "s/define current-version \"[^\"]*\"/define current-version \"$VERSION\"/" main.rkt
+    if [ -f "info.rkt" ]; then
+        echo "Updating version in scribblings/info.rkt"
+        sed -i '' "s/define version \"[^\"]*\"/define version \"$VERSION\"/" info.rkt
+    fi
+else
+    # Linux/Unix (GNU sed)
+    sed -i "s/define current-version \"[^\"]*\"/define current-version \"$VERSION\"/" main.rkt
+    if [ -f "info.rkt" ]; then
+        echo "Updating version in scribblings/info.rkt"
+        sed -i "s/define version \"[^\"]*\"/define version \"$VERSION\"/" info.rkt
+    fi
 fi
 
 # Commit the version changes
