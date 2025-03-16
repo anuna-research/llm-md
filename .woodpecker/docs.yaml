@@ -1,5 +1,5 @@
 when:
-  - event: [push, manual]
+  - event: [push, manual, tag]
     branch: main
     path:
       include: ['docs/**']

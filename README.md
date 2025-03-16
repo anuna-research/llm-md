@@ -84,7 +84,7 @@ curl -fsSL https://llm.md/install.sh | bash
 If you have Racket installed:
 
 ```bash
-git clone https://codeberg.org/anunaresearch/llm-md.git
+git clone https://codeberg.org/anuna/llm-md.git
 cd llm-md
 raco pkg install --auto
 raco exe -o llm-md main.rkt

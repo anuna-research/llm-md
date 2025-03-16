@@ -42,10 +42,20 @@ else
     fi
 fi
 
+# Create version.json file
+echo "Creating version.json file in docs/"
+mkdir -p docs/
+cat > docs/version.json << EOF
+{
+  "version": "${VERSION}",
+  "download_url": "https://codeberg.org/anuna/llm-md/releases/download/v${VERSION}"
+}
+EOF
+
 # Commit the version changes
-git add main.rkt
+git add main.rkt docs/version.json
 [ -f "info.rkt" ] && git add info.rkt
-git commit -m "Bump version to $VERSION"
+git commit -m "Bump version to $VERSION and update version.json"
 
 # Push the changes to main
 git push origin main
