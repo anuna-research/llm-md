@@ -6,6 +6,7 @@ steps:
   - name: build-executables
     image: docker.io/anunaresearch/llm-md:latest
     commands:
+      - apt-get update && apt-get install -y pandoc
       - mkdir -p dist
       - raco exe -o dist/llm-md main.rkt
       - raco distribute dist/llm-md-dist dist/llm-md
