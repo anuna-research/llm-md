@@ -30,14 +30,14 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
     # macOS (BSD sed)
     sed -i '' "s/define current-version \"[^\"]*\"/define current-version \"$VERSION\"/" main.rkt
     if [ -f "info.rkt" ]; then
-        echo "Updating version in scribblings/info.rkt"
+        echo "Updating version in info.rkt"
         sed -i '' "s/define version \"[^\"]*\"/define version \"$VERSION\"/" info.rkt
     fi
 else
     # Linux/Unix (GNU sed)
     sed -i "s/define current-version \"[^\"]*\"/define current-version \"$VERSION\"/" main.rkt
     if [ -f "info.rkt" ]; then
-        echo "Updating version in scribblings/info.rkt"
+        echo "Updating version in info.rkt"
         sed -i "s/define version \"[^\"]*\"/define version \"$VERSION\"/" info.rkt
     fi
 fi

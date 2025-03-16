@@ -12,6 +12,7 @@
          racket/port
          racket/file
          racket/string
+         json
          "./src/parser/parser.rkt"
          "./src/parser/ast.rkt"
          "./src/llms/api.rkt"
