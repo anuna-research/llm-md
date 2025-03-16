@@ -6,15 +6,54 @@ steps:
   - name: build-executables
     image: docker.io/anunaresearch/llm-md:latest
     commands:
-      - apt-get update && apt-get install -y pandoc
+      # Install dependencies
+      - apt-get update && apt-get install -y pandoc zip
+      
+      # Install raco-cross
+      - raco pkg install --auto raco-cross
+      
+      # Create directories
       - mkdir -p dist
+      
+      # Build for Linux (native platform)
+      - echo "Building for Linux ($(uname -m))..."
       - raco exe -o dist/llm-md main.rkt
       - raco distribute dist/llm-md-dist dist/llm-md
       - mkdir -p dist/llm-md-dist/share/man/man1
       - pandoc man/llm-md.1.md -s -t man -o dist/llm-md-dist/share/man/man1/llm-md.1
       - gzip -f dist/llm-md-dist/share/man/man1/llm-md.1
-      - cd dist && tar -czvf llm-md-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m).tar.gz llm-md-dist
-      - cd ..
+      - cd dist && tar -czvf llm-md-linux-$(uname -m).tar.gz llm-md-dist && cd ..
+      
+      # Set up cross-compiling environments
+      - echo "Setting up cross-compiling environments..."
+      - raco cross --vm cs
+      
+      # Build for Windows (x86_64)
+      - echo "Building for Windows (x86_64)..."
+      - raco cross --target x86_64-win32 --vm cs exe -o dist/llm-md.exe main.rkt
+      - raco cross --target x86_64-win32 --vm cs distribute dist/llm-md-win-dist dist/llm-md.exe
+      - cd dist && zip -r llm-md-windows-x86_64.zip llm-md-win-dist && cd ..
+      
+      # Build for macOS (x86_64)
+      - echo "Building for macOS (x86_64)..."
+      - raco cross --target x86_64-macosx --vm cs exe -o dist/llm-md-mac main.rkt
+      - raco cross --target x86_64-macosx --vm cs distribute dist/llm-md-mac-dist dist/llm-md-mac
+      
+      # Add man pages to macOS distribution
+      - mkdir -p dist/llm-md-mac-dist/share/man/man1
+      - pandoc man/llm-md.1.md -s -t man -o dist/llm-md-mac-dist/share/man/man1/llm-md.1
+      - gzip -f dist/llm-md-mac-dist/share/man/man1/llm-md.1
+      - cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-mac-dist && cd ..
+      
+      # Create version.json
+      - |
+        cat > dist/version.json << EOF
+        {
+          "version": "${CI_COMMIT_TAG#v}",
+          "download_url": "https://codeberg.org/anuna/llm-md/releases/download/${CI_COMMIT_TAG}"
+        }
+        EOF
+      
       # Create release notes file
       - |
         cat > release-notes.md << EOF
@@ -26,25 +65,36 @@ steps:
         
         #### Direct Download
         
-        1. Download the appropriate archive for your platform
+        1. Download the appropriate archive for your platform:
+           - Linux: llm-md-linux-x86_64.tar.gz
+           - Windows: llm-md-windows-x86_64.zip
+           - macOS: llm-md-macos-x86_64.tar.gz
+        
         2. Extract the archive:
-           \`\`\`bash
-           tar -xzf llm-md-linux-x86_64.tar.gz
-           \`\`\`
+           ```bash
+           # Linux/macOS
+           tar -xzf llm-md-*-x86_64.tar.gz
+           
+           # Windows (use your preferred unzip tool)
+           unzip llm-md-windows-x86_64.zip
+           ```
+           
         3. Install the binary:
-           \`\`\`bash
-           # Option 1: Copy to a location in your PATH
+           ```bash
+           # Linux/macOS - Option 1: Copy to a location in your PATH
            sudo cp llm-md-dist/bin/llm-md /usr/local/bin/
            
-           # Option 2: Add the bin directory to your PATH
+           # Linux/macOS - Option 2: Add the bin directory to your PATH
            export PATH="\$PATH:\$PWD/llm-md-dist/bin"
-           \`\`\`
+           
+           # Windows: Add the extracted directory to your PATH or copy the exe
+           ```
         
-        #### Using the Install Script
+        #### Using the Install Script (Linux/macOS)
         
-        \`\`\`bash
+        ```bash
         curl -fsSL https://llm.md/install.sh | bash
-        \`\`\`
+        ```
         EOF
 
   - name: publish-release
@@ -54,6 +104,9 @@ steps:
         from_secret: codeberg_token
       base_url: https://codeberg.org
       files: 
-        - dist/llm-md-*.tar.gz
+        - dist/llm-md-linux-*.tar.gz
+        - dist/llm-md-windows-*.zip
+        - dist/llm-md-macos-*.tar.gz
+        - dist/version.json
       title: ${CI_COMMIT_TAG}
-      note: release-notes.md
+      note_file: release-notes.md
