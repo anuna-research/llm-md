@@ -29,14 +29,14 @@ echo "Updating version in main.rkt to $VERSION"
 sed -i "s/define current-version \"[^\"]*\"/define current-version \"$VERSION\"/" main.rkt
 
 # Update version in scribblings if it exists
-if [ -f "scribblings/info.rkt" ]; then
-    echo "Updating version in scribblings/info.rkt"
-    sed -i "s/define version \"[^\"]*\"/define version \"$VERSION\"/" scribblings/info.rkt
+if [ -f "info.rkt" ]; then
+    echo "Updating version in info.rkt"
+    sed -i "s/define version \"[^\"]*\"/define version \"$VERSION\"/" info.rkt
 fi
 
 # Commit the version changes
 git add main.rkt
-[ -f "scribblings/info.rkt" ] && git add scribblings/info.rkt
+[ -f "info.rkt" ] && git add info.rkt
 git commit -m "Bump version to $VERSION"
 
 # Push the changes to main
