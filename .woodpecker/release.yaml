@@ -1,0 +1,55 @@
+when:
+  - event: tag
+    branch: main
+
+steps:
+  - name: build-executables
+    image: docker.io/anunaresearch/llm-md:latest
+    commands:
+      - mkdir -p dist
+      - raco exe -o dist/llm-md main.rkt
+      - raco distribute dist/llm-md-dist dist/llm-md
+      - mkdir -p dist/llm-md-dist/share/man/man1
+      - pandoc docs/man/llm-md.1.md -s -t man -o dist/llm-md-dist/share/man/man1/llm-md.1
+      - cd dist && tar -czvf llm-md-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m).tar.gz llm-md-dist
+      - cd ..
+      - echo "{\"version\": \"${CI_COMMIT_TAG#v}\", \"download_url\": \"https://codeberg.org/anunaresearch/llm-md/releases/download/${CI_COMMIT_TAG}\"}" > dist/version.json
+
+  - name: publish-release
+    image: plugins/gitea-release
+    settings:
+      api_key:
+        from_secret: codeberg_token
+      base_url: https://codeberg.org
+      files: 
+        - dist/llm-md-*.tar.gz
+        - dist/version.json
+      title: ${CI_COMMIT_TAG}
+      note: |
+        ## Release ${CI_COMMIT_TAG}
+        
+        See the [CHANGELOG.md](CHANGELOG.md) for details.
+        
+        ### Installation
+        
+        #### Direct Download
+        
+        1. Download the appropriate archive for your platform
+        2. Extract the archive:
+           ```bash
+           tar -xzf llm-md-linux-x86_64.tar.gz
+           ```
+        3. Install the binary:
+           ```bash
+           # Option 1: Copy to a location in your PATH
+           sudo cp llm-md-dist/bin/llm-md /usr/local/bin/
+           
+           # Option 2: Add the bin directory to your PATH
+           export PATH="$PATH:$PWD/llm-md-dist/bin"
+           ```
+        
+        #### Using the Install Script
+        
+        ```bash
+        curl -fsSL https://llm.md/install.sh | bash
+        ```

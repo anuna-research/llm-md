@@ -85,6 +85,48 @@ generate_pollen_docs() {
     fi
 }
 
+copy_install_script() {
+    log "info" "Copying install.sh to docs directory..."
+    
+    if [ ! -f "./scripts/install.sh" ]; then
+        log "error" "install.sh not found in project root"
+        return 1
+    fi
+    
+    if cp ./scripts/install.sh "$OUTPUT_DIR/install.sh"; then
+        log "success" "Copied install.sh to docs directory"
+        chmod +x "$OUTPUT_DIR/install.sh"  # Ensure it's executable
+        return 0
+    else
+        log "error" "Failed to copy install.sh to docs directory"
+        return 1
+    fi
+}
+
+generate_man_pages() {
+    log "info" "Generating man pages..."
+    
+    # Create man directory in output
+    mkdir -p "$OUTPUT_DIR/man/man1"
+    
+    # Check if pandoc is installed
+    if ! command -v pandoc >/dev/null 2>&1; then
+        log "error" "pandoc not found. Man pages will not be generated."
+        return 1
+    fi
+    
+    # Generate man page from markdown
+    if pandoc "./man/llm-md.1.md" -s -t man -o "$OUTPUT_DIR/man/man1/llm-md.1"; then
+        # Also compress it as is standard for man pages
+        gzip -f "$OUTPUT_DIR/man/man1/llm-md.1"
+        log "success" "Man pages generated successfully"
+        return 0
+    else
+        log "error" "Failed to generate man pages"
+        return 1
+    fi
+}
+
 verify_output() {
     local format=$1
     local expected_file
@@ -156,6 +198,12 @@ main() {
     local success_count
     generate_all_formats
     success_count=$?
+
+    # Copy install script to docs
+    copy_install_script
+
+    # Generate man pages
+    generate_man_pages
     
     # Summary
     if [ "$success_count" -eq 5 ]; then  # Updated to check for 5 formats

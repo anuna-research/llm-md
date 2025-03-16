@@ -61,13 +61,41 @@ class LinkedList:
 
 ## Installation
 
-```bash
-# Install via raco (Racket's package manager)
-raco pkg install llm-md
+### Option 1: Direct Download
 
-# Coming soon
-brew install llm-md
-curl -o- https://llm.md/install.sh | bash
+1. Go to the [Releases page](https://codeberg.org/anunaresearch/llm-md/releases) and download the latest release for your platform.
+2. Extract the archive:
+   ```bash
+   tar -xzf llm-md-linux-x86_64.tar.gz
+   ```
+3. Add the binary to your PATH:
+   ```bash
+   sudo cp llm-md-dist/bin/llm-md /usr/local/bin/
+   ```
+
+### Option 2: One-Line Installer
+
+```bash
+curl -fsSL https://llm.md/install.sh | bash
+```
+
+### Option 3: Build from Source
+
+If you have Racket installed:
+
+```bash
+git clone https://codeberg.org/anunaresearch/llm-md.git
+cd llm-md
+raco pkg install --auto
+raco exe -o llm-md main.rkt
+```
+
+### Option 4: Docker
+
+```bash
+docker pull anunaresearch/llm-md:latest
+docker run -it --rm anunaresearch/llm-md
+```
 ```
 
 ## Basic Usage

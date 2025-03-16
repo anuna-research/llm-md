@@ -5,6 +5,8 @@
 ;; @author Anuna Research
 ;; @version 0.1.0-alpha
 
+(define current-version "0.1.0-alpha")
+
 (require racket/cmdline
          racket/pretty
          racket/port
@@ -34,6 +36,79 @@
     [(and (symbol? key) (hash-has-key? hash (symbol->string key)))
      (hash-ref hash (symbol->string key))]
     [else default]))
+
+;; Function to check for updates
+(define (check-for-updates [silent? #f])
+  (define version-check-url "https://codeberg.org/api/v1/repos/anunaresearch/llm-md/releases/latest")
+
+  (with-handlers ([exn:fail? (λ (e)
+                               (unless silent?
+                                 (eprintf "Failed to check for updates: ~a\n" (exn-message e)))
+                               #f)])
+    (define release-info
+      (string->jsexpr (port->string (get-pure-port (string->url version-check-url)))))
+
+    (define latest-version
+      (let ([tag (hash-ref release-info "tag_name" #f)]) (and tag (regexp-replace #rx"^v" tag ""))))
+
+    (if (and latest-version (version<? current-version latest-version))
+        (begin
+          (unless silent?
+            (printf "Update available: v~a (you have v~a)\n" latest-version current-version)
+            (printf "Download from: https://codeberg.org/anunaresearch/llm-md/releases/latest\n")
+            (printf "Or run: llm-md --update\n"))
+          #t)
+        (begin
+          (unless silent?
+            (printf "You're using the latest version (v~a)\n" current-version))
+          #f))))
+
+;; Version comparison that handles alpha/beta/rc versions
+(define (version<? v1 v2)
+  ;; Parse version string into components
+  (define (parse-version v)
+    (define number-parts (regexp-match* #rx"[0-9]+" v))
+    (define numbers (map string->number number-parts))
+
+    (define pre-release-rank
+      (cond
+        [(regexp-match? #rx"alpha|-a" v) 0]
+        [(regexp-match? #rx"beta|-b" v) 1]
+        [(regexp-match? #rx"rc|-r" v) 2]
+        [else 3])) ; stable releases rank higher
+
+    (list numbers pre-release-rank))
+
+  (define v1-parsed (parse-version v1))
+  (define v2-parsed (parse-version v2))
+
+  (define v1-numbers (first v1-parsed))
+  (define v2-numbers (first v2-parsed))
+  (define v1-rank (second v1-parsed))
+  (define v2-rank (second v2-parsed))
+
+  ;; Compare version numbers
+  (define (compare-numbers nums1 nums2)
+    (cond
+      ;; If numbers are equal, compare pre-release ranks
+      [(and (null? nums1) (null? nums2)) (< v1-rank v2-rank)]
+      [(null? nums1) #t] ; shorter version is lower
+      [(null? nums2) #f] ; longer version is higher
+      [(< (car nums1) (car nums2)) #t]
+      [(> (car nums1) (car nums2)) #f]
+      [else (compare-numbers (cdr nums1) (cdr nums2))]))
+
+  (compare-numbers v1-numbers v2-numbers))
+
+;; Function to handle update request
+(define (perform-update)
+  (printf "Updating llm-md:\n")
+  (printf
+   "1. Download latest release from: https://codeberg.org/anunaresearch/llm-md/releases/latest\n")
+  (printf "2. Or use the one-line installer:\n")
+  (printf
+   "   curl -fsSL https://codeberg.org/anunaresearch/llm-md/raw/branch/main/install.sh | bash\n")
+  (exit 0))
 
 ;; @function parse-and-print-llm-md
 ;; @description Parses an LLM-MD file and pretty-prints its AST.
@@ -228,11 +303,19 @@
     provider-name
     "LLM provider to use (anthropic, openai)"
     (set! provider (string->symbol provider-name))]
+   [("-u" "--update") "Update to the latest version" (set! update-mode? #t)]
+   [("--check-update") "Check if a new version is available" (set! check-update? #t)]
    [("--model")
     model-name
     "Model to use (defaults to provider's default model)"
     (set! model model-name)]
    #:args ([file-arg #f])
+   ;; Handle update requests first
+   (when update-mode?
+     (perform-update))
+   (when check-update?
+     (check-for-updates)
+     (exit 0))
    ;; If input file wasn't set with -i, use the positional argument
    (when (and (not input-file) file-arg)
      (set! input-file file-arg))
