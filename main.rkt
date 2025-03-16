@@ -13,6 +13,7 @@
          racket/file
          racket/string
          json
+         net/url
          "./src/parser/parser.rkt"
          "./src/parser/ast.rkt"
          "./src/llms/api.rkt"
@@ -288,6 +289,8 @@
   (define output-file #f)
   (define no-append? #f)
   (define debug-mode? #f)
+  (define update-mode? #f)
+  (define check-update? #f)
   (define provider 'anthropic) ;; Default provider
   (define model #f)
 
