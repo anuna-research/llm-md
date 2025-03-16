@@ -89,7 +89,7 @@ copy_install_script() {
     log "info" "Copying install.sh to docs directory..."
     
     if [ ! -f "./scripts/install.sh" ]; then
-        log "error" "install.sh not found in project root"
+        log "error" "install.sh not found in scripts directory"
         return 1
     fi
     
@@ -123,6 +123,34 @@ generate_man_pages() {
         return 0
     else
         log "error" "Failed to generate man pages"
+        return 1
+    fi
+}
+
+create_version_json() {
+    log "info" "Creating version.json file..."
+    
+    # Get latest tag from git
+    local latest_tag
+    latest_tag=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.1.0-alpha")
+    
+    # Remove 'v' prefix if present
+    local version=${latest_tag#v}
+    
+    # Create version.json file
+    local version_json_path="$OUTPUT_DIR/version.json"
+    cat > "$version_json_path" << EOF
+{
+  "version": "$version",
+  "download_url": "https://codeberg.org/anuna/llm-md/releases/download/$latest_tag"
+}
+EOF
+    
+    if [ -f "$version_json_path" ]; then
+        log "success" "Created version.json with version $version"
+        return 0
+    else
+        log "error" "Failed to create version.json"
         return 1
     fi
 }
@@ -204,6 +232,9 @@ main() {
 
     # Generate man pages
     generate_man_pages
+    
+    # Create version.json file
+    create_version_json
     
     # Summary
     if [ "$success_count" -eq 5 ]; then  # Updated to check for 5 formats
