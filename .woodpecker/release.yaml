@@ -7,7 +7,7 @@ steps:
     image: docker.io/anunaresearch/llm-md:latest
     commands:
       # Install dependencies
-      - apt-get update && apt-get install -y pandoc zip
+      - apt-get update && apt-get install -y pandoc zip build-essential
       
       # Install raco-cross
       - raco pkg install --auto raco-cross
@@ -24,18 +24,21 @@ steps:
       - gzip -f dist/llm-md-dist/share/man/man1/llm-md.1
       - cd dist && tar -czvf llm-md-linux-$(uname -m).tar.gz llm-md-dist && cd ..
       
-      # Set up cross-compiling environments
+      # Set up cross-compiling environments with source building fallback
       - echo "Setting up cross-compiling environments..."
-      - raco cross --vm cs
+      - raco cross --use-source --installers https://download.racket-lang.org/installers/8.10/ --version 8.10 --vm cs
       
       # Build for Windows (x86_64)
       - echo "Building for Windows (x86_64)..."
+      - raco cross --target x86_64-win32 --vm cs pkg install --auto
       - raco cross --target x86_64-win32 --vm cs exe -o dist/llm-md.exe main.rkt
       - raco cross --target x86_64-win32 --vm cs distribute dist/llm-md-win-dist dist/llm-md.exe
+      - cp man/llm-md.1.md dist/llm-md-win-dist/  # Include documentation for Windows
       - cd dist && zip -r llm-md-windows-x86_64.zip llm-md-win-dist && cd ..
       
       # Build for macOS (x86_64)
       - echo "Building for macOS (x86_64)..."
+      - raco cross --target x86_64-macosx --vm cs pkg install --auto
       - raco cross --target x86_64-macosx --vm cs exe -o dist/llm-md-mac main.rkt
       - raco cross --target x86_64-macosx --vm cs distribute dist/llm-md-mac-dist dist/llm-md-mac
       
@@ -87,7 +90,7 @@ steps:
            # Linux/macOS - Option 2: Add the bin directory to your PATH
            export PATH="\$PATH:\$PWD/llm-md-dist/bin"
            
-           # Windows: Add the extracted directory to your PATH or copy the exe
+           # Windows: Add the extracted directory to your PATH or copy the .exe file
            ```
         
         #### Using the Install Script (Linux/macOS)
