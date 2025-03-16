@@ -11,7 +11,7 @@ steps:
       - raco exe -o dist/llm-md main.rkt
       - raco distribute dist/llm-md-dist dist/llm-md
       - mkdir -p dist/llm-md-dist/share/man/man1
-      - pandoc docs/man/llm-md.1.md -s -t man -o dist/llm-md-dist/share/man/man1/llm-md.1
+      - pandoc man/llm-md.1.md -s -t man -o dist/llm-md-dist/share/man/man1/llm-md.1
       - cd dist && tar -czvf llm-md-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m).tar.gz llm-md-dist
       - cd ..
       - |
