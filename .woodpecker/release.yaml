@@ -11,9 +11,6 @@ steps:
       
       # Create directories
       - mkdir -p dist
-
-       # Install raco-cross if not already installed
-      - raco pkg install --auto raco-cross
       
       # Build for Linux (native platform)
       - echo "Building for Linux ($(uname -m))..."
@@ -24,27 +21,35 @@ steps:
       - gzip -f dist/llm-md-dist/share/man/man1/llm-md.1
       - cd dist && tar -czvf llm-md-linux-$(uname -m).tar.gz llm-md-dist && cd ..
       
-      # Try Windows first (without setting up Linux cross-compiler)
-      - echo "Building for Windows (x86_64)..."
-      - raco cross --target x86_64-win32 --version 8.11 --vm cs --use-source pkg install --auto
-      - raco cross --target x86_64-win32 --version 8.11 --vm cs exe -o dist/llm-md.exe main.rkt
-      - raco cross --target x86_64-win32 --version 8.11 --vm cs distribute dist/llm-md-win-dist dist/llm-md.exe
-      - cp man/llm-md.1.md dist/llm-md-win-dist/  # Include documentation for Windows
-      - cd dist && zip -r llm-md-windows-x86_64.zip llm-md-win-dist && cd ..
-      
-      # Try macOS (as a separate step)
+      # Try to build for macOS with error handling
       - echo "Building for macOS (x86_64)..."
-      - raco cross --target x86_64-macosx --version 8.11 --vm cs --use-source pkg install --auto
-      - raco cross --target x86_64-macosx --version 8.11 --vm cs exe -o dist/llm-md-mac main.rkt
-      - raco cross --target x86_64-macosx --version 8.11 --vm cs distribute dist/llm-md-mac-dist dist/llm-md-mac
+      - raco pkg install --auto raco-cross
       
-      # Add man pages to macOS distribution
-      - mkdir -p dist/llm-md-mac-dist/share/man/man1
-      - pandoc man/llm-md.1.md -s -t man -o dist/llm-md-mac-dist/share/man/man1/llm-md.1
-      - gzip -f dist/llm-md-mac-dist/share/man/man1/llm-md.1
-      - cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-mac-dist && cd ..
+      # Attempt macOS build but continue if it fails
+      - |
+        set +e  # Don't exit on error
+        echo "Attempting macOS build..."
+        # Try with an older, more stable Racket version
+        if raco cross --target x86_64-macosx --version 8.4 --vm cs --use-source pkg install --auto; then
+          if raco cross --target x86_64-macosx --version 8.4 --vm cs exe -o dist/llm-md-mac main.rkt; then
+            if raco cross --target x86_64-macosx --version 8.4 --vm cs distribute dist/llm-md-mac-dist dist/llm-md-mac; then
+              mkdir -p dist/llm-md-mac-dist/share/man/man1
+              pandoc man/llm-md.1.md -s -t man -o dist/llm-md-mac-dist/share/man/man1/llm-md.1
+              gzip -f dist/llm-md-mac-dist/share/man/man1/llm-md.1
+              cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-mac-dist && cd ..
+              echo "macOS build completed successfully"
+            else
+              echo "Failed to distribute macOS executable"
+            fi
+          else
+            echo "Failed to create macOS executable"
+          fi
+        else
+          echo "Failed to install packages for macOS"
+        fi
+        set -e  # Restore error checking
       
-      # Create version.json 
+      # Create version.json
       - |
         cat > dist/version.json << EOF
         {
@@ -53,48 +58,60 @@ steps:
         }
         EOF
       
-      # Create release notes file
+      # Create release notes based on which builds were successful
       - |
-        cat > release-notes.md << EOF
+        if [ -f "dist/llm-md-macos-x86_64.tar.gz" ]; then
+          cat > release-notes.md << EOF
         ## Release ${CI_COMMIT_TAG}
         
         See the [CHANGELOG.md](CHANGELOG.md) for details.
         
         ### Installation
         
-        #### Direct Download
+        #### Linux
         
-        1. Download the appropriate archive for your platform:
-           - Linux: llm-md-linux-x86_64.tar.gz
-           - Windows: llm-md-windows-x86_64.zip
-           - macOS: llm-md-macos-x86_64.tar.gz
+        1. Download the Linux archive
+        2. Extract: \`tar -xzf llm-md-linux-x86_64.tar.gz\`
+        3. Install: \`sudo cp llm-md-dist/bin/llm-md /usr/local/bin/\`
         
-        2. Extract the archive:
-           ```bash
-           # Linux/macOS
-           tar -xzf llm-md-*-x86_64.tar.gz
-           
-           # Windows (use your preferred unzip tool)
-           unzip llm-md-windows-x86_64.zip
-           ```
-           
-        3. Install the binary:
-           ```bash
-           # Linux/macOS - Option 1: Copy to a location in your PATH
-           sudo cp llm-md-dist/bin/llm-md /usr/local/bin/
-           
-           # Linux/macOS - Option 2: Add the bin directory to your PATH
-           export PATH="\$PATH:\$PWD/llm-md-dist/bin"
-           
-           # Windows: Add the extracted directory to your PATH or copy the .exe file
-           ```
+        #### macOS
+        
+        1. Download the macOS archive
+        2. Extract: \`tar -xzf llm-md-macos-x86_64.tar.gz\`
+        3. Install: \`sudo cp llm-md-mac-dist/bin/llm-md /usr/local/bin/\`
         
         #### Using the Install Script (Linux/macOS)
         
-        ```bash
+        \`\`\`bash
         curl -fsSL https://llm.md/install.sh | bash
-        ```
+        \`\`\`
         EOF
+        else
+          cat > release-notes.md << EOF
+        ## Release ${CI_COMMIT_TAG}
+        
+        See the [CHANGELOG.md](CHANGELOG.md) for details.
+        
+        ### Installation (Linux)
+        
+        macOS builds are coming soon. We're working on cross-compilation issues.
+        
+        #### Direct Download
+        
+        1. Download the Linux archive
+        2. Extract: \`tar -xzf llm-md-linux-x86_64.tar.gz\`
+        3. Install: \`sudo cp llm-md-dist/bin/llm-md /usr/local/bin/\`
+        
+        #### Using the Install Script
+        
+        \`\`\`bash
+        curl -fsSL https://llm.md/install.sh | bash
+        \`\`\`
+        EOF
+        fi
+      
+      # List files that will be included in the release
+      - ls -la dist/
 
   - name: publish-release
     image: plugins/gitea-release
@@ -102,10 +119,9 @@ steps:
       api_key:
         from_secret: codeberg_token
       base_url: https://codeberg.org
-      files: 
+      files:
         - dist/llm-md-linux-*.tar.gz
-        - dist/llm-md-windows-*.zip
         - dist/llm-md-macos-*.tar.gz
         - dist/version.json
       title: ${CI_COMMIT_TAG}
-      note_file: release-notes.md
+      note: release-notes.md
