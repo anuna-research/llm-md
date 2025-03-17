@@ -11,6 +11,9 @@ steps:
       
       # Create directories
       - mkdir -p dist
+
+       # Install raco-cross if not already installed
+      - raco pkg install --auto raco-cross
       
       # Build for Linux (native platform)
       - echo "Building for Linux ($(uname -m))..."
