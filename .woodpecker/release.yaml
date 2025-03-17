@@ -37,9 +37,10 @@ steps:
         if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc --use-source; then
           echo "Successfully set up cross-compiler environment for macOS x86_64"
           
-          # Install required dependencies in the cross-compilation environment from source
+          # Install required dependencies in the cross-compilation environment
+          # Removed --source flag to allow binary packages
           echo "Installing dependencies for macOS x86_64 environment..."
-          if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc pkg install --auto --source rackunit html-parsing sxml http parser-tools-lib toml uri-old; then
+          if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc pkg install --auto rackunit html-parsing sxml http parser-tools-lib toml uri-old; then
             echo "Successfully installed dependencies for macOS x86_64"
             
             # Clean compiled files just to be safe
@@ -87,9 +88,10 @@ steps:
         if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs --use-source; then
           echo "Successfully set up cross-compiler environment for macOS ARM64"
           
-          # Install required dependencies in the cross-compilation environment from source
+          # Install required dependencies in the cross-compilation environment
+          # Removed --source flag to allow binary packages
           echo "Installing dependencies for macOS ARM64 environment..."
-          if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs pkg install --auto --source rackunit html-parsing sxml http parser-tools-lib toml uri-old; then
+          if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs pkg install --auto rackunit html-parsing sxml http parser-tools-lib toml uri-old; then
             echo "Successfully installed dependencies for macOS ARM64"
             
             # Clean compiled files just to be safe
