@@ -6,7 +6,7 @@ steps:
   - name: build-executables
     image: docker.io/anunaresearch/llm-md:latest
     commands:
-      # Install dependencies including those needed for building Racket from source
+      # Install dependencies
       - apt-get update && apt-get install -y pandoc zip build-essential libffi-dev curl gcc g++ make autoconf libtool
       
       # Create directories
@@ -21,40 +21,65 @@ steps:
       - gzip -f dist/llm-md-dist/share/man/man1/llm-md.1
       - cd dist && tar -czvf llm-md-linux-$(uname -m).tar.gz llm-md-dist && cd ..
       
-      # Try to build for macOS using the --use-source flag
+      # Install raco-cross and check available platforms
       - echo "Building for macOS (x86_64)..."
       - raco pkg install --auto raco-cross
+      - raco cross --browse --version 8.16
       
-      # Attempt macOS build with source build
+      # Attempt macOS build with correct platform specifications
       - |
         set +e  # Don't exit on error
-        echo "Attempting macOS build with source build..."
+        echo "Attempting macOS build with Racket 8.16..."
         
         # Clean any previous workspaces
-        rm -rf /root/.local/share/racket/raco-cross/8.4 || true
+        rm -rf /root/.local/share/racket/raco-cross/8.16 || true
         
-        # Try building from source for the macOS target
-        echo "Building with Racket 8.4 CS from source..."
-        
-        if raco cross --target x86_64-macosx --version 8.4 --vm cs --use-source pkg install --auto; then
-          echo "Successfully installed packages for macOS"
-          
-          if raco cross --target x86_64-macosx --version 8.4 --vm cs --use-source exe -o dist/llm-md-mac main.rkt; then
-            if raco cross --target x86_64-macosx --version 8.4 --vm cs --use-source distribute dist/llm-md-mac-dist dist/llm-md-mac; then
-              mkdir -p dist/llm-md-mac-dist/share/man/man1
-              pandoc man/llm-md.1.md -s -t man -o dist/llm-md-mac-dist/share/man/man1/llm-md.1
-              gzip -f dist/llm-md-mac-dist/share/man/man1/llm-md.1
-              cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-mac-dist && cd ..
-              echo "macOS build completed successfully"
+        echo "Trying with standard platform identifiers..."
+        # Try both BC and CS variants - BC is often more reliable for cross-compilation
+        for vm in bc cs; do
+          echo "Attempting with VM: $vm"
+          if raco cross --host x86_64-linux --target x86_64-macosx --version 8.16 --vm $vm pkg install --auto; then
+            echo "Successfully installed packages for macOS with $vm"
+            
+            if raco cross --host x86_64-linux --target x86_64-macosx --version 8.16 --vm $vm exe -o dist/llm-md-mac main.rkt; then
+              if raco cross --host x86_64-linux --target x86_64-macosx --version 8.16 --vm $vm distribute dist/llm-md-mac-dist dist/llm-md-mac; then
+                mkdir -p dist/llm-md-mac-dist/share/man/man1
+                pandoc man/llm-md.1.md -s -t man -o dist/llm-md-mac-dist/share/man/man1/llm-md.1
+                gzip -f dist/llm-md-mac-dist/share/man/man1/llm-md.1
+                cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-mac-dist && cd ..
+                echo "macOS build completed successfully with $vm"
+                break
+              else
+                echo "Failed to distribute macOS executable with $vm"
+              fi
             else
-              echo "Failed to distribute macOS executable"
+              echo "Failed to create macOS executable with $vm"
             fi
           else
-            echo "Failed to create macOS executable"
+            echo "Failed to install packages for macOS with $vm, trying with --use-source..."
+            
+            if raco cross --host x86_64-linux --target x86_64-macosx --version 8.16 --vm $vm --use-source pkg install --auto; then
+              echo "Successfully installed packages for macOS using source build with $vm"
+              
+              if raco cross --host x86_64-linux --target x86_64-macosx --version 8.16 --vm $vm --use-source exe -o dist/llm-md-mac main.rkt; then
+                if raco cross --host x86_64-linux --target x86_64-macosx --version 8.16 --vm $vm --use-source distribute dist/llm-md-mac-dist dist/llm-md-mac; then
+                  mkdir -p dist/llm-md-mac-dist/share/man/man1
+                  pandoc man/llm-md.1.md -s -t man -o dist/llm-md-mac-dist/share/man/man1/llm-md.1
+                  gzip -f dist/llm-md-mac-dist/share/man/man1/llm-md.1
+                  cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-mac-dist && cd ..
+                  echo "macOS build with source completed successfully with $vm"
+                  break
+                else
+                  echo "Failed to distribute macOS executable with source build and $vm"
+                fi
+              else
+                echo "Failed to create macOS executable with source build and $vm"
+              fi
+            else
+              echo "Failed to install packages for macOS even with source build and $vm"
+            fi
           fi
-        else
-          echo "Failed to install packages for macOS"
-        fi
+        done
         set -e  # Restore error checking
       
       # Create version.json
@@ -79,7 +104,7 @@ steps:
         #### Linux
         
         1. Download the Linux archive
-        2. Extract: \`tar -xzf llm-md-linux-x86_64.tar.gz\`
+        2. Extract: \`tar -xzf llm-md-linux-$(uname -m).tar.gz\`
         3. Install: \`sudo cp llm-md-dist/bin/llm-md /usr/local/bin/\`
         
         #### macOS
@@ -100,21 +125,30 @@ steps:
         
         See the [CHANGELOG.md](CHANGELOG.md) for details.
         
-        ### Installation (Linux)
+        ### Installation
         
-        macOS users can install via Homebrew:
-        
-        \`\`\`bash
-        brew install llm-md
-        \`\`\`
-        
-        #### Direct Download
+        #### Linux
         
         1. Download the Linux archive
-        2. Extract: \`tar -xzf llm-md-linux-x86_64.tar.gz\`
+        2. Extract: \`tar -xzf llm-md-linux-$(uname -m).tar.gz\`
         3. Install: \`sudo cp llm-md-dist/bin/llm-md /usr/local/bin/\`
         
-        #### Using the Install Script
+        #### macOS
+        
+        macOS builds are coming soon. In the meantime, you can install manually:
+        
+        \`\`\`bash
+        # Clone the repository
+        git clone https://codeberg.org/anuna/llm-md.git
+        cd llm-md
+        
+        # Install with Racket
+        raco pkg install --auto
+        raco exe -o llm-md main.rkt
+        sudo cp llm-md /usr/local/bin/
+        \`\`\`
+        
+        #### Using the Install Script (Linux)
         
         \`\`\`bash
         curl -fsSL https://llm.md/install.sh | bash
