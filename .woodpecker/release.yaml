@@ -9,9 +9,6 @@ steps:
       # Install dependencies
       - apt-get update && apt-get install -y pandoc zip build-essential
       
-      # Install raco-cross
-      - raco pkg install --auto raco-cross
-      
       # Create directories
       - mkdir -p dist
       
@@ -24,23 +21,19 @@ steps:
       - gzip -f dist/llm-md-dist/share/man/man1/llm-md.1
       - cd dist && tar -czvf llm-md-linux-$(uname -m).tar.gz llm-md-dist && cd ..
       
-      # Set up cross-compiling environments with source building fallback
-      - echo "Setting up cross-compiling environments..."
-      - raco cross --use-source --installers https://download.racket-lang.org/installers/8.10/ --version 8.10 --vm cs
-      
-      # Build for Windows (x86_64)
+      # Try Windows first (without setting up Linux cross-compiler)
       - echo "Building for Windows (x86_64)..."
-      - raco cross --target x86_64-win32 --vm cs pkg install --auto
-      - raco cross --target x86_64-win32 --vm cs exe -o dist/llm-md.exe main.rkt
-      - raco cross --target x86_64-win32 --vm cs distribute dist/llm-md-win-dist dist/llm-md.exe
+      - raco cross --target x86_64-win32 --version 8.11 --vm cs --use-source pkg install --auto
+      - raco cross --target x86_64-win32 --version 8.11 --vm cs exe -o dist/llm-md.exe main.rkt
+      - raco cross --target x86_64-win32 --version 8.11 --vm cs distribute dist/llm-md-win-dist dist/llm-md.exe
       - cp man/llm-md.1.md dist/llm-md-win-dist/  # Include documentation for Windows
       - cd dist && zip -r llm-md-windows-x86_64.zip llm-md-win-dist && cd ..
       
-      # Build for macOS (x86_64)
+      # Try macOS (as a separate step)
       - echo "Building for macOS (x86_64)..."
-      - raco cross --target x86_64-macosx --vm cs pkg install --auto
-      - raco cross --target x86_64-macosx --vm cs exe -o dist/llm-md-mac main.rkt
-      - raco cross --target x86_64-macosx --vm cs distribute dist/llm-md-mac-dist dist/llm-md-mac
+      - raco cross --target x86_64-macosx --version 8.11 --vm cs --use-source pkg install --auto
+      - raco cross --target x86_64-macosx --version 8.11 --vm cs exe -o dist/llm-md-mac main.rkt
+      - raco cross --target x86_64-macosx --version 8.11 --vm cs distribute dist/llm-md-mac-dist dist/llm-md-mac
       
       # Add man pages to macOS distribution
       - mkdir -p dist/llm-md-mac-dist/share/man/man1
@@ -48,7 +41,7 @@ steps:
       - gzip -f dist/llm-md-mac-dist/share/man/man1/llm-md.1
       - cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-mac-dist && cd ..
       
-      # Create version.json
+      # Create version.json 
       - |
         cat > dist/version.json << EOF
         {
