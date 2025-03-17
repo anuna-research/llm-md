@@ -25,7 +25,7 @@ steps:
       - echo "Preparing for macOS builds..."
       - raco pkg install --auto raco-cross
       
-      # Attempt macOS x86_64 (Intel) build using BC VM
+      # Attempt macOS x86_64 (Intel) build using BC VM and building from source
       - echo "Setting up macOS x86_64 (Intel) build environment..."
       - |
         set +e  # Don't exit on error
@@ -33,8 +33,8 @@ steps:
         # Create a specific workspace for Intel macOS
         mkdir -p /tmp/macos-x86_64
         
-        # First set up the cross-compiler environment
-        if raco cross --workspace /tmp/macos-x86_64 --target x86_64-macosx --version 8.16 --vm bc; then
+        # First set up the cross-compiler environment with --use-source
+        if raco cross --workspace /tmp/macos-x86_64 --target x86_64-macosx --version 8.16 --vm bc --use-source; then
           echo "Successfully set up cross-compiler environment for macOS x86_64"
           
           # Now execute the compilation
@@ -62,7 +62,7 @@ steps:
         fi
         set -e  # Restore error checking
       
-      # Attempt macOS ARM64 (Apple Silicon) build using CS VM
+      # Attempt macOS ARM64 (Apple Silicon) build using CS VM and building from source
       - echo "Setting up macOS ARM64 (Apple Silicon) build environment..."
       - |
         set +e  # Don't exit on error
@@ -70,8 +70,8 @@ steps:
         # Create a specific workspace for ARM macOS
         mkdir -p /tmp/macos-arm64
         
-        # First set up the cross-compiler environment
-        if raco cross --workspace /tmp/macos-arm64 --target aarch64-macosx --version 8.16 --vm cs; then
+        # First set up the cross-compiler environment with --use-source
+        if raco cross --workspace /tmp/macos-arm64 --target aarch64-macosx --version 8.16 --vm cs --use-source; then
           echo "Successfully set up cross-compiler environment for macOS ARM64"
           
           # Now execute the compilation
