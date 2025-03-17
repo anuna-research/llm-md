@@ -37,25 +37,33 @@ steps:
         if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc --use-source; then
           echo "Successfully set up cross-compiler environment for macOS x86_64"
           
-          # Now execute the compilation
-          if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc exe -o dist/llm-md-intel main.rkt; then
-            echo "Successfully built executable for macOS x86_64"
+          # Install required dependencies in the cross-compilation environment
+          echo "Installing dependencies for macOS x86_64 environment..."
+          if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc pkg install --auto rackunit html-parsing sxml http parser-tools-lib toml uri-old; then
+            echo "Successfully installed dependencies for macOS x86_64"
             
-            # Create distribution
-            if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc dist dist/llm-md-intel-dist dist/llm-md-intel; then
-              # Add man pages
-              mkdir -p dist/llm-md-intel-dist/share/man/man1
-              pandoc man/llm-md.1.md -s -t man -o dist/llm-md-intel-dist/share/man/man1/llm-md.1
-              gzip -f dist/llm-md-intel-dist/share/man/man1/llm-md.1
+            # Now execute the compilation
+            if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc exe -o dist/llm-md-intel main.rkt; then
+              echo "Successfully built executable for macOS x86_64"
               
-              # Create archive
-              cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-intel-dist && cd ..
-              echo "macOS x86_64 build completed successfully"
+              # Create distribution
+              if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc dist dist/llm-md-intel-dist dist/llm-md-intel; then
+                # Add man pages
+                mkdir -p dist/llm-md-intel-dist/share/man/man1
+                pandoc man/llm-md.1.md -s -t man -o dist/llm-md-intel-dist/share/man/man1/llm-md.1
+                gzip -f dist/llm-md-intel-dist/share/man/man1/llm-md.1
+                
+                # Create archive
+                cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-intel-dist && cd ..
+                echo "macOS x86_64 build completed successfully"
+              else
+                echo "Failed to create distribution for macOS x86_64 executable"
+              fi
             else
-              echo "Failed to create distribution for macOS x86_64 executable"
+              echo "Failed to create macOS x86_64 executable"
             fi
           else
-            echo "Failed to create macOS x86_64 executable"
+            echo "Failed to install dependencies for macOS x86_64"
           fi
         else
           echo "Failed to set up cross-compiler environment for macOS x86_64"
@@ -74,25 +82,33 @@ steps:
         if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs --use-source; then
           echo "Successfully set up cross-compiler environment for macOS ARM64"
           
-          # Now execute the compilation
-          if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs exe -o dist/llm-md-arm main.rkt; then
-            echo "Successfully built executable for macOS ARM64"
+          # Install required dependencies in the cross-compilation environment
+          echo "Installing dependencies for macOS ARM64 environment..."
+          if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs pkg install --auto rackunit html-parsing sxml http parser-tools-lib toml uri-old; then
+            echo "Successfully installed dependencies for macOS ARM64"
             
-            # Create distribution
-            if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs dist dist/llm-md-arm-dist dist/llm-md-arm; then
-              # Add man pages
-              mkdir -p dist/llm-md-arm-dist/share/man/man1
-              pandoc man/llm-md.1.md -s -t man -o dist/llm-md-arm-dist/share/man/man1/llm-md.1
-              gzip -f dist/llm-md-arm-dist/share/man/man1/llm-md.1
+            # Now execute the compilation
+            if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs exe -o dist/llm-md-arm main.rkt; then
+              echo "Successfully built executable for macOS ARM64"
               
-              # Create archive
-              cd dist && tar -czvf llm-md-macos-arm64.tar.gz llm-md-arm-dist && cd ..
-              echo "macOS ARM64 build completed successfully"
+              # Create distribution
+              if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs dist dist/llm-md-arm-dist dist/llm-md-arm; then
+                # Add man pages
+                mkdir -p dist/llm-md-arm-dist/share/man/man1
+                pandoc man/llm-md.1.md -s -t man -o dist/llm-md-arm-dist/share/man/man1/llm-md.1
+                gzip -f dist/llm-md-arm-dist/share/man/man1/llm-md.1
+                
+                # Create archive
+                cd dist && tar -czvf llm-md-macos-arm64.tar.gz llm-md-arm-dist && cd ..
+                echo "macOS ARM64 build completed successfully"
+              else
+                echo "Failed to create distribution for macOS ARM64 executable"
+              fi
             else
-              echo "Failed to create distribution for macOS ARM64 executable"
+              echo "Failed to create macOS ARM64 executable"
             fi
           else
-            echo "Failed to create macOS ARM64 executable"
+            echo "Failed to install dependencies for macOS ARM64"
           fi
         else
           echo "Failed to set up cross-compiler environment for macOS ARM64"
