@@ -6,8 +6,8 @@ steps:
   - name: build-executables
     image: docker.io/anunaresearch/llm-md:latest
     commands:
-      # Install dependencies
-      - apt-get update && apt-get install -y pandoc zip build-essential
+      # Install dependencies including those needed for building Racket from source
+      - apt-get update && apt-get install -y pandoc zip build-essential libffi-dev libglib2.0-dev libcairo2-dev libjpeg-dev libpng-dev uuid-dev curl
       
       # Create directories
       - mkdir -p dist
@@ -21,31 +21,82 @@ steps:
       - gzip -f dist/llm-md-dist/share/man/man1/llm-md.1
       - cd dist && tar -czvf llm-md-linux-$(uname -m).tar.gz llm-md-dist && cd ..
       
-      # Try to build for macOS with error handling
+      # Try to build for macOS with different versions and VMs
       - echo "Building for macOS (x86_64)..."
       - raco pkg install --auto raco-cross
       
-      # Attempt macOS build but continue if it fails
+      # Attempt macOS build with multiple strategies
       - |
         set +e  # Don't exit on error
         echo "Attempting macOS build..."
-        # Try with an older, more stable Racket version
-        if raco cross --target x86_64-macosx --version 8.4 --vm cs --use-source pkg install --auto; then
-          if raco cross --target x86_64-macosx --version 8.4 --vm cs exe -o dist/llm-md-mac main.rkt; then
-            if raco cross --target x86_64-macosx --version 8.4 --vm cs distribute dist/llm-md-mac-dist dist/llm-md-mac; then
-              mkdir -p dist/llm-md-mac-dist/share/man/man1
-              pandoc man/llm-md.1.md -s -t man -o dist/llm-md-mac-dist/share/man/man1/llm-md.1
-              gzip -f dist/llm-md-mac-dist/share/man/man1/llm-md.1
-              cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-mac-dist && cd ..
-              echo "macOS build completed successfully"
+        
+        # First, try with pre-built distributions (BC tends to work better for cross-compilation)
+        success=false
+        
+        # Try Racket BC versions first (most likely to succeed)
+        for version in 8.0 8.1 8.2 8.3 8.4; do
+          echo "Trying with Racket ${version} BC..."
+          
+          # Check if there are available distributions for this configuration
+          raco cross --browse --version $version --vm bc
+          
+          if raco cross --target x86_64-macosx --version $version --vm bc pkg install --auto; then
+            echo "Successfully installed packages for macOS (Racket ${version} BC)"
+            
+            if raco cross --target x86_64-macosx --version $version --vm bc exe -o dist/llm-md-mac main.rkt; then
+              if raco cross --target x86_64-macosx --version $version --vm bc distribute dist/llm-md-mac-dist dist/llm-md-mac; then
+                mkdir -p dist/llm-md-mac-dist/share/man/man1
+                pandoc man/llm-md.1.md -s -t man -o dist/llm-md-mac-dist/share/man/man1/llm-md.1
+                gzip -f dist/llm-md-mac-dist/share/man/man1/llm-md.1
+                cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-mac-dist && cd ..
+                echo "macOS build completed successfully with Racket ${version} BC"
+                success=true
+                break
+              else
+                echo "Failed to distribute macOS executable with Racket ${version} BC"
+              fi
             else
-              echo "Failed to distribute macOS executable"
+              echo "Failed to create macOS executable with Racket ${version} BC"
             fi
           else
-            echo "Failed to create macOS executable"
+            echo "Failed to install packages for macOS with Racket ${version} BC"
           fi
-        else
-          echo "Failed to install packages for macOS"
+        done
+        
+        # If BC versions didn't work, try CS versions
+        if [ "$success" != "true" ]; then
+          for version in 8.0 8.1 8.2 8.3 8.4; do
+            echo "Trying with Racket ${version} CS..."
+            
+            # Check if there are available distributions for this configuration
+            raco cross --browse --version $version --vm cs
+            
+            if raco cross --target x86_64-macosx --version $version --vm cs pkg install --auto; then
+              echo "Successfully installed packages for macOS (Racket ${version} CS)"
+              
+              if raco cross --target x86_64-macosx --version $version --vm cs exe -o dist/llm-md-mac main.rkt; then
+                if raco cross --target x86_64-macosx --version $version --vm cs distribute dist/llm-md-mac-dist dist/llm-md-mac; then
+                  mkdir -p dist/llm-md-mac-dist/share/man/man1
+                  pandoc man/llm-md.1.md -s -t man -o dist/llm-md-mac-dist/share/man/man1/llm-md.1
+                  gzip -f dist/llm-md-mac-dist/share/man/man1/llm-md.1
+                  cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-mac-dist && cd ..
+                  echo "macOS build completed successfully with Racket ${version} CS"
+                  success=true
+                  break
+                else
+                  echo "Failed to distribute macOS executable with Racket ${version} CS"
+                fi
+              else
+                echo "Failed to create macOS executable with Racket ${version} CS"
+              fi
+            else
+              echo "Failed to install packages for macOS with Racket ${version} CS"
+            fi
+          done
+        fi
+        
+        if [ "$success" != "true" ]; then
+          echo "All macOS build attempts failed. Proceeding with Linux build only."
         fi
         set -e  # Restore error checking
       
