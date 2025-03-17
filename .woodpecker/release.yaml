@@ -33,16 +33,16 @@ steps:
         # Create a specific workspace for Intel macOS
         mkdir -p /tmp/macos-x86_64
         
-        # First set up the cross-compiler environment with --use-source
-        if raco cross --workspace /tmp/macos-x86_64 --target x86_64-macosx --version 8.16 --vm bc --use-source; then
+        # First set up the cross-compiler environment with --use-source and explicit host
+        if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc --use-source; then
           echo "Successfully set up cross-compiler environment for macOS x86_64"
           
           # Now execute the compilation
-          if raco cross --workspace /tmp/macos-x86_64 --target x86_64-macosx --version 8.16 --vm bc exe -o dist/llm-md-intel main.rkt; then
+          if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc exe -o dist/llm-md-intel main.rkt; then
             echo "Successfully built executable for macOS x86_64"
             
             # Create distribution
-            if raco cross --workspace /tmp/macos-x86_64 --target x86_64-macosx --version 8.16 --vm bc dist dist/llm-md-intel-dist dist/llm-md-intel; then
+            if raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc dist dist/llm-md-intel-dist dist/llm-md-intel; then
               # Add man pages
               mkdir -p dist/llm-md-intel-dist/share/man/man1
               pandoc man/llm-md.1.md -s -t man -o dist/llm-md-intel-dist/share/man/man1/llm-md.1
@@ -70,16 +70,16 @@ steps:
         # Create a specific workspace for ARM macOS
         mkdir -p /tmp/macos-arm64
         
-        # First set up the cross-compiler environment with --use-source
-        if raco cross --workspace /tmp/macos-arm64 --target aarch64-macosx --version 8.16 --vm cs --use-source; then
+        # First set up the cross-compiler environment with --use-source and explicit host
+        if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs --use-source; then
           echo "Successfully set up cross-compiler environment for macOS ARM64"
           
           # Now execute the compilation
-          if raco cross --workspace /tmp/macos-arm64 --target aarch64-macosx --version 8.16 --vm cs exe -o dist/llm-md-arm main.rkt; then
+          if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs exe -o dist/llm-md-arm main.rkt; then
             echo "Successfully built executable for macOS ARM64"
             
             # Create distribution
-            if raco cross --workspace /tmp/macos-arm64 --target aarch64-macosx --version 8.16 --vm cs dist dist/llm-md-arm-dist dist/llm-md-arm; then
+            if raco cross --workspace /tmp/macos-arm64 --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs dist dist/llm-md-arm-dist dist/llm-md-arm; then
               # Add man pages
               mkdir -p dist/llm-md-arm-dist/share/man/man1
               pandoc man/llm-md.1.md -s -t man -o dist/llm-md-arm-dist/share/man/man1/llm-md.1
