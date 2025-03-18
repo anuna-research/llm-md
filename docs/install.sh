@@ -73,47 +73,62 @@ tar -xzf "${TMP_DIR}/${TOOL_NAME}.tar.gz" -C "${TMP_DIR}/extract"
 
 echo "Extracted archive contents to ${TMP_DIR}/extract"
 
-# Find the binary with the correct name
-BINARY_PATH=$(find "${TMP_DIR}/extract" -name "${BINARY_NAME}" -type f | grep "/bin/" | head -1)
-
-if [ -z "$BINARY_PATH" ]; then
-    echo "Error: Could not find ${BINARY_NAME} binary in the extracted archive"
+# Find the distribution directory
+DIST_DIR=$(find "${TMP_DIR}/extract" -type d -name "${EXTRACT_DIR_PATTERN}" | head -1)
+if [ -z "$DIST_DIR" ]; then
+    echo "Error: Could not find distribution directory (${EXTRACT_DIR_PATTERN}) in the extracted archive"
     echo "Archive contents:"
-    find "${TMP_DIR}/extract" -type f | sort
+    find "${TMP_DIR}/extract" -type d | sort
+    exit 1
+fi
+
+echo "Found distribution directory at: $DIST_DIR"
+
+# Find the binary path relative to the distribution directory
+BINARY_PATH=$(find "$DIST_DIR" -name "${BINARY_NAME}" -type f | head -1)
+if [ -z "$BINARY_PATH" ]; then
+    echo "Error: Could not find ${BINARY_NAME} binary in the distribution directory"
+    echo "Directory contents:"
+    find "$DIST_DIR" -type f | sort
     exit 1
 fi
 
 echo "Found binary at: $BINARY_PATH"
 
-# Install binary
-INSTALL_DIR="${HOME}/.local/bin"
-mkdir -p "${INSTALL_DIR}"
-cp "$BINARY_PATH" "${INSTALL_DIR}/${TOOL_NAME}"
-chmod +x "${INSTALL_DIR}/${TOOL_NAME}"
+# Create installation directory
+INSTALL_BASE_DIR="${HOME}/.local/share/${TOOL_NAME}"
+mkdir -p "${INSTALL_BASE_DIR}"
 
-echo "Installed ${BINARY_NAME} as ${INSTALL_DIR}/${TOOL_NAME}"
+# Install the entire distribution
+echo "Installing distribution to ${INSTALL_BASE_DIR}..."
+rm -rf "${INSTALL_BASE_DIR}"/*
+cp -R "$DIST_DIR"/* "${INSTALL_BASE_DIR}/"
 
-# Find and install man page if present
-MAN_PATH=$(find "${TMP_DIR}/extract" -name "llm-md.1.gz" | head -1)
-if [ -n "$MAN_PATH" ]; then
-    MANDIR="${HOME}/.local/share/man/man1"
-    mkdir -p "${MANDIR}"
-    cp "$MAN_PATH" "${MANDIR}/"
-    echo "Installed man page to ${MANDIR}/llm-md.1.gz"
-fi
+# Create bin directory if it doesn't exist
+BIN_DIR="${HOME}/.local/bin"
+mkdir -p "${BIN_DIR}"
+
+# Create a symlink to the binary in ~/.local/bin 
+# Determine the relative path to the binary in the installed distribution
+REL_BINARY_PATH=$(find "${INSTALL_BASE_DIR}" -name "${BINARY_NAME}" -type f | head -1)
+echo "Creating symlink from ${REL_BINARY_PATH} to ${BIN_DIR}/${TOOL_NAME}"
+ln -sf "${REL_BINARY_PATH}" "${BIN_DIR}/${TOOL_NAME}"
+chmod +x "${REL_BINARY_PATH}"
+
+echo "Installed ${TOOL_NAME} to ${BIN_DIR}/${TOOL_NAME}"
 
 # Check if directory is in PATH
-if [[ ":$PATH:" != *":${INSTALL_DIR}:"* ]]; then
-    echo "Warning: ${INSTALL_DIR} is not in your PATH."
+if [[ ":$PATH:" != *":${BIN_DIR}:"* ]]; then
+    echo "Warning: ${BIN_DIR} is not in your PATH."
     if [ "$OS" = "darwin" ]; then
         RC_FILE="$HOME/.zshrc"
         echo "You can add it with:"
-        echo "  echo 'export PATH=\"\$PATH:${INSTALL_DIR}\"' >> ${RC_FILE}"
+        echo "  echo 'export PATH=\"\$PATH:${BIN_DIR}\"' >> ${RC_FILE}"
         echo "  source ${RC_FILE}"
     else
         RC_FILE="$HOME/.bashrc"
         echo "You can add it with:"
-        echo "  echo 'export PATH=\"\$PATH:${INSTALL_DIR}\"' >> ${RC_FILE}"
+        echo "  echo 'export PATH=\"\$PATH:${BIN_DIR}\"' >> ${RC_FILE}"
         echo "  source ${RC_FILE}"
     fi
 fi
