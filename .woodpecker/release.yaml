@@ -14,6 +14,8 @@ steps:
       
       # Build for Linux (native platform) - highest priority
       - echo "Building for Linux ($(uname -m))..."
+      - find . -type d -name compiled | xargs rm -rf  # Clean compiled files
+      - raco make main.rkt  # Compile to bytecode first
       - raco exe -o dist/llm-md main.rkt
       - raco distribute dist/llm-md-dist dist/llm-md
       - mkdir -p dist/llm-md-dist/share/man/man1
@@ -30,11 +32,12 @@ steps:
       - |
         set +e  # Don't exit on error
         
-        # Clean workspace
+        # Clean workspace and compiled files
         rm -rf /tmp/macos-x86_64
         mkdir -p /tmp/macos-x86_64
+        find . -type d -name compiled | xargs rm -rf
         
-        # First set up the cross-compiler environment - without --use-source to save time
+        # First set up the cross-compiler environment
         echo "Setting up x86_64 macOS build environment..."
         if timeout 10m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc; then
           echo "Successfully set up cross-compiler environment for macOS x86_64"
@@ -44,26 +47,37 @@ steps:
           if timeout 8m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc pkg install --auto rackunit html-parsing sxml http parser-tools-lib toml uri-old; then
             echo "Successfully installed dependencies for macOS x86_64"
             
-            # Build executable with timeout
-            echo "Building executable for macOS x86_64..."
-            if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc exe --orig-exe -o dist/llm-md-intel main.rkt; then
-              echo "Successfully built executable for macOS x86_64"
+            # Clean compiled files again
+            find . -type d -name compiled | xargs rm -rf
+            
+            # Compile to bytecode first
+            echo "Compiling to bytecode for macOS x86_64..."
+            if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc make main.rkt; then
+              echo "Successfully compiled bytecode for macOS x86_64"
               
-              # Create distribution
-              if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc dist dist/llm-md-intel-dist dist/llm-md-intel; then
-                # Add man pages
-                mkdir -p dist/llm-md-intel-dist/share/man/man1
-                pandoc man/llm-md.1.md -s -t man -o dist/llm-md-intel-dist/share/man/man1/llm-md.1
-                gzip -f dist/llm-md-intel-dist/share/man/man1/llm-md.1
+              # Build executable with timeout
+              echo "Building executable for macOS x86_64..."
+              if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc exe --orig-exe -o dist/llm-md-intel main.rkt; then
+                echo "Successfully built executable for macOS x86_64"
                 
-                # Create archive
-                cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-intel-dist && cd ..
-                echo "macOS x86_64 build completed successfully"
+                # Create distribution
+                if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc dist dist/llm-md-intel-dist dist/llm-md-intel; then
+                  # Add man pages
+                  mkdir -p dist/llm-md-intel-dist/share/man/man1
+                  pandoc man/llm-md.1.md -s -t man -o dist/llm-md-intel-dist/share/man/man1/llm-md.1
+                  gzip -f dist/llm-md-intel-dist/share/man/man1/llm-md.1
+                  
+                  # Create archive
+                  cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-intel-dist && cd ..
+                  echo "macOS x86_64 build completed successfully"
+                else
+                  echo "Failed to create distribution for macOS x86_64 executable"
+                fi
               else
-                echo "Failed to create distribution for macOS x86_64 executable"
+                echo "Failed to create macOS x86_64 executable"
               fi
             else
-              echo "Failed to create macOS x86_64 executable"
+              echo "Failed to compile bytecode for macOS x86_64"
             fi
           else
             echo "Failed to install dependencies for macOS x86_64"
@@ -78,20 +92,27 @@ steps:
             if timeout 8m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc pkg install --auto rackunit html-parsing sxml http parser-tools-lib toml uri-old; then
               echo "Successfully installed dependencies for macOS x86_64"
               
-              # Build executable
-              if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc exe --orig-exe -o dist/llm-md-intel main.rkt; then
-                echo "Successfully built executable for macOS x86_64"
+              # Clean compiled files again
+              find . -type d -name compiled | xargs rm -rf
+              
+              # Compile to bytecode first
+              if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc make main.rkt; then
                 
-                # Create distribution
-                if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc dist dist/llm-md-intel-dist dist/llm-md-intel; then
-                  # Add man pages
-                  mkdir -p dist/llm-md-intel-dist/share/man/man1
-                  pandoc man/llm-md.1.md -s -t man -o dist/llm-md-intel-dist/share/man/man1/llm-md.1
-                  gzip -f dist/llm-md-intel-dist/share/man/man1/llm-md.1
+                # Build executable
+                if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc exe --orig-exe -o dist/llm-md-intel main.rkt; then
+                  echo "Successfully built executable for macOS x86_64"
                   
-                  # Create archive
-                  cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-intel-dist && cd ..
-                  echo "macOS x86_64 build with source completed successfully"
+                  # Create distribution
+                  if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc dist dist/llm-md-intel-dist dist/llm-md-intel; then
+                    # Add man pages
+                    mkdir -p dist/llm-md-intel-dist/share/man/man1
+                    pandoc man/llm-md.1.md -s -t man -o dist/llm-md-intel-dist/share/man/man1/llm-md.1
+                    gzip -f dist/llm-md-intel-dist/share/man/man1/llm-md.1
+                    
+                    # Create archive
+                    cd dist && tar -czvf llm-md-macos-x86_64.tar.gz llm-md-intel-dist && cd ..
+                    echo "macOS x86_64 build with source completed successfully"
+                  fi
                 fi
               fi
             fi
@@ -108,9 +129,14 @@ steps:
         
         # Check if we already have enough time spent on x86_64
         if [ -f "dist/llm-md-macos-x86_64.tar.gz" ]; then
-          # Clean workspace
+          # Clean workspace and compiled files
           rm -rf /tmp/macos-arm64-cs
           mkdir -p /tmp/macos-arm64-cs
+          find . -type d -name compiled | xargs rm -rf
+          
+          # Create a clean copy for ARM64 build
+          mkdir -p /tmp/clean-arm64-build
+          cp -r . /tmp/clean-arm64-build
           
           # First try without --use-source to save time
           echo "Setting up ARM64 macOS build environment..."
@@ -122,27 +148,43 @@ steps:
             if timeout 8m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs pkg install --auto rackunit html-parsing sxml http parser-tools-lib toml uri-old; then
               echo "Successfully installed dependencies for macOS ARM64"
               
-              # Build executable
-              echo "Building executable for macOS ARM64..."
-              if timeout 5m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs exe --orig-exe -o dist/llm-md-arm main.rkt; then
-                echo "Successfully built executable for macOS ARM64"
+              # Work in the clean directory
+              cd /tmp/clean-arm64-build
+              
+              # Compile to bytecode first
+              echo "Compiling to bytecode for macOS ARM64..."
+              if timeout 5m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs make main.rkt; then
+                echo "Successfully compiled bytecode for macOS ARM64"
                 
-                # Create distribution
-                if timeout 5m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs dist dist/llm-md-arm-dist dist/llm-md-arm; then
-                  # Add man pages
-                  mkdir -p dist/llm-md-arm-dist/share/man/man1
-                  pandoc man/llm-md.1.md -s -t man -o dist/llm-md-arm-dist/share/man/man1/llm-md.1
-                  gzip -f dist/llm-md-arm-dist/share/man/man1/llm-md.1
+                # Build executable
+                echo "Building executable for macOS ARM64..."
+                if timeout 5m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs exe --orig-exe -o dist/llm-md-arm main.rkt; then
+                  echo "Successfully built executable for macOS ARM64"
                   
-                  # Create archive
-                  cd dist && tar -czvf llm-md-macos-arm64.tar.gz llm-md-arm-dist && cd ..
-                  echo "macOS ARM64 build completed successfully"
+                  # Create distribution
+                  if timeout 5m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs dist dist/llm-md-arm-dist dist/llm-md-arm; then
+                    # Add man pages
+                    mkdir -p dist/llm-md-arm-dist/share/man/man1
+                    pandoc man/llm-md.1.md -s -t man -o dist/llm-md-arm-dist/share/man/man1/llm-md.1
+                    gzip -f dist/llm-md-arm-dist/share/man/man1/llm-md.1
+                    
+                    # Copy back to original workspace
+                    mkdir -p /root/project/dist
+                    cp -r dist/llm-md-arm-dist /root/project/dist/
+                    cd /root/project/dist && tar -czvf llm-md-macos-arm64.tar.gz llm-md-arm-dist && cd ..
+                    echo "macOS ARM64 build completed successfully"
+                  else
+                    echo "Failed to create distribution for macOS ARM64 executable"
+                  fi
                 else
-                  echo "Failed to create distribution for macOS ARM64 executable"
+                  echo "Failed to create macOS ARM64 executable"
                 fi
               else
-                echo "Failed to create macOS ARM64 executable"
+                echo "Failed to compile bytecode for macOS ARM64"
               fi
+              
+              # Return to original directory
+              cd /root/project
             else
               echo "Failed to install dependencies for macOS ARM64"
             fi
@@ -155,21 +197,33 @@ steps:
               # Install project dependencies
               if timeout 8m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs pkg install --auto rackunit html-parsing sxml http parser-tools-lib toml uri-old; then
                 
-                # Build executable
-                if timeout 5m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs exe --orig-exe -o dist/llm-md-arm main.rkt; then
+                # Work in the clean directory
+                cd /tmp/clean-arm64-build
+                
+                # Compile to bytecode first
+                if timeout 5m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs make main.rkt; then
                   
-                  # Create distribution
-                  if timeout 5m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs dist dist/llm-md-arm-dist dist/llm-md-arm; then
-                    # Add man pages
-                    mkdir -p dist/llm-md-arm-dist/share/man/man1
-                    pandoc man/llm-md.1.md -s -t man -o dist/llm-md-arm-dist/share/man/man1/llm-md.1
-                    gzip -f dist/llm-md-arm-dist/share/man/man1/llm-md.1
+                  # Build executable
+                  if timeout 5m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs exe --orig-exe -o dist/llm-md-arm main.rkt; then
                     
-                    # Create archive
-                    cd dist && tar -czvf llm-md-macos-arm64.tar.gz llm-md-arm-dist && cd ..
-                    echo "macOS ARM64 build with source completed successfully"
+                    # Create distribution
+                    if timeout 5m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs dist dist/llm-md-arm-dist dist/llm-md-arm; then
+                      # Add man pages
+                      mkdir -p dist/llm-md-arm-dist/share/man/man1
+                      pandoc man/llm-md.1.md -s -t man -o dist/llm-md-arm-dist/share/man/man1/llm-md.1
+                      gzip -f dist/llm-md-arm-dist/share/man/man1/llm-md.1
+                      
+                      # Copy back to original workspace
+                      mkdir -p /root/project/dist
+                      cp -r dist/llm-md-arm-dist /root/project/dist/
+                      cd /root/project/dist && tar -czvf llm-md-macos-arm64.tar.gz llm-md-arm-dist && cd ..
+                      echo "macOS ARM64 build with source completed successfully"
+                    fi
                   fi
                 fi
+                
+                # Return to original directory
+                cd /root/project
               fi
             else
               echo "Failed to set up cross-compiler environment for macOS ARM64"
