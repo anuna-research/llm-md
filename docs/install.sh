@@ -35,14 +35,11 @@ ARCH="$(uname -m)"
 # Determine the correct archive name based on OS and architecture
 if [ "$OS" = "linux" ]; then
     ARCHIVE_NAME="llm-md-linux-${ARCH}.tar.gz"
-    EXTRACT_DIR="llm-md-dist"
 elif [ "$OS" = "darwin" ]; then
     if [ "$ARCH" = "arm64" ]; then
         ARCHIVE_NAME="llm-md-macos-arm64.tar.gz"
-        EXTRACT_DIR="llm-md-arm-dist"
     else
         ARCHIVE_NAME="llm-md-macos-x86_64.tar.gz"
-        EXTRACT_DIR="llm-md-intel-dist"
     fi
 else
     echo "Error: Unsupported operating system: $OS"
@@ -68,19 +65,36 @@ fi
 mkdir -p "${TMP_DIR}/extract"
 tar -xzf "${TMP_DIR}/${TOOL_NAME}.tar.gz" -C "${TMP_DIR}/extract"
 
+# Debug: List directory contents to understand structure
+echo "Examining extracted contents..."
+find "${TMP_DIR}/extract" -type f -name "llm-md" | grep bin || true
+
+# Find the binary more robustly
+BINARY_PATH=$(find "${TMP_DIR}/extract" -type f -name "llm-md" | grep bin | head -1)
+
+if [ -z "$BINARY_PATH" ]; then
+    echo "Error: Could not find llm-md binary in the extracted archive"
+    echo "Archive contents:"
+    find "${TMP_DIR}/extract" -type f | sort
+    exit 1
+fi
+
+echo "Found binary at: $BINARY_PATH"
+
 # Install binary
 INSTALL_DIR="${HOME}/.local/bin"
 mkdir -p "${INSTALL_DIR}"
-cp "${TMP_DIR}/extract/${EXTRACT_DIR}/bin/llm-md" "${INSTALL_DIR}/"
+cp "$BINARY_PATH" "${INSTALL_DIR}/"
 chmod +x "${INSTALL_DIR}/llm-md"
 
 echo "Installed ${TOOL_NAME} to ${INSTALL_DIR}/llm-md"
 
-# Install man page if present
-if [ -d "${TMP_DIR}/extract/${EXTRACT_DIR}/share/man/man1" ]; then
+# Find and install man page if present
+MAN_PATH=$(find "${TMP_DIR}/extract" -name "llm-md.1.gz" | head -1)
+if [ -n "$MAN_PATH" ]; then
     MANDIR="${HOME}/.local/share/man/man1"
     mkdir -p "${MANDIR}"
-    cp "${TMP_DIR}/extract/${EXTRACT_DIR}/share/man/man1/llm-md.1.gz" "${MANDIR}/"
+    cp "$MAN_PATH" "${MANDIR}/"
     echo "Installed man page to ${MANDIR}/llm-md.1.gz"
 fi
 
@@ -88,12 +102,12 @@ fi
 if [[ ":$PATH:" != *":${INSTALL_DIR}:"* ]]; then
     echo "Warning: ${INSTALL_DIR} is not in your PATH."
     echo "You can add it with:"
-    echo "  echo 'export PATH=\"\$PATH:${INSTALL_DIR}\"' >> ~/.bashrc"
-    echo "  source ~/.bashrc"
     if [ "$OS" = "darwin" ]; then
-        echo "Or for macOS:"
         echo "  echo 'export PATH=\"\$PATH:${INSTALL_DIR}\"' >> ~/.zshrc"
         echo "  source ~/.zshrc"
+    else
+        echo "  echo 'export PATH=\"\$PATH:${INSTALL_DIR}\"' >> ~/.bashrc"
+        echo "  source ~/.bashrc"
     fi
 fi
 
