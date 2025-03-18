@@ -32,14 +32,20 @@ BASE_URL="https://codeberg.org/anuna/llm-md/releases/download/${DOWNLOAD_VERSION
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 ARCH="$(uname -m)"
 
-# Determine the correct archive name based on OS and architecture
+# Determine the correct archive name and expected binary name based on OS and architecture
 if [ "$OS" = "linux" ]; then
     ARCHIVE_NAME="llm-md-linux-${ARCH}.tar.gz"
+    BINARY_NAME="llm-md"
+    EXTRACT_DIR_PATTERN="llm-md-dist"
 elif [ "$OS" = "darwin" ]; then
     if [ "$ARCH" = "arm64" ]; then
         ARCHIVE_NAME="llm-md-macos-arm64.tar.gz"
+        BINARY_NAME="llm-md-arm"
+        EXTRACT_DIR_PATTERN="llm-md-arm-dist"
     else
         ARCHIVE_NAME="llm-md-macos-x86_64.tar.gz"
+        BINARY_NAME="llm-md-intel"
+        EXTRACT_DIR_PATTERN="llm-md-intel-dist"
     fi
 else
     echo "Error: Unsupported operating system: $OS"
@@ -65,15 +71,13 @@ fi
 mkdir -p "${TMP_DIR}/extract"
 tar -xzf "${TMP_DIR}/${TOOL_NAME}.tar.gz" -C "${TMP_DIR}/extract"
 
-# Debug: List directory contents to understand structure
-echo "Examining extracted contents..."
-find "${TMP_DIR}/extract" -type f -name "llm-md" | grep bin || true
+echo "Extracted archive contents to ${TMP_DIR}/extract"
 
-# Find the binary more robustly
-BINARY_PATH=$(find "${TMP_DIR}/extract" -type f -name "llm-md" | grep bin | head -1)
+# Find the binary with the correct name
+BINARY_PATH=$(find "${TMP_DIR}/extract" -name "${BINARY_NAME}" -type f | grep "/bin/" | head -1)
 
 if [ -z "$BINARY_PATH" ]; then
-    echo "Error: Could not find llm-md binary in the extracted archive"
+    echo "Error: Could not find ${BINARY_NAME} binary in the extracted archive"
     echo "Archive contents:"
     find "${TMP_DIR}/extract" -type f | sort
     exit 1
@@ -84,10 +88,10 @@ echo "Found binary at: $BINARY_PATH"
 # Install binary
 INSTALL_DIR="${HOME}/.local/bin"
 mkdir -p "${INSTALL_DIR}"
-cp "$BINARY_PATH" "${INSTALL_DIR}/"
-chmod +x "${INSTALL_DIR}/llm-md"
+cp "$BINARY_PATH" "${INSTALL_DIR}/${TOOL_NAME}"
+chmod +x "${INSTALL_DIR}/${TOOL_NAME}"
 
-echo "Installed ${TOOL_NAME} to ${INSTALL_DIR}/llm-md"
+echo "Installed ${BINARY_NAME} as ${INSTALL_DIR}/${TOOL_NAME}"
 
 # Find and install man page if present
 MAN_PATH=$(find "${TMP_DIR}/extract" -name "llm-md.1.gz" | head -1)
@@ -101,14 +105,17 @@ fi
 # Check if directory is in PATH
 if [[ ":$PATH:" != *":${INSTALL_DIR}:"* ]]; then
     echo "Warning: ${INSTALL_DIR} is not in your PATH."
-    echo "You can add it with:"
     if [ "$OS" = "darwin" ]; then
-        echo "  echo 'export PATH=\"\$PATH:${INSTALL_DIR}\"' >> ~/.zshrc"
-        echo "  source ~/.zshrc"
+        RC_FILE="$HOME/.zshrc"
+        echo "You can add it with:"
+        echo "  echo 'export PATH=\"\$PATH:${INSTALL_DIR}\"' >> ${RC_FILE}"
+        echo "  source ${RC_FILE}"
     else
-        echo "  echo 'export PATH=\"\$PATH:${INSTALL_DIR}\"' >> ~/.bashrc"
-        echo "  source ~/.bashrc"
+        RC_FILE="$HOME/.bashrc"
+        echo "You can add it with:"
+        echo "  echo 'export PATH=\"\$PATH:${INSTALL_DIR}\"' >> ${RC_FILE}"
+        echo "  source ${RC_FILE}"
     fi
 fi
 
-echo "Installation completed successfully!"
+echo "Installation completed successfully! You can now run 'llm-md'"
