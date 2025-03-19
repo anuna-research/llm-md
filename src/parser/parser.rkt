@@ -345,7 +345,6 @@
    (precs (nonassoc SPECIAL-TOKEN) ;; Lowest precedence
           (left TEXT URI VARIABLE-NAME) ;; Higher precedence
           )
-   (debug "parser-debug.txt")
    (src-pos)
    (error
     (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)

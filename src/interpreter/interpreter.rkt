@@ -267,7 +267,7 @@
 
 ;; Register cleanup with plumber
 (define interpreter-plumber (make-plumber))
-(plumber-add-flush! interpreter-plumber (λ (p) (shutdown-interpreter!)))
+(define plumber-f (plumber-add-flush! interpreter-plumber (λ (p) (shutdown-interpreter!))))
 
 (module+ test
   (require rackunit)

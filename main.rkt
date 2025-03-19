@@ -291,6 +291,7 @@
   (define debug-mode? #f)
   (define update-mode? #f)
   (define check-update? #f)
+  (define version-mode? #f) ;; New flag for version command
   (define provider 'anthropic) ;; Default provider
   (define model #f)
 
@@ -309,12 +310,17 @@
     (set! provider (string->symbol provider-name))]
    [("-u" "--update") "Update to the latest version" (set! update-mode? #t)]
    [("--check-update") "Check if a new version is available" (set! check-update? #t)]
+   [("-v" "--version") "Display the current version and exit" (set! version-mode? #t)]
    [("--model")
     model-name
     "Model to use (defaults to provider's default model)"
     (set! model model-name)]
    #:args ([file-arg #f])
-   ;; Handle update requests first
+   ;; Handle version request first
+   (when (or version-mode? (equal? file-arg "version"))
+     (printf "~a\n" current-version)
+     (exit 0))
+   ;; Handle update requests next
    (when update-mode?
      (perform-update))
    (when check-update?
