@@ -21,9 +21,12 @@ llm-md is a domain-specific language for defining, orchestrating, and analyzing 
   ◊li{Work with any LLM provider}
 }
 
+
 ◊h2{Installation}
 
-◊p{To install llm-md, build the executable from source:}
+◊h3{Build from Source}
+
+◊p{To build llm-md from source:}
 
 ◊margin{Make sure Racket is installed on your system before running these commands.}
 
@@ -31,6 +34,15 @@ llm-md is a domain-specific language for defining, orchestrating, and analyzing 
 raco pkg update -a && raco pkg install --auto --no-docs
 raco exe -o llm-md main.rkt
 }}
+
+◊h3{Install Script (Linux/macOS)}
+
+◊p{Use our one-line installation script:}
+
+◊pre{◊code[#:class "bash"]{
+curl -fsSL https://llm.md/install.sh | bash
+}}
+
 
 ◊h2{Basic Usage}
 

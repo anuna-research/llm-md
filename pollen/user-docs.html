@@ -88,14 +88,24 @@ llm-md is a domain-specific language for defining, orchestrating, and analyzing 
 <li>Process embedded commands and control structures</li>
 <li>Work with any LLM provider</li></ul>
 
+
 <h2>Installation</h2>
 
-<p>To install llm-md, build the executable from source:</p>
+<h3>Build from Source</h3>
+
+<p>To build llm-md from source:</p>
 
 <div class="margin-note">Make sure Racket is installed on your system before running these commands.</div>
 
 <pre><code class="bash">raco pkg update -a &amp;&amp; raco pkg install --auto --no-docs
 raco exe -o llm-md main.rkt</code></pre>
+
+<h3>Install Script (Linux/macOS)</h3>
+
+<p>Use our one-line installation script:</p>
+
+<pre><code class="bash">curl -fsSL https://llm.md/install.sh | bash</code></pre>
+
 
 <h2>Basic Usage</h2>
 
