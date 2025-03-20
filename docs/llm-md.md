@@ -3,7 +3,15 @@
 Hugo O'Connor
 
 _This is an alpha release. The API may change significantly._
-**Usage:** `llm-md [ <option> ... ] [<file-arg>]`
+**Modern Command Usage:** `llm-md <command> [ <option> ... ] [<file>]`
+**Commands:**
+`parse`     Parse an LLM-MD file and print its AST
+`evaluate`     Process an LLM-MD file (default if command omitted)
+`run`     Alias for ’evaluate’
+`update`     Update to the latest version
+`version`     Display the current version
+`help`     Show this help message
+**Legacy Usage:** `llm-md [ <option> ... ] [<file>]`
 **Options:**
 `-i <file-path>, –input <file-path>`     Input llm-md file to process
 `-p, –parse`     Only parse and print AST (don’t evaluate)
@@ -14,8 +22,16 @@ appended by default)
 `–provider <provider-name>`     LLM provider to use (anthropic, openai)
 `–model <model-name>`     Model to use (defaults to provider’s default
 model)
+`-v, –version`     Display the current version
+`-u, –update`     Update to the latest version
+`–check-update`     Check if a new version is available
 `–help, -h`     Show this help
-`–`     Do not treat any remaining argument as a switch (at this level)
+Examples:
+`llm-md parse file.md`     Parse an LLM-MD file and print its AST
+`llm-md evaluate file.md`     Process an LLM-MD file with default
+behavior
+`llm-md run file.md -o output.json`     Process a file and save to JSON
+`llm-md version`     Display version information
 Multiple single-letter switches can be combined after one `-`. For
 example, `-h-` is the same as `-h –`.
 **Build Instructions:**

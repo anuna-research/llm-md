@@ -244,20 +244,48 @@ llm-md -i conversation.md --provider anthropic --model claude-3-opus-20240229
 
 ◊h2{Command-line Reference}
 
-◊p{llm-md offers various command-line options:}
+◊p{llm-md offers a modern command-based interface along with legacy flag-based options for backward compatibility:}
 
-◊margin{Use ◊code{-p} to parse your llm-md file without sending requests to an LLM.}
+◊h3{Modern Command-based Usage}
 
 ◊pre{◊code[#:class "text"]{
-llm-md [ <option> ... ] [<file-arg>]
+llm-md <command> [<options>] [<file>]
+
+Commands:
+  parse     Parse an LLM-MD file and print its AST
+  evaluate  Process an LLM-MD file (default if command omitted)
+  run       Alias for 'evaluate'
+  update    Update to the latest version
+  version   Display the current version
+  help      Show this help message
+
+Examples:
+  llm-md parse file.md            Parse and print AST
+  llm-md evaluate file.md         Evaluate file with default settings
+  llm-md run file.md -o out.json  Evaluate and save to JSON
+}}
+
+◊h3{Legacy Flag-based Usage}
+
+◊margin{Legacy flags are maintained for backward compatibility.}
+
+◊pre{◊code[#:class "text"]{
+llm-md [<options>] [<file>]
 
 Options:
-  -i <file-path>, --input <file-path>     Input llm-md file to process
-  -p, --parse                             Only parse and print AST (don't evaluate)
-  -o <file-path>, --output <file-path>    Save output to specified file
-  --no-append                             Don't append response to input file
-  -d, --debug                             Show detailed error information
-  --provider <provider-name>              LLM provider to use (anthropic, openai)
-  --model <model-name>                    Model to use (defaults to provider's default)
-  --help, -h                              Show this help
+  -p, --parse                  Only parse and print AST
+  -i <file>, --input <file>    Input file to process
+  -o <file>, --output <file>   Save output to specified file
+  --no-append                  Don't append response to input file
+  -d, --debug                  Show detailed error information
+  --provider <provider-name>   LLM provider to use (anthropic, openai)
+  --model <model-name>         Model to use (defaults to provider's default)
+  -v, --version                Display the current version
+  -u, --update                 Update to the latest version
+  --check-update               Check if a new version is available
+  --help, -h                   Show this help
+
+Examples:
+  llm-md -p file.md            Parse and print AST
+  llm-md file.md               Process file with default settings
 }}

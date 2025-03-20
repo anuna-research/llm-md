@@ -51,7 +51,37 @@
 @nested[#:style 'inset]{
   @italic{This is an alpha release. The API may change significantly.}
   
-  @bold{Usage:} @tt{llm-md [ <option> ... ] [<file-arg>]}
+  @bold{Modern Command Usage:} @tt{llm-md <command> [ <option> ... ] [<file>]}
+  
+  @bold{Commands:}
+  
+  @nested{
+    @tt{parse}
+    @linebreak{}
+    @hspace[2]Parse an LLM-MD file and print its AST
+    
+    @tt{evaluate}
+    @linebreak{}
+    @hspace[2]Process an LLM-MD file (default if command omitted)
+    
+    @tt{run}
+    @linebreak{}
+    @hspace[2]Alias for 'evaluate'
+    
+    @tt{update}
+    @linebreak{}
+    @hspace[2]Update to the latest version
+    
+    @tt{version}
+    @linebreak{}
+    @hspace[2]Display the current version
+    
+    @tt{help}
+    @linebreak{}
+    @hspace[2]Show this help message
+  }
+  
+  @bold{Legacy Usage:} @tt{llm-md [ <option> ... ] [<file>]}
   
   @bold{Options:}
   
@@ -84,13 +114,41 @@
     @linebreak{}
     @hspace[2]Model to use (defaults to provider's default model)
     
+    @tt{-v, --version}
+    @linebreak{}
+    @hspace[2]Display the current version
+    
+    @tt{-u, --update}
+    @linebreak{}
+    @hspace[2]Update to the latest version
+    
+    @tt{--check-update}
+    @linebreak{}
+    @hspace[2]Check if a new version is available
+    
     @tt{--help, -h}
     @linebreak{}
     @hspace[2]Show this help
-    
-    @tt{--}
+  }
+  
+  @para{Examples:}
+  
+  @nested{
+    @tt{llm-md parse file.md}
     @linebreak{}
-    @hspace[2]Do not treat any remaining argument as a switch (at this level)
+    @hspace[2]Parse an LLM-MD file and print its AST
+    
+    @tt{llm-md evaluate file.md}
+    @linebreak{}
+    @hspace[2]Process an LLM-MD file with default behavior
+    
+    @tt{llm-md run file.md -o output.json}
+    @linebreak{}
+    @hspace[2]Process a file and save to JSON
+    
+    @tt{llm-md version}
+    @linebreak{}
+    @hspace[2]Display version information
   }
   
   @para{Multiple single-letter switches can be combined after one @tt{-}. For example, @tt{-h-} is the same as @tt{-h --}.}

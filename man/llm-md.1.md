@@ -8,19 +8,36 @@ llm-md - parser and evaluator for LLM-MD files
 
 # SYNOPSIS
 
-**llm-md** [*OPTIONS*] [*FILE*]
+**llm-md** <command> [*OPTIONS*] [*FILE*]
 
 # DESCRIPTION
 
 **llm-md** processes LLM-MD files by parsing, evaluating, and optionally saving the results.
 
+# COMMANDS
+
+**parse**
+: Parse an LLM-MD file and print its AST
+
+**evaluate**
+: Process an LLM-MD file (default if command omitted)
+
+**run**
+: Alias for 'evaluate'
+
+**update**
+: Update to the latest version
+
+**version**
+: Display the current version
+
+**help**
+: Show this help message
+
 # OPTIONS
 
 **-i**, **--input**=*FILE*
 : Input LLM-MD file to process
-
-**-p**, **--parse**
-: Only parse and print AST (don't evaluate)
 
 **-o**, **--output**=*FILE*
 : Save output to specified file
@@ -37,27 +54,36 @@ llm-md - parser and evaluator for LLM-MD files
 **--model**=*MODEL*
 : Model to use (defaults to provider's default model)
 
-**--update**
-: Update to the latest version
-
 **--check-update**
 : Check if a new version is available
 
 # EXAMPLES
 
 Parse an LLM-MD file and print the AST:
+: **llm-md parse input.md**
+: or legacy style:
 : **llm-md -p input.md**
 
 Process an LLM-MD file, print response, and append to input (default):
+: **llm-md evaluate input.md**
+: **llm-md run input.md**
+: or legacy style:
 : **llm-md -i input.md**
-: or simply
-: **llm-md input.md**
 
 Process a file without appending the response:
-: **llm-md input.md --no-append**
+: **llm-md evaluate input.md --no-append**
 
 Process a file, save output to JSON, and append to input (default):
-: **llm-md input.md -o output.json**
+: **llm-md evaluate input.md -o output.json**
+
+Display version information:
+: **llm-md version**
+
+Check for updates:
+: **llm-md --check-update**
+
+Update to the latest version:
+: **llm-md update**
 
 # SEE ALSO
 

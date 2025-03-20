@@ -117,21 +117,38 @@ What's the difference between a decision tree and random forest?
 2. Run the file through llm-md:
 
 ```bash
-llm-md -i conversation.md
+llm-md evaluate conversation.md
 ```
 
 The response will be appended to your file, maintaining a complete record of the conversation.
 
 ### Command Line Options
 
+Modern command-based usage:
 ```bash
-llm-md -i input.md                # Process an input file
-llm-md -p -i input.md             # Parse only (don't evaluate)
-llm-md -i input.md -o output.md   # Save output to a different file
-llm-md --no-append -i input.md    # Don't append to the original file
-llm-md -d -i input.md             # Show detailed debug information
-llm-md --provider anthropic -i input.md  # Specify LLM provider
-llm-md --model claude-3-opus-20240229 -i input.md  # Specify model
+llm-md parse file.md            # Parse an LLM-MD file and print the AST
+llm-md evaluate file.md         # Process an LLM-MD file with default behavior
+llm-md run file.md              # Alias for 'evaluate'
+llm-md run file.md -o out.json  # Process a file and save to JSON
+llm-md version                  # Display version information
+llm-md update                   # Update to the latest version
+llm-md help                     # Show help information
+```
+
+Legacy flag-based usage (maintained for compatibility):
+```bash
+llm-md -p file.md               # Parse an LLM-MD file (same as 'parse file.md')
+llm-md file.md                  # Process a file (same as 'evaluate file.md')
+llm-md -v                       # Display version information
+llm-md -u                       # Update to the latest version
+```
+
+Common options for all commands:
+```bash
+--no-append                    # Don't append to the original file
+--provider anthropic           # Specify LLM provider
+--model claude-3-opus-20240229 # Specify model
+-d, --debug                    # Show detailed debug information
 ```
 
 ## Syntax Guide
