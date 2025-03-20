@@ -58,7 +58,7 @@
           (unless silent?
             (printf "Update available: v~a (you have v~a)\n" latest-version current-version)
             (printf "Download from: https://codeberg.org/anunaresearch/llm-md/releases/latest\n")
-            (printf "Or run: llm-md --update\n"))
+            (printf "Or run: llm-md update\n"))
           #t)
         (begin
           (unless silent?
@@ -283,7 +283,39 @@
                                 #:exists 'append
                                 (λ () (display (format-assistant-response updated-conv))))))))))
 
+;; Display help message with command usage information
+(define (show-usage)
+  (displayln "Usage: llm-md <command> [options] [file]")
+  (displayln "")
+  (displayln "Commands:")
+  (displayln "  parse     Parse an LLM-MD file and print its AST")
+  (displayln "  evaluate  Process an LLM-MD file (default if command omitted)")
+  (displayln "  run       Alias for 'evaluate'")
+  (displayln "  update    Update to the latest version")
+  (displayln "  version   Display the current version")
+  (displayln "  help      Show this help message")
+  (displayln "")
+  (displayln "Options:")
+  (displayln "  -i, --input FILE       Input LLM-MD file to process")
+  (displayln "  -o, --output FILE      Save output to specified file")
+  (displayln "  --no-append            Don't append response to input file")
+  (displayln "  -d, --debug            Show detailed error information")
+  (displayln "  --provider PROVIDER    LLM provider to use (anthropic, openai)")
+  (displayln "  --model MODEL          Model to use (defaults to provider's default)")
+  (displayln "  -v, --version          Display the current version")
+  (displayln "  --check-update         Check if a new version is available")
+  (displayln "")
+  (displayln "Examples:")
+  (displayln "  llm-md parse file.md             Parse and print AST")
+  (displayln "  llm-md evaluate file.md          Evaluate file (with default settings)")
+  (displayln "  llm-md run file.md -o out.json   Evaluate and save to JSON")
+  (displayln "  llm-md file.md                   Same as 'evaluate file.md' (for compatibility)")
+  (displayln "")
+  (displayln "For backward compatibility, flags like -p/--parse are still supported:")
+  (displayln "  llm-md -p file.md                Same as 'parse file.md'"))
+
 (module+ main
+  (define command #f)
   (define parse-only? #f)
   (define input-file #f)
   (define output-file #f)
@@ -291,9 +323,22 @@
   (define debug-mode? #f)
   (define update-mode? #f)
   (define check-update? #f)
-  (define version-mode? #f) ;; New flag for version command
-  (define provider 'anthropic) ;; Default provider
+  (define help-requested? #f)
+  (define version-mode? #f)
+  (define provider 'anthropic)
   (define model #f)
+
+  ;; First, check for a command as the first argument without using command-line
+  (define args (current-command-line-arguments))
+  (when (and (vector? args) (> (vector-length args) 0))
+    (define first-arg (vector-ref args 0))
+    (when (or (equal? first-arg "help") (equal? first-arg "--help") (equal? first-arg "-h"))
+      (set! help-requested? #t)))
+
+  ;; If help was explicitly requested, show usage and exit
+  (when help-requested?
+    (show-usage)
+    (exit 0))
 
   (command-line
    #:program "llm-md"
@@ -315,29 +360,63 @@
     model-name
     "Model to use (defaults to provider's default model)"
     (set! model model-name)]
-   #:args ([file-arg #f])
-   ;; Handle version request first
-   (when (or version-mode? (equal? file-arg "version"))
-     (printf "~a\n" current-version)
+   #:args args
+   ;; Show help if requested
+   (when help-requested?
+     (show-usage)
      (exit 0))
-   ;; Handle update requests next
-   (when update-mode?
-     (perform-update))
+   ;; Handle version display first
+   (when (or version-mode? (and (pair? args) (equal? (car args) "version")))
+     (printf "v~a\n" current-version)
+     (exit 0))
+   ;; Handle update requests
+   (when (or update-mode? (and (pair? args) (equal? (car args) "update")))
+     (perform-update)
+     (exit 0))
    (when check-update?
      (check-for-updates)
      (exit 0))
-   ;; If input file wasn't set with -i, use the positional argument
-   (when (and (not input-file) file-arg)
-     (set! input-file file-arg))
-   ;; Ensure we have an input file
-   (unless input-file
-     (raise-user-error 'llm-md "Input file is required (-i/--input or as positional argument)"))
-   ;; Process the file based on the specified mode
-   (with-error-handling ;; Use our enhanced error handler
-    (λ ()
+   ;; Process command and file arguments
+   (cond
+     ;; No arguments provided
+     [(null? args)
+      (show-usage)
+      (exit 1)]
+
+     ;; First argument is a known command
+     [(and (pair? args) (member (car args) '("parse" "evaluate" "run" "help")))
+      (set! command (string->symbol (car args)))
+      (when (eq? command 'help)
+        (show-usage)
+        (exit 0))
+      (when (pair? (cdr args))
+        (set! input-file (cadr args)))]
+
+     ;; First argument doesn't match a command, treat it as a file (backward compatibility)
+     [(pair? args)
+      (set! input-file (car args))
       (if parse-only?
-          (parse-and-print-llm-md input-file)
-          (process-llm-md input-file output-file (not no-append?) provider model)))
+          (set! command 'parse)
+          (set! command 'evaluate))]
+
+     ;; Should not reach here
+     [else
+      (show-usage)
+      (exit 1)])
+   ;; Set default command if not specified
+   (unless command
+     (set! command (if parse-only? 'parse 'evaluate)))
+   ;; Ensure we have an input file for commands that need it
+   (when (and (member command '(parse evaluate run)) (not input-file))
+     (displayln "Error: Input file is required for this command")
+     (exit 1))
+   ;; Process the command
+   (with-error-handling
+    (λ ()
+      (case command
+        [(parse) (parse-and-print-llm-md input-file)]
+        [(evaluate run) (process-llm-md input-file output-file (not no-append?) provider model)]
+        [else (displayln (format "Unknown command: ~a" command))]))
     debug-mode?)))
 
 (module+ test
@@ -365,16 +444,17 @@
 
 ;; @section Examples of usage
 ;;
-;; Example 1: Parse an LLM-MD file and print the AST
-;;   llm-md -p input.md
+;; Modern command-based usage:
+;;   llm-md parse file.md            Parse an LLM-MD file and print the AST
+;;   llm-md evaluate file.md         Process an LLM-MD file with default behavior
+;;   llm-md run file.md              Alias for 'evaluate'
+;;   llm-md run file.md -o out.json  Process a file and save to JSON
+;;   llm-md version                  Display version information
+;;   llm-md update                   Update to the latest version
+;;   llm-md help                     Show help information
 ;;
-;; Example 2: Process an LLM-MD file, print response, and append to input (default)
-;;   llm-md -i input.md
-;;   # or simply
-;;   llm-md input.md
-;;
-;; Example 3: Process a file without appending the response
-;;   llm-md input.md --no-append
-;;
-;; Example 4: Process a file, save output to JSON, and append to input (default)
-;;   llm-md input.md -o output.json
+;; Legacy flag-based usage (maintained for compatibility):
+;;   llm-md -p file.md               Parse an LLM-MD file (same as 'parse file.md')
+;;   llm-md file.md                  Process a file (same as 'evaluate file.md')
+;;   llm-md -v                       Display version information
+;;   llm-md -u                       Update to the latest version
