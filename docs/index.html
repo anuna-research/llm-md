@@ -5,7 +5,9 @@
 <br/>
 <span class="hspace">&nbsp;&nbsp;</span>Process an LLM-MD file (default if command omitted)</p><p><span class="stt">run</span>
 <br/>
-<span class="hspace">&nbsp;&nbsp;</span>Alias for &rsquo;evaluate&rsquo;</p><p><span class="stt">update</span>
+<span class="hspace">&nbsp;&nbsp;</span>Alias for &rsquo;evaluate&rsquo;</p><p><span class="stt">validate</span>
+<br/>
+<span class="hspace">&nbsp;&nbsp;</span>Check syntax without executing the file</p><p><span class="stt">update</span>
 <br/>
 <span class="hspace">&nbsp;&nbsp;</span>Update to the latest version</p><p><span class="stt">version</span>
 <br/>
@@ -39,7 +41,9 @@
 <br/>
 <span class="hspace">&nbsp;&nbsp;</span>Process an LLM-MD file with default behavior</p><p><span class="stt">llm-md run file.md -o output.json</span>
 <br/>
-<span class="hspace">&nbsp;&nbsp;</span>Process a file and save to JSON</p><p><span class="stt">llm-md version</span>
+<span class="hspace">&nbsp;&nbsp;</span>Process a file and save to JSON</p><p><span class="stt">llm-md validate file.md</span>
+<br/>
+<span class="hspace">&nbsp;&nbsp;</span>Check syntax without executing the file</p><p><span class="stt">llm-md version</span>
 <br/>
 <span class="hspace">&nbsp;&nbsp;</span>Display version information</p></blockquote><p>Multiple single-letter switches can be combined after one <span class="stt">-</span>. For example, <span class="stt">-h-</span> is the same as <span class="stt">-h </span><span class="stt">&ndash;</span><span class="stt"></span>.</p><p><span style="font-weight: bold">Build Instructions:</span></p><p>To build the executable from source:</p><blockquote class="SCodeFlow"><table cellspacing="0" cellpadding="0" class="RktBlk"><tr><td><span class="RktSym">raco</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">pkg</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">update</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym"><span class="nobreak">-a</span></span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">&amp;&amp;</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">raco</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">pkg</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">install</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym"><span class="nobreak">--a</span>uto</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym"><span class="nobreak">--n</span>o-docs</span><span class="RktMeta"></span></td></tr><tr><td><span class="RktMeta"></span><span class="RktSym">raco</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">exe</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym"><span class="nobreak">-o</span></span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">llm-md</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">main.rkt</span><span class="RktMeta"></span></td></tr></table></blockquote><p><span style="font-weight: bold">Git repo:</span>
 <br/>

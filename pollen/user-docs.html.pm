@@ -3,7 +3,7 @@
 
 ◊margin{Status: Alpha Release. The API may change significantly. ◊a[#:href "https://codeberg.org/anuna/llm-md"]{Checkout the llm-md git repo}}
 
-llm-md provides a structured, readable way to define and manage interactions with large language models using a markdown-inspired syntax.
+llm-md provides a structured, readable way to define and manage interactions with large language models using a markdown-inspired syntax. llm-md is free and open-source software, licensed under Apache 2.0.
 
 ◊h2{Introduction}
 
@@ -255,6 +255,7 @@ Commands:
   parse     Parse an LLM-MD file and print its AST
   evaluate  Process an LLM-MD file (default if command omitted)
   run       Alias for 'evaluate'
+  validate  Check syntax without executing the file
   update    Update to the latest version
   version   Display the current version
   help      Show this help message
@@ -263,6 +264,7 @@ Examples:
   llm-md parse file.md            Parse and print AST
   llm-md evaluate file.md         Evaluate file with default settings
   llm-md run file.md -o out.json  Evaluate and save to JSON
+  llm-md validate file.md         Check syntax without executing the file
 }}
 
 ◊h3{Legacy Flag-based Usage}

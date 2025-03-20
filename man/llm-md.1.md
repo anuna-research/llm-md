@@ -25,6 +25,9 @@ llm-md - parser and evaluator for LLM-MD files
 **run**
 : Alias for 'evaluate'
 
+**validate**
+: Check syntax without executing the file
+
 **update**
 : Update to the latest version
 
@@ -75,6 +78,9 @@ Process a file without appending the response:
 
 Process a file, save output to JSON, and append to input (default):
 : **llm-md evaluate input.md -o output.json**
+
+Validate an LLM-MD file without executing it:
+: **llm-md validate input.md**
 
 Display version information:
 : **llm-md version**

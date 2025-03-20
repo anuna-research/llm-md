@@ -8,6 +8,7 @@ _This is an alpha release. The API may change significantly._
 `parse`     Parse an LLM-MD file and print its AST
 `evaluate`     Process an LLM-MD file (default if command omitted)
 `run`     Alias for ’evaluate’
+`validate`     Check syntax without executing the file
 `update`     Update to the latest version
 `version`     Display the current version
 `help`     Show this help message
@@ -31,6 +32,7 @@ Examples:
 `llm-md evaluate file.md`     Process an LLM-MD file with default
 behavior
 `llm-md run file.md -o output.json`     Process a file and save to JSON
+`llm-md validate file.md`     Check syntax without executing the file
 `llm-md version`     Display version information
 Multiple single-letter switches can be combined after one `-`. For
 example, `-h-` is the same as `-h –`.

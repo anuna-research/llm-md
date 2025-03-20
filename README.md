@@ -131,6 +131,7 @@ llm-md evaluate file.md         # Process an LLM-MD file with default behavior
 llm-md run file.md              # Alias for 'evaluate'
 llm-md run file.md -o out.json  # Process a file and save to JSON
 llm-md version                  # Display version information
+llm-md validate file.md         # Check syntax without executing the file
 llm-md update                   # Update to the latest version
 llm-md help                     # Show help information
 ```

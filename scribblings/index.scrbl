@@ -67,6 +67,10 @@
     @tt{run}
     @linebreak{}
     @hspace[2]Alias for 'evaluate'
+
+    @tt{validate}
+    @linebreak{}
+    @hspace[2]Check syntax without executing the file
     
     @tt{update}
     @linebreak{}
@@ -145,7 +149,11 @@
     @tt{llm-md run file.md -o output.json}
     @linebreak{}
     @hspace[2]Process a file and save to JSON
-    
+
+    @tt{llm-md validate file.md}
+    @linebreak{}  
+    @hspace[2]Check syntax without executing the file
+
     @tt{llm-md version}
     @linebreak{}
     @hspace[2]Display version information
