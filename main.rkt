@@ -26,7 +26,29 @@
 
 (provide (contract-out [parse-and-print-llm-md (-> path-string? void?)]
                        [process-llm-md (->* (path-string?) ((or/c #f path-string?) boolean?) void?)]
-                       [format-assistant-response (-> conversation? string?)]))
+                       [format-assistant-response (-> conversation? string?)]
+                       [validate-llm-md (-> path-string? boolean?)]))
+
+;; @function validate-llm-md
+;; @description Validates the syntax of an LLM-MD file without executing it
+;; @param file-path [path-string?] Path to the LLM-MD file to validate
+;; @return [boolean?] #t if syntax is valid, #f otherwise
+(define/contract (validate-llm-md file-path)
+  (-> path-string? boolean?)
+  (unless (file-exists? file-path)
+    (raise-user-error 'validate-llm-md "File does not exist: ~a" file-path))
+
+  (displayln (format "Validating syntax of file: ~a" file-path))
+  (with-handlers ([exn:fail? (λ (e)
+                               (displayln "Syntax validation failed.")
+                               (displayln (format "Error: ~a" (exn-message e)))
+                               #f)])
+    (with-input-from-file
+     file-path
+     (λ ()
+       (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
+         (displayln "Syntax is valid.")
+         #t)))))
 
 ;; Helper function to safely get a value from a hash with either string or symbol keys
 (define (get-hash-value hash key default)
@@ -291,6 +313,7 @@
   (displayln "  parse     Parse an LLM-MD file and print its AST")
   (displayln "  evaluate  Process an LLM-MD file (default if command omitted)")
   (displayln "  run       Alias for 'evaluate'")
+  (displayln "  validate  Check syntax without executing the file")
   (displayln "  update    Update to the latest version")
   (displayln "  version   Display the current version")
   (displayln "  help      Show this help message")
@@ -309,6 +332,7 @@
   (displayln "  llm-md parse file.md             Parse and print AST")
   (displayln "  llm-md evaluate file.md          Evaluate file (with default settings)")
   (displayln "  llm-md run file.md -o out.json   Evaluate and save to JSON")
+  (displayln "  llm-md validate file.md          Check syntax without executing")
   (displayln "  llm-md file.md                   Same as 'evaluate file.md' (for compatibility)")
   (displayln "")
   (displayln "For backward compatibility, flags like -p/--parse are still supported:")
@@ -384,7 +408,7 @@
       (exit 1)]
 
      ;; First argument is a known command
-     [(and (pair? args) (member (car args) '("parse" "evaluate" "run" "help")))
+     [(and (pair? args) (member (car args) '("parse" "evaluate" "run" "validate" "help")))
       (set! command (string->symbol (car args)))
       (when (eq? command 'help)
         (show-usage)
@@ -407,7 +431,7 @@
    (unless command
      (set! command (if parse-only? 'parse 'evaluate)))
    ;; Ensure we have an input file for commands that need it
-   (when (and (member command '(parse evaluate run)) (not input-file))
+   (when (and (member command '(parse evaluate run validate)) (not input-file))
      (displayln "Error: Input file is required for this command")
      (exit 1))
    ;; Process the command
@@ -416,6 +440,10 @@
       (case command
         [(parse) (parse-and-print-llm-md input-file)]
         [(evaluate run) (process-llm-md input-file output-file (not no-append?) provider model)]
+        [(validate)
+         (when (validate-llm-md input-file)
+           (exit 0))
+         (exit 1)]
         [else (displayln (format "Unknown command: ~a" command))]))
     debug-mode?)))
 
@@ -438,6 +466,10 @@
   (test-case "parse-and-print-llm-md fails on non-existent file"
     (check-exn exn:fail? (λ () (parse-and-print-llm-md "nonexistent-file.md"))))
 
+  ;; Tests for validate-llm-md
+  (test-case "validate-llm-md fails on non-existent file"
+    (check-exn exn:fail? (λ () (validate-llm-md "nonexistent-file.md"))))
+
   ;; Tests for process-llm-md
   (test-case "process-llm-md fails on non-existent file"
     (check-exn exn:fail? (λ () (process-llm-md "nonexistent-file.md")))))
@@ -448,6 +480,7 @@
 ;;   llm-md parse file.md            Parse an LLM-MD file and print the AST
 ;;   llm-md evaluate file.md         Process an LLM-MD file with default behavior
 ;;   llm-md run file.md              Alias for 'evaluate'
+;;   llm-md validate file.md         Check syntax without executing the file
 ;;   llm-md run file.md -o out.json  Process a file and save to JSON
 ;;   llm-md version                  Display version information
 ;;   llm-md update                   Update to the latest version
