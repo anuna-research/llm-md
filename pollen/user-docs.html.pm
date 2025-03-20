@@ -64,7 +64,7 @@ Paris is the capital of France.
 ◊margin{By default, responses append to your input file, preserving the conversation history.}
 
 ◊pre{◊code[#:class "bash"]{
-llm-md -i simple.md
+llm-md evaluate simple.md
 }}
 
 ◊p{This processes the file and sends the user message to the LLM, which generates the assistant's response and appends it to your file.}
@@ -291,3 +291,6 @@ Examples:
   llm-md -p file.md            Parse and print AST
   llm-md file.md               Process file with default settings
 }}
+
+◊h2{Additional Resources}
+◊p{For developers and advanced users who want to explore the API or extend llm-md, please refer to our ◊a[#:href "http://llm.md/tech-docs"]{technical documentation}.}

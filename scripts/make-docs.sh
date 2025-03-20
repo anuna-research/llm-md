@@ -6,7 +6,7 @@
 # Configuration
 SCRIBBLE_SOURCE="scribblings/index.scrbl"
 OUTPUT_DIR="docs"
-DOC_NAME="llm-md"
+DOC_NAME="tech-docs"  # Changed from llm-md to tech-docs
 POLLEN_DIR="./pollen"
 
 # Utility functions
@@ -43,14 +43,10 @@ generate_documentation() {
     
     log "info" "Generating $format documentation..."
     
-    local cmd="raco scribble --dest $OUTPUT_DIR"
+    local cmd="raco scribble --dest $OUTPUT_DIR --dest-name $DOC_NAME $flags"
     
-    # Handle HTML differently (no custom name)
-    if [ "$format" = "html" ]; then
-        $cmd $flags "$SCRIBBLE_SOURCE"
-    else
-        $cmd $flags --dest-name "$DOC_NAME" "$SCRIBBLE_SOURCE"
-    fi
+    # Use dest-name for all formats now
+    $cmd "$SCRIBBLE_SOURCE"
     
     return $?
 }
@@ -68,13 +64,13 @@ generate_pollen_docs() {
     
     # Render pollen documents
     if raco pollen render; then
-        # Copy the rendered HTML to docs directory
-        if cp user-docs.html "../$OUTPUT_DIR/user-docs.html"; then
-            log "success" "Pollen user documentation generated successfully"
+        # Copy the rendered HTML to docs directory as index.html
+        if cp user-docs.html "../$OUTPUT_DIR/index.html"; then
+            log "success" "Pollen user documentation generated and set as index.html"
             popd > /dev/null || return 1
             return 0
         else
-            log "error" "Failed to copy user-docs.html to $OUTPUT_DIR"
+            log "error" "Failed to copy user-docs.html to $OUTPUT_DIR/index.html"
             popd > /dev/null || return 1
             return 1
         fi
@@ -155,13 +151,28 @@ EOF
     fi
 }
 
+clean_unwanted_html() {
+    log "info" "Cleaning up unwanted HTML files..."
+    
+    # Find all HTML files except for index.html and tech-docs.html
+    find "$OUTPUT_DIR" -name "*.html" | grep -v "$OUTPUT_DIR/index.html" | grep -v "$OUTPUT_DIR/$DOC_NAME.html" | while read -r file; do
+        log "info" "Removing unwanted HTML file: $file"
+        rm "$file"
+    done
+    
+    # Remove any generated index directories
+    if [ -d "$OUTPUT_DIR/index" ]; then
+        log "info" "Removing index directory"
+        rm -rf "$OUTPUT_DIR/index"
+    fi
+}
+
 verify_output() {
     local format=$1
     local expected_file
     
     if [ "$format" = "html" ]; then
-        expected_file="$OUTPUT_DIR/index.html"
-        [ -f "$OUTPUT_DIR/index/index.html" ] && expected_file="$OUTPUT_DIR/index/index.html"
+        expected_file="$OUTPUT_DIR/$DOC_NAME.html"
     else
         expected_file="$OUTPUT_DIR/$DOC_NAME.$format"
     fi
@@ -175,9 +186,44 @@ verify_output() {
     fi
 }
 
+verify_final_html() {
+    # Check that only index.html and tech-docs.html exist
+    local index_exists=0
+    local tech_docs_exists=0
+    local other_html_exists=0
+    
+    if [ -f "$OUTPUT_DIR/index.html" ]; then
+        index_exists=1
+    else
+        log "error" "index.html is missing from output directory"
+    fi
+    
+    if [ -f "$OUTPUT_DIR/$DOC_NAME.html" ]; then
+        tech_docs_exists=1
+    else
+        log "error" "$DOC_NAME.html is missing from output directory"
+    fi
+    
+    # Count other HTML files (should be 0)
+    local other_html_count
+    other_html_count=$(find "$OUTPUT_DIR" -name "*.html" | grep -v "$OUTPUT_DIR/index.html" | grep -v "$OUTPUT_DIR/$DOC_NAME.html" | wc -l)
+    
+    if [ "$other_html_count" -gt 0 ]; then
+        log "error" "Found $other_html_count unexpected HTML files in output directory"
+        other_html_exists=1
+    fi
+    
+    if [ "$index_exists" -eq 1 ] && [ "$tech_docs_exists" -eq 1 ] && [ "$other_html_exists" -eq 0 ]; then
+        log "success" "HTML documentation files correctly generated"
+        return 0
+    else
+        return 1
+    fi
+}
+
 generate_all_formats() {
     local success_count=0
-    local total_formats=5  # Increased to include pollen docs
+    local total_formats=5
     
     # HTML
     if generate_documentation "html" ""; then
@@ -203,13 +249,13 @@ generate_all_formats() {
     fi
     echo "----------------------------------------"
     
-    # Pollen User Docs
+    # Pollen User Docs as index.html
     if generate_pollen_docs; then
-        if [ -f "$OUTPUT_DIR/user-docs.html" ]; then
-            log "success" "Pollen user docs verified"
+        if [ -f "$OUTPUT_DIR/index.html" ]; then
+            log "success" "Pollen user docs verified as index.html"
             ((success_count++))
         else
-            log "error" "Pollen user docs missing"
+            log "error" "index.html is missing"
         fi
     fi
     echo "----------------------------------------"
@@ -227,6 +273,9 @@ main() {
     generate_all_formats
     success_count=$?
 
+    # Clean up unwanted HTML files
+    clean_unwanted_html
+    
     # Copy install script to docs
     copy_install_script
 
@@ -236,12 +285,20 @@ main() {
     # Create version.json file
     create_version_json
     
+    # Verify final HTML output
+    local html_verified=0
+    if verify_final_html; then
+        html_verified=1
+    fi
+    
     # Summary
-    if [ "$success_count" -eq 5 ]; then  # Updated to check for 5 formats
+    if [ "$success_count" -eq 5 ] && [ "$html_verified" -eq 1 ]; then
         log "success" "All documentation formats generated successfully"
         log "info" "Documentation available in: $OUTPUT_DIR"
+        log "info" "Main HTML files: index.html (user docs) and $DOC_NAME.html (technical docs)"
     else
-        log "error" "Generated $success_count out of 5 formats"  # Updated message
+        log "error" "Generated $success_count out of 5 formats"
+        [ "$html_verified" -eq 0 ] && log "error" "HTML output verification failed"
         exit 1
     fi
 }

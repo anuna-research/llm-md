@@ -195,6 +195,8 @@ LLM-MD is a domain-specific language for defining and managing conversations wit
 
 LLM-MD combines the readability of markdown with the power of a programming language, enabling both simple conversational prototyping and sophisticated multi-agent systems development in a single, expressive format.
 
+@para{For user-friendly documentation, tutorials, and practical examples, please visit @hyperlink["http://llm.md"]{the llm-md user guide}.}
+
 @subsection{Separation of Concerns}
 
 LLM-MD provides a clean separation of concerns that makes it flexible and powerful:
