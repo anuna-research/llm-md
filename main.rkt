@@ -19,6 +19,7 @@
          "./src/llms/api.rkt"
          "./src/llms/utils.rkt"
          "./src/llms/types.rkt"
+         "./src/llms/wizard.rkt"
          "./src/llms/custom-providers.rkt"
          "./src/interpreter/utils.rkt"
          "./src/interpreter/evaluation.rkt"
@@ -408,7 +409,7 @@
       (exit 1)]
 
      ;; First argument is a known command
-     [(and (pair? args) (member (car args) '("parse" "evaluate" "run" "validate" "help")))
+     [(and (pair? args) (member (car args) '("parse" "evaluate" "run" "validate" "help" "create")))
       (set! command (string->symbol (car args)))
       (when (eq? command 'help)
         (show-usage)
@@ -440,6 +441,7 @@
       (case command
         [(parse) (parse-and-print-llm-md input-file)]
         [(evaluate run) (process-llm-md input-file output-file (not no-append?) provider model)]
+        [(create) (create-llm-md-file input-file)]
         [(validate)
          (when (validate-llm-md input-file)
            (exit 0))
