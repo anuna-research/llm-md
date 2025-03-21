@@ -128,11 +128,9 @@
 ;; Function to handle update request
 (define (perform-update)
   (printf "Updating llm-md:\n")
-  (printf
-   "1. Download latest release from: https://codeberg.org/anunaresearch/llm-md/releases/latest\n")
+  (printf "1. Download latest release from: https://codeberg.org/anuna/llm-md/releases/latest\n")
   (printf "2. Or use the one-line installer:\n")
-  (printf
-   "   curl -fsSL https://codeberg.org/anunaresearch/llm-md/raw/branch/main/install.sh | bash\n")
+  (printf "   curl -fsSL https://llm.md/install.sh | bash\n")
   (exit 0))
 
 ;; @function parse-and-print-llm-md
