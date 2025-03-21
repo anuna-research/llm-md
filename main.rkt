@@ -457,12 +457,7 @@
            (printf "Using template: ~a\n" template))
 
          ;; Create the file using the wizard
-         (create-llm-md-file/interactive input-file #:template template)
-
-         (printf "✓ Successfully created LLM-MD file: ~a\n"
-                 (path->string (normalize-path (if (path? input-file)
-                                                   input-file
-                                                   (string->path input-file)))))]
+         (create-llm-md-file/interactive input-file #:template template)]
         [(validate)
          (when (validate-llm-md input-file)
            (exit 0))
