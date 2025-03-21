@@ -17,19 +17,20 @@
          "custom-providers.rkt"
          "../interpreter/utils.rkt")
 
-(provide (contract-out
-          [create-llm-md-file (->* (path-string?) (#:template (or/c string? #f)) void?)]
-          [create-llm-md-file/interactive (->* (path-string?) (#:template (or/c string? #f)) void?)]
-          [create-llm-md-file/params
-           (->* (path-string?)
-                (#:provider symbol?
-                            #:model (or/c string? #f)
-                            #:system-message string?
-                            #:user-message (or/c string? #f)
-                            #:parameters (or/c hash? #f)
-                            #:template (or/c string? #f))
-                void?)]
-          [get-template-defaults (-> (or/c string? #f) (values string? (or/c string? #f)))]))
+(provide (contract-out [create-llm-md-file (->* (path-string?) (#:template (or/c string? #f)) void?)]
+                       [create-llm-md-file/interactive
+                        (->* () ((or/c path-string? #f) #:template (or/c string? #f)) void?)]
+                       [create-llm-md-file/params
+                        (->* (path-string?)
+                             (#:provider symbol?
+                                         #:model (or/c string? #f)
+                                         #:system-message string?
+                                         #:user-message (or/c string? #f)
+                                         #:parameters (or/c hash? #f)
+                                         #:template (or/c string? #f))
+                             void?)]
+                       [get-template-defaults
+                        (-> (or/c string? #f) (values string? (or/c string? #f)))]))
 
 ;; @function get-template-defaults
 ;; @description Get default system and user messages for a template
@@ -69,18 +70,69 @@
 (define (terminal-port? port)
   (and (input-port? port) (not (file-stream-port? port)) (not (string-port? port))))
 
-;; @function create-llm-md-file/interactive
+; @function create-llm-md-file/interactive
 ;; @description Creates a new LLM-MD file through an interactive wizard
-;; @param file-path [path-string?] Path to the output file to create
+;; @param file-path [(or/c path-string? #f)] Optional path to the output file to create
 ;; @param template [(or/c string? #f)] Optional template name
 ;; @returns [void?]
-(define (create-llm-md-file/interactive file-path #:template [template #f])
-  (printf "~a\n" (colored-text "LLM-MD File Creation Wizard" 'bold))
+;; @function create-llm-md-file/interactive
+;; @description Creates a new LLM-MD file through an interactive wizard
+;; @param file-path [(or/c path-string? #f)] Optional path to the output file to create
+;; @param template [(or/c string? #f)] Optional template name
+;; @returns [void?]
+(define (create-llm-md-file/interactive [file-path #f] #:template [template #f])
+  (define wizard-banner
+    #<<EOF
+
+                       *                 *             ✧
+    ✧               .-"-.        .-·.    ✦                      ✧
+       ✦   *       /     \  ✧   /   .\         *       ⋆               s
+              ✧   (  ⍤⃝  ⍤⃝  ) /     \    ✧              *
+ ⋆    *           \  ‿  /     /  👁️  👁️ \                           ⋆
+           ✦ ⋆     `---´      \   ‿   /                  *
+  ✧        _________|▼|________`--.--'________/|___
+  *      ✧  /   ╭━━━|✦|━━━╮    ⚝ /|\⚝   ╭━━━/│\━━━╮
+        ,´    │   |✿|   │      /|\     │   |╭|╮   │                      ✧
+ *       /   ⚗️ │@@|♫|@@│       /|\   🔮│   | | |   │       *
+    *   /      │˙⤙|◖|◗⤚˙│       |     🧪│     |    │                  ✧
+       /  *    │⚘ |✺|⚘ │        |      │   | | |   │             *
+ ⋆     /     __│  ⋆|✰|⋆ │        |      │   |⚝|⚝|   │           ⋆
+     |     /@@\│* |༄|* │    ⋅   |   ⋅  │ * | | | * │         |
+     |    @@()@│  |✨|  │ ⛤  ⋅⋅⋅ | ⋅⋅⋅  │⛤  | | |   │         |     ✦
+     |     \@@/│⍟ |☯| ⍟│ ⛤⛤    /|\    ⛤│⛤  | | |   │         |
+     |      \/╭┴━━━┷━━━┴╮    ╭━━━┻━━━╮ ╰━━━┯━━━┯━━━╯         |
+  ✧  |       │╭╮ ╭╮ ╭╮ │    │ ╭╮ ╭╮ │     │ ╭╮│         ✧   |
+     |       ││┃ │┃ │┃ │    │ │┃ │┃ │     │ │┃│             |
+     |       ╰┴┴┴┴┴┴┴┴┴┴╯    ╰┴┴┴┴┴┴┴╯     ╰┴┴┴╯             |       ⋆
+ ✨   |                                                     |   ✨
+     |___/\_/\_/\_/\_/\_/\_/\_/\_/\_/\_/\_/\_/\_/\/\_/\_/\___|
+    ⚜️                                                                     &*
+   *         ⋆                  *                ⋆           *
+.·:*¨༺☆༻¨*:·.·:*¨༺ WALK IN THE PEOPLES' DREAM OF YOU ༻¨*:·.·:*¨༺☆༻¨*:·.
+
+EOF
+    )
+
+  (printf "~a\n" (colored-text "llm-md file creation Wizard" 'bold))
+  (displayln wizard-banner)
   (printf "~a\n\n" (colored-text "Let's create a new LLM-MD file together" 'green))
 
+  ;; Prompt for file path if not provided
+  (define effective-file-path
+    (if (and file-path (not (string=? file-path "")))
+        file-path
+        (begin
+          (printf "Enter file name or path (default: output.md): ")
+          (let* ([entered-path (string-trim (read-line))]
+                 [path (if (string=? entered-path "") "output.md" entered-path)])
+            ;; Add .md extension if not present
+            (if (regexp-match? #rx"\\.md$" path)
+                path
+                (string-append path ".md"))))))
+
   ;; Check if file already exists
-  (when (file-exists? file-path)
-    (printf "~a already exists. Overwrite? (y/n) " file-path)
+  (when (file-exists? effective-file-path)
+    (printf "~a already exists. Overwrite? (y/n) " effective-file-path)
     (define response (read-line))
     (unless (or (equal? response "y") (equal? response "Y"))
       (printf "Operation cancelled.\n")
@@ -120,7 +172,7 @@
   (define parameters (prompt-parameters selected-model))
 
   ;; Create the file
-  (create-llm-md-file/params file-path
+  (create-llm-md-file/params effective-file-path
                              #:provider selected-provider
                              #:model selected-model
                              #:system-message system-message
@@ -128,7 +180,7 @@
                              #:parameters parameters
                              #:template template)
 
-  (printf "~a: ~a\n" (colored-text "Successfully created LLM-MD file" 'green) file-path))
+  (printf "~a: ~a\n" (colored-text "Successfully created LLM-MD file" 'green) effective-file-path))
 
 ;; @function create-llm-md-file/params
 ;; @description Creates a new LLM-MD file with the specified parameters
