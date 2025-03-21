@@ -68,6 +68,10 @@
     @linebreak{}
     @hspace[2]Alias for 'evaluate'
 
+    @tt{create}
+    @linebreak{}
+    @hspace[2]Wizard to generate a new llm-md file
+
     @tt{validate}
     @linebreak{}
     @hspace[2]Check syntax without executing the file
@@ -149,6 +153,14 @@
     @tt{llm-md run file.md -o output.json}
     @linebreak{}
     @hspace[2]Process a file and save to JSON
+
+    @tt{llm-md create myfile.md}
+    @linebreak{}
+    @hspace[2]Create a new file with interactive wizard
+
+    @tt{llm-md create myfile.md --template coding}
+    @linebreak{}
+    @hspace[2]Create a new file with the coding template
 
     @tt{llm-md validate file.md}
     @linebreak{}  

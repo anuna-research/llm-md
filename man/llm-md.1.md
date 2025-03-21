@@ -28,6 +28,9 @@ llm-md - parser and evaluator for LLM-MD files
 **validate**
 : Check syntax without executing the file
 
+**create**
+: Wizard to generate a new llm-md file
+
 **update**
 : Update to the latest version
 
@@ -57,6 +60,9 @@ llm-md - parser and evaluator for LLM-MD files
 **--model**=*MODEL*
 : Model to use (defaults to provider's default model)
 
+**--template**=*TEMPLATE*
+: Template to use (basic, chat, coding, creative)
+
 **--check-update**
 : Check if a new version is available
 
@@ -72,6 +78,10 @@ Process an LLM-MD file, print response, and append to input (default):
 : **llm-md run input.md**
 : or legacy style:
 : **llm-md -i input.md**
+
+Create a new LLM-MD file with interactive wizard:
+: **llm-md create myfile.md**
+: **llm-md create myfile.md --template coding**
 
 Process a file without appending the response:
 : **llm-md evaluate input.md --no-append**

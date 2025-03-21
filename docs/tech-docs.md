@@ -8,6 +8,7 @@ _This is an alpha release. The API may change significantly._
 `parse`     Parse an LLM-MD file and print its AST
 `evaluate`     Process an LLM-MD file (default if command omitted)
 `run`     Alias for ’evaluate’
+`create`     Wizard to generate a new llm-md file
 `validate`     Check syntax without executing the file
 `update`     Update to the latest version
 `version`     Display the current version
@@ -32,6 +33,9 @@ Examples:
 `llm-md evaluate file.md`     Process an LLM-MD file with default
 behavior
 `llm-md run file.md -o output.json`     Process a file and save to JSON
+`llm-md create myfile.md`     Create a new file with interactive wizard
+`llm-md create myfile.md –template coding`     Create a new file with
+the coding template
 `llm-md validate file.md`     Check syntax without executing the file
 `llm-md version`     Display version information
 Multiple single-letter switches can be combined after one `-`. For
@@ -177,6 +181,11 @@ raco exe -o llm-md main.rkt
         5.7.4 Pricing and Cost Estimation               
         5.7.5 Contracts                                 
         5.7.6 Dependencies                              
+      5.8 llm-md file creation wizard                   
+        5.8.1 Overview                                  
+        5.8.2 Templates                                 
+        5.8.3 Functions                                 
+        5.8.4 Command-line Usage                        
                                                         
     6 LLM-MD Grammar Specification                      
       6.1 Overview                                      
@@ -3885,6 +3894,142 @@ This module requires:
 * `racket/contract` - For contract definitions
 
 * `racket/string` - For string operations
+
+### 5.8. llm-md file creation wizard
+
+```racket
+ (require "src/llms/wizard.rkt") package: [llm-md](https://pkgs.racket-lang.org/package/llm-md)
+```
+
+The wizard module provides functionality for creating new LLM-MD files,
+either programmatically or through an interactive command-line
+interface.
+
+#### 5.8.1. Overview
+
+The wizard module allows users to create LLM-MD files using templates
+and custom configurations. It can run in interactive mode, prompting the
+user for configuration options, or it can create files non-interactively
+with specified parameters.
+
+#### 5.8.2. Templates
+
+The wizard supports several built-in templates for different use cases:
+
+* **basic** - A general-purpose assistant template
+
+* **chat** - A conversational chat assistant
+
+* **coding** - A programming assistant focusing on software development
+
+* **creative** - A creative writing assistant
+
+#### 5.8.3. Functions
+
+```racket
+(create-llm-md-file  file-path                     
+                    [#:template template]) -> void?
+  file-path : path-string?                         
+  template : (or/c string? #f) = #f                
+```
+
+Creates a new LLM-MD file at the specified path. If the current input
+port is a terminal, launches the interactive wizard. Otherwise, creates
+a file using the default settings or the specified template.
+
+```racket
+(create-llm-md-file/interactive [file-path                     
+                                 #:template template]) -> void?
+  file-path : (or/c path-string? #f) = #f                      
+  template : (or/c string? #f) = #f                            
+```
+
+Creates a new LLM-MD file through an interactive wizard that prompts the
+user for:
+
+* File path (if not provided)
+
+* LLM provider
+
+* Model
+
+* System message
+
+* Initial user message
+
+* Model parameters (temperature, max tokens, thinking capabilities)
+
+When a template is specified, provides sensible defaults for system and
+user messages.
+
+```racket
+(create-llm-md-file/params  file-path                       
+                           [#:provider provider             
+                            #:model model                   
+                            #:system-message system-message 
+                            #:user-message user-message     
+                            #:parameters parameters         
+                            #:template template])           
+ -> void?                                                   
+  file-path : path-string?                                  
+  provider : symbol? = 'anthropic                           
+  model : (or/c string? #f) = #f                            
+  system-message : string? = "You are a helpful assistant." 
+  user-message : (or/c string? #f) = #f                     
+  parameters : (or/c hash? #f) = #f                         
+  template : (or/c string? #f) = #f                         
+```
+
+Creates a new LLM-MD file with the specified parameters.
+
+* `file-path` - Path to the output file to create
+
+* `provider` - The LLM provider to use (e.g., ’anthropic, ’openai)
+
+* `model` - The model name, or \#f to use provider’s default
+
+* `system-message` - The system message to include in the context
+
+* `user-message` - Optional initial user message
+
+* `parameters` - Optional hash table of model parameters
+
+* `template` - Optional template name
+
+```racket
+(get-template-defaults template-name)
+ -> string? (or/c string? #f)        
+  template-name : (or/c string? #f)  
+```
+
+Returns default system message and optional user message for the
+specified template.
+
+* For template "basic": "You are a helpful assistant." and "How can you
+  help me today?"
+
+* For template "chat": "You are a conversational chat assistant." and
+  "Hello! Let’s have a conversation."
+
+* For template "coding": "You are a programming assistant specializing
+  in software development." and "I need help with the following code
+  problem:"
+
+* For template "creative": "You are a creative writing assistant." and
+  "Help me write a creative story about:"
+
+* For any other value: "You are a helpful assistant." and \#f
+
+#### 5.8.4. Command-line Usage
+
+The wizard can be invoked directly from the command line:
+
+`llm-md create myfile.md`                  
+`llm-md create myfile.md --template coding`
+`llm-md create --template creative`        
+
+When running interactively, the wizard provides a user-friendly
+interface for configuring all aspects of the LLM-MD file.
 
 ## 6. LLM-MD Grammar Specification
 

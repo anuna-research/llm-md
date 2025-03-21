@@ -114,7 +114,14 @@ What's the difference between a decision tree and random forest?
 ### assistant >>> 
 ```
 
-2. Run the file through llm-md:
+2. Alternatively, use the interactive wizard to create a new file:
+
+```bash
+llm-md create conversation.md
+llm-md create conversation.md --template coding
+```
+
+3. Run the file through llm-md:
 
 ```bash
 llm-md evaluate conversation.md
@@ -129,7 +136,7 @@ Modern command-based usage:
 llm-md parse file.md            # Parse an LLM-MD file and print the AST
 llm-md evaluate file.md         # Process an LLM-MD file with default behavior
 llm-md run file.md              # Alias for 'evaluate'
-llm-md run file.md -o out.json  # Process a file and save to JSON
+llm-md create file.md           # Create a new LLM-MD file with interactive wizard
 llm-md version                  # Display version information
 llm-md validate file.md         # Check syntax without executing the file
 llm-md update                   # Update to the latest version
