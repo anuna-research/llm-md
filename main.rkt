@@ -315,6 +315,7 @@
   (displayln "  evaluate  Process an LLM-MD file (default if command omitted)")
   (displayln "  run       Alias for 'evaluate'")
   (displayln "  validate  Check syntax without executing the file")
+  (displayln "  create    Wizard to generate a new llm-md file")
   (displayln "  update    Update to the latest version")
   (displayln "  version   Display the current version")
   (displayln "  help      Show this help message")
@@ -352,6 +353,7 @@
   (define version-mode? #f)
   (define provider 'anthropic)
   (define model #f)
+  (define template #f)
 
   ;; First, check for a command as the first argument without using command-line
   (define args (current-command-line-arguments))
@@ -385,6 +387,10 @@
     model-name
     "Model to use (defaults to provider's default model)"
     (set! model model-name)]
+   [("--template")
+    template-name
+    "Template to use (basic, chat, coding, creative)"
+    (set! template template-name)]
    #:args args
    ;; Show help if requested
    (when help-requested?
@@ -441,7 +447,22 @@
       (case command
         [(parse) (parse-and-print-llm-md input-file)]
         [(evaluate run) (process-llm-md input-file output-file (not no-append?) provider model)]
-        [(create) (create-llm-md-file input-file)]
+        [(create)
+         (printf "Creating LLM-MD file: ~a\n" input-file)
+         (when model
+           (printf "Using model: ~a\n" model))
+
+         ;; Display template information if provided
+         (when template
+           (printf "Using template: ~a\n" template))
+
+         ;; Create the file using the wizard
+         (create-llm-md-file/interactive input-file #:template template)
+
+         (printf "✓ Successfully created LLM-MD file: ~a\n"
+                 (path->string (normalize-path (if (path? input-file)
+                                                   input-file
+                                                   (string->path input-file)))))]
         [(validate)
          (when (validate-llm-md input-file)
            (exit 0))

@@ -1,0 +1,347 @@
+#lang racket
+
+;; @title LLM-MD File Creation Wizard
+;; @description Implements an interactive wizard for creating new LLM-MD files
+;; @author Anuna Research
+;; @version 0.1.0
+
+(require racket/contract
+         racket/match
+         racket/format
+         racket/string
+         racket/port
+         racket/system
+         "models.rkt"
+         "types.rkt"
+         "providers.rkt"
+         "custom-providers.rkt"
+         "../interpreter/utils.rkt")
+
+(provide (contract-out
+          [create-llm-md-file (->* (path-string?) (#:template (or/c string? #f)) void?)]
+          [create-llm-md-file/interactive (->* (path-string?) (#:template (or/c string? #f)) void?)]
+          [create-llm-md-file/params
+           (->* (path-string?)
+                (#:provider symbol?
+                            #:model (or/c string? #f)
+                            #:system-message string?
+                            #:user-message (or/c string? #f)
+                            #:parameters (or/c hash? #f)
+                            #:template (or/c string? #f))
+                void?)]
+          [get-template-defaults (-> (or/c string? #f) (values string? (or/c string? #f)))]))
+
+;; @function get-template-defaults
+;; @description Get default system and user messages for a template
+;; @param template-name [(or/c string? #f)] The template name
+;; @returns [values (string?) ((or/c string? #f))] System message and optional user message
+(define (get-template-defaults template-name)
+  (case (and template-name (string->symbol template-name))
+    [(basic) (values "You are a helpful assistant." "How can you help me today?")]
+    [(chat) (values "You are a conversational chat assistant." "Hello! Let's have a conversation.")]
+    [(coding)
+     (values "You are a programming assistant specializing in software development."
+             "I need help with the following code problem:")]
+    [(creative)
+     (values "You are a creative writing assistant." "Help me write a creative story about:")]
+    [else (values "You are a helpful assistant." #f)]))
+
+;; @function create-llm-md-file
+;; @description Creates a new LLM-MD file, interactive if in terminal
+;; @param file-path [path-string?] Path to the output file to create
+;; @param template [(or/c string? #f)] Optional template name
+;; @returns [void?]
+(define (create-llm-md-file file-path #:template [template #f])
+  (if (terminal-port? (current-input-port))
+      (create-llm-md-file/interactive file-path #:template template)
+      (let-values ([(system-message user-message) (get-template-defaults template)])
+        (create-llm-md-file/params file-path
+                                   #:provider 'anthropic
+                                   #:model "claude-3-7-sonnet-20250219"
+                                   #:system-message system-message
+                                   #:user-message user-message
+                                   #:template template))))
+
+;; @function terminal-port?
+;; @description Checks if a port is connected to a terminal
+;; @param port [input-port?] The port to check
+;; @returns [boolean?] True if connected to a terminal
+(define (terminal-port? port)
+  (and (input-port? port) (not (file-stream-port? port)) (not (string-port? port))))
+
+;; @function create-llm-md-file/interactive
+;; @description Creates a new LLM-MD file through an interactive wizard
+;; @param file-path [path-string?] Path to the output file to create
+;; @param template [(or/c string? #f)] Optional template name
+;; @returns [void?]
+(define (create-llm-md-file/interactive file-path #:template [template #f])
+  (printf "~a\n" (colored-text "LLM-MD File Creation Wizard" 'bold))
+  (printf "~a\n\n" (colored-text "Let's create a new LLM-MD file together" 'green))
+
+  ;; Check if file already exists
+  (when (file-exists? file-path)
+    (printf "~a already exists. Overwrite? (y/n) " file-path)
+    (define response (read-line))
+    (unless (or (equal? response "y") (equal? response "Y"))
+      (printf "Operation cancelled.\n")
+      (exit 0)))
+
+  ;; Select provider
+  (define providers
+    (append (sort (list-custom-providers) symbol<?) (sort (hash-keys provider-configs) symbol<?)))
+  (define selected-provider (prompt-select "Select a provider:" providers 'anthropic))
+
+  ;; Select model for this provider
+  (define models
+    (append (list-custom-models selected-provider) (get-available-models selected-provider)))
+  (define default-model
+    (case selected-provider
+      [(openai) "gpt-4"]
+      [(anthropic) "claude-3-7-sonnet-20250219"]
+      [else
+       (if (pair? models)
+           (car models)
+           "")]))
+
+  (define selected-model (prompt-select "Select a model:" models default-model))
+
+  ;; Check for template and get defaults
+  (define-values (default-system-message default-user-message) (get-template-defaults template))
+
+  ;; Enter system message (with template default if applicable)
+  (define system-message (prompt-input "Enter a system message:" default-system-message))
+
+  ;; Enter initial user message (with template default if applicable)
+  (define user-message
+    (prompt-input "Enter an initial user message (leave empty for none):"
+                  (or default-user-message "")))
+
+  ;; Get model parameters
+  (define parameters (prompt-parameters selected-model))
+
+  ;; Create the file
+  (create-llm-md-file/params file-path
+                             #:provider selected-provider
+                             #:model selected-model
+                             #:system-message system-message
+                             #:user-message (if (string=? user-message "") #f user-message)
+                             #:parameters parameters
+                             #:template template)
+
+  (printf "~a: ~a\n" (colored-text "Successfully created LLM-MD file" 'green) file-path))
+
+;; @function create-llm-md-file/params
+;; @description Creates a new LLM-MD file with the specified parameters
+;; @param file-path [path-string?] Path to the output file to create
+;; @param provider [symbol?] The LLM provider to use
+;; @param model [(or/c string? #f)] The model to use, or #f for provider default
+;; @param system-message [string?] The system message
+;; @param user-message [(or/c string? #f)] Optional initial user message
+;; @param parameters [(or/c hash? #f)] Optional model parameters
+;; @param template [(or/c string? #f)] Optional template name
+;; @returns [void?]
+(define (create-llm-md-file/params file-path
+                                   #:provider [provider 'anthropic]
+                                   #:model [model #f]
+                                   #:system-message [system-message "You are a helpful assistant."]
+                                   #:user-message [user-message #f]
+                                   #:parameters [parameters #f]
+                                   #:template [template #f])
+
+  ;; Generate model URN if model is provided
+  (define model-urn
+    (if model
+        (format "urn:llm:~a:~a" provider model)
+        (format "urn:llm:~a" provider)))
+
+  ;; Format parameters as TOML if provided
+  (define parameters-toml
+    (if (and parameters (not (hash-empty? parameters)))
+        (format-hash-as-toml 'parameters parameters)
+        ""))
+
+  ;; Add template info to context if provided
+  (define template-toml
+    (if template
+        (format "template = \"~a\"\n" template)
+        ""))
+
+  ;; Create file content
+  (define content
+    (string-append "### context >>>\n"
+                   (format "system = \"~a\"\n" (escape-string system-message))
+                   (format "model = \"~a\"\n" model-urn)
+                   template-toml
+                   parameters-toml
+                   "\n"
+                   (if user-message
+                       (string-append "### user >>>\n\n" user-message "\n")
+                       "")))
+
+  ;; Write to file
+  (with-output-to-file file-path (λ () (display content)) #:exists 'replace)
+
+  ;; No need for a return value as we're printing feedback in the command handler
+  (void))
+
+;; @function prompt-select
+;; @description Prompts user to select an item from a list
+;; @param prompt [string?] The prompt message
+;; @param items [list?] List of items to select from
+;; @param default-item [any/c] Default selection if user presses enter
+;; @returns [any/c] The selected item
+(define (prompt-select prompt items default-item)
+  (printf "~a\n" prompt)
+
+  (for ([item items]
+        [i (in-naturals 1)])
+    (printf "~a. ~a~a\n"
+            i
+            item
+            (if (equal? item default-item)
+                (colored-text " (default)" 'cyan)
+                "")))
+
+  (printf "\nEnter number [default: ~a]: " (+ 1 (or (index-of items default-item) 0)))
+
+  (define input (string-trim (read-line)))
+
+  (cond
+    [(string=? input "") default-item]
+    [(regexp-match? #rx"^[0-9]+$" input)
+     (let ([n (string->number input)])
+       (if (and (> n 0) (<= n (length items)))
+           (list-ref items (sub1 n))
+           (begin
+             (printf "Invalid selection. Please try again.\n\n")
+             (prompt-select prompt items default-item))))]
+    [else
+     (printf "Invalid input. Please enter a number.\n\n")
+     (prompt-select prompt items default-item)]))
+
+;; @function prompt-input
+;; @description Prompts user for text input
+;; @param prompt [string?] The prompt message
+;; @param default [string?] Default value if user presses enter
+;; @returns [string?] The user input
+(define (prompt-input prompt default)
+  (printf "~a\n" prompt)
+  (when (not (string=? default ""))
+    (printf "[default: ~a]\n" default))
+  (printf "> ")
+
+  (define input (string-trim (read-line)))
+  (if (string=? input "") default input))
+
+;; @function prompt-parameters
+;; @description Prompts for model parameters
+;; @param model [string?] The model name
+;; @returns [hash?] Hash of parameters
+(define (prompt-parameters model)
+  (define params (make-hash))
+
+  (printf "Would you like to set model parameters? (y/n) [n]: ")
+  (define response (string-downcase (string-trim (read-line))))
+
+  (when (or (equal? response "y") (equal? response "yes"))
+    (printf "\n~a\n" (colored-text "Temperature controls response randomness (0.0-2.0)" 'cyan))
+    (printf "Enter temperature [0.7]: ")
+    (define temp-input (string-trim (read-line)))
+    (unless (string=? temp-input "")
+      (hash-set! params 'temperature (string->number temp-input)))
+
+    (printf "\n~a\n" (colored-text "Max tokens limits response length" 'cyan))
+    (printf "Enter max tokens [leave empty for default]: ")
+    (define tokens-input (string-trim (read-line)))
+    (unless (string=? tokens-input "")
+      (hash-set! params 'max_tokens (string->number tokens-input)))
+
+    (printf "\nEnable thinking capabilities? (y/n) [n]: ")
+    (define thinking-input (string-downcase (string-trim (read-line))))
+    (when (or (equal? thinking-input "y") (equal? thinking-input "yes"))
+      (define thinking-params (make-hash))
+      (hash-set! thinking-params 'enabled #t)
+
+      (printf "Enter thinking budget in tokens [4000]: ")
+      (define budget-input (string-trim (read-line)))
+      (hash-set! thinking-params
+                 'budget_tokens
+                 (if (string=? budget-input "")
+                     4000
+                     (string->number budget-input)))
+
+      (hash-set! params 'thinking thinking-params)))
+
+  params)
+
+;; @function format-hash-as-toml
+;; @description Formats a hash table as TOML-compatible string
+;; @param name [symbol?] Name of the top-level object
+;; @param hash [hash?] Hash to format
+;; @returns [string?] TOML-formatted string
+(define (format-hash-as-toml name hash)
+  (define result "parameters = {\n")
+
+  (define (hash->toml-helper h indent)
+    (define lines '())
+    (for ([(k v) (in-hash h)])
+      (define key-str
+        (if (symbol? k)
+            (symbol->string k)
+            (format "~a" k)))
+
+      (define value-str
+        (cond
+          [(hash? v) (string-append "{ " (hash->toml-helper v (+ indent 2)) " }")]
+          [(number? v) (number->string v)]
+          [(boolean? v) (if v "true" "false")]
+          [(string? v) (format "\"~a\"" (escape-string v))]
+          [else (format "\"~a\"" v)]))
+
+      (set! lines (cons (format "~a = ~a" key-str value-str) lines)))
+
+    (string-join (reverse lines) ", "))
+
+  (string-append result (hash->toml-helper hash 2) " }"))
+
+;; @function escape-string
+;; @description Escapes a string for TOML format
+;; @param str [string?] String to escape
+;; @returns [string?] Escaped string
+(define (escape-string str)
+  (regexp-replace* #rx"\"" str "\\\""))
+
+;; @function index-of
+;; @description Finds the index of an item in a list
+;; @param lst [list?] The list to search
+;; @param item [any/c] The item to find
+;; @returns [(or/c exact-nonnegative-integer? #f)] Index or #f if not found
+(define (index-of lst item)
+  (let loop ([i 0]
+             [lst lst])
+    (cond
+      [(null? lst) #f]
+      [(equal? (car lst) item) i]
+      [else (loop (add1 i) (cdr lst))])))
+
+(module+ test
+  (require rackunit)
+
+  (test-case "escape-string"
+    (check-equal? (escape-string "Hello \"world\"") "Hello \\\"world\\\""))
+
+  (test-case "format-hash-as-toml"
+    (define test-hash (make-hash))
+    (hash-set! test-hash 'temperature 0.7)
+    (hash-set! test-hash 'max_tokens 2000)
+
+    (define thinking (make-hash))
+    (hash-set! thinking 'enabled #t)
+    (hash-set! thinking 'budget_tokens 4000)
+    (hash-set! test-hash 'thinking thinking)
+
+    (define result (format-hash-as-toml 'parameters test-hash))
+    (check-true (string? result))
+    (check-true (regexp-match? #rx"temperature = 0.7" result))
+    (check-true (regexp-match? #rx"thinking = \\{" result))
+    (check-true (regexp-match? #rx"enabled = true" result))))
