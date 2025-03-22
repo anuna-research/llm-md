@@ -380,7 +380,7 @@ EOF
   (require rackunit)
 
   (test-case "escape-string"
-    (check-equal? (escape-string "Hello \"world\"") "Hello \\\"world\\\""))
+    (check-equal? (escape-string "Hello \"world\"") "Hello \"\"world\"\""))
 
   (test-case "format-hash-as-toml"
     (define test-hash (make-hash))

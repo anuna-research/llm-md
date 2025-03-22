@@ -399,7 +399,8 @@
                            [(escaped-line NEWLINE) (list $1)]
                            [(escaped-line NEWLINE escaped-lines) (cons $1 $3)])
             (escaped-line [(escaped-tokens) (string-join $1 "")])
-            (escaped-tokens [(shell-token) (list $1)])
+            (escaped-tokens [(escaped-text-token) (list $1)]
+                            [(escaped-text-token escaped-tokens) (cons $1 $2)])
             (value [(TEXT) $1] [(STRING-DELIMITER TEXT STRING-DELIMITER) $2] [(VARIABLE-NAME) $1])
             (link [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
                    (link $2
@@ -439,6 +440,29 @@
                             (shell-command $1 $3)]
                            [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)])
             (remaining-text [(shell-token) $1] [(shell-token remaining-text) (string-append $1 $2)])
+            (escaped-text-token [(TEXT) $1]
+                                [(URI) $1]
+                                [(VARIABLE-NAME) $1]
+                                [(EQUALS) "="]
+                                [(NEWLINE) "\n"]
+                                [(STRING-DELIMITER) "\""]
+                                [(LEFT-PAREN) "("]
+                                [(RIGHT-PAREN) ")"]
+                                [(LINK-START) "["]
+                                [(LINK-END) "]("]
+                                [(IMAGE-START) "!["]
+                                [(COLON) ":"]
+                                [(MESSAGE-DELIMITER) "###"]
+                                [(SEQUENTIAL-FLOW) ">>>"]
+                                [(FAN-OUT) ">>="]
+                                [(FAN-IN) "=>>"]
+                                [(COMMAND-START) "{{"]
+                                [(COMMAND-END) "}}"]
+                                [(FORCE-MODIFIER) "!!"]
+                                [(PENDING-RESPONSE) "??"]
+                                [(COMMENT-START) ";;"]
+                                [(TERMINATOR) "_"]
+                                [(SHELL-COMMAND-SEPARATOR) "$"])
             (shell-token [(TEXT) $1]
                          [(URI) $1]
                          [(VARIABLE-NAME) $1]
@@ -455,7 +479,6 @@
                          [(FAN-IN) "=>>"]
                          [(COMMAND-START) "{{"]
                          [(FORCE-MODIFIER) "!!"]
-                         [(PENDING-RESPONSE) "??"]
                          [(COMMENT-START) ";;"]
                          [(ESCAPED-TEXT) "```"]
                          [(TERMINATOR) "_"]
