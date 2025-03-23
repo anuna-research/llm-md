@@ -488,7 +488,7 @@
                          [(PENDING-RESPONSE) (pending-response)]
                          [(TERMINATOR) "_"]
                          [(SHELL-COMMAND-SEPARATOR) "$"])
-            (comment [(COMMENT-START TEXT NEWLINE) (comment $2)])
+            (comment [(COMMENT-START TEXT NEWLINE) (comment $2)] [(COMMENT-START TEXT) (comment $2)])
             (token-text [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
                         [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
                         [(LINK-START) (token->text-content 'LINK-START)]
@@ -544,6 +544,14 @@
     (check-equal? (shell-command-shell (llm-md-command-content (car result))) #f)
     (check-equal? (shell-command-command (llm-md-command-content (car result)))
                   " echo 'hello world'"))
+
+  (test-case "Parse comments"
+    (define input ";; This is a comment\nThis is normal text")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 3) ; Comment, newline, and text
+    (check-true (comment? (first result)))
+    (check-equal? (comment-text (first result)) " This is a comment")
+    (check-true (text-content? (third result))))
 
   ;; Test 2: Shell command with variable as shell
   (test-case "Parse shell command with variable"
