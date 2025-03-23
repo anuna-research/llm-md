@@ -420,6 +420,10 @@
             (llm-md-command [(COMMAND-START force-modifier? command-content COMMAND-END)
                              (llm-md-command $2 $3)])
             (force-modifier? [(FORCE-MODIFIER) #t] [() #f])
+            (control-statement [(RETURN-KEYWORD expression) (return-statement $2)]
+                               [(BREAK-KEYWORD) (break-statement)]
+                               [(CONTINUE-KEYWORD) (continue-statement)]
+                               [(INPUT-KEYWORD) (input-statement)])
             (command-content [(control-statement) $1]
                              [(assignment) $1]
                              [(variable-operation) $1]
@@ -484,9 +488,6 @@
                          [(PENDING-RESPONSE) (pending-response)]
                          [(TERMINATOR) "_"]
                          [(SHELL-COMMAND-SEPARATOR) "$"])
-            (control-statement [(RETURN-KEYWORD expression) (return-statement $2)]
-                               [(BREAK-KEYWORD) (break-statement)]
-                               [(CONTINUE-KEYWORD) (continue-statement)])
             (comment [(COMMENT-START TEXT NEWLINE) (comment $2)])
             (token-text [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
                         [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]

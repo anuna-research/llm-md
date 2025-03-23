@@ -282,6 +282,8 @@
 
 (struct continue-statement () #:transparent)
 
+(struct input-statement () #:transparent)
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Predicates and Helper Functions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -311,6 +313,7 @@
       (return-statement? x)
       (break-statement? x)
       (continue-statement? x)
+      (input-statement? x)
       (pending-response? x)
       (comment? x)
       (text-content? x)

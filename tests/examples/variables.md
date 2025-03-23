@@ -12,6 +12,12 @@ The counter is at counter.
 {{@pending = ??}}
 Waiting for: pending
 
+{{@return @name}}
+{{@break}}
+{{@continue}}
+{{@input}}
+
+
 ### Assistant >>> User
 {{@response = "Confirmed"}}
 Status: response

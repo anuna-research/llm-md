@@ -37,6 +37,7 @@
                               RETURN-KEYWORD
                               BREAK-KEYWORD
                               CONTINUE-KEYWORD
+                              INPUT-KEYWORD
                               EQUALS
                               CONTEXT
                               SPECIAL-TOKEN
@@ -101,6 +102,10 @@
    [(:: bol "###" (:* whitespace-char)) (token-MESSAGE-DELIMITER)]
    ;; Whitespace
    [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]
+   ["@return" (token-RETURN-KEYWORD)]
+   ["@break" (token-BREAK-KEYWORD)]
+   ["@continue" (token-CONTINUE-KEYWORD)]
+   ["@input" (token-INPUT-KEYWORD)]
    ;; Variable references - only tokenize as variables in user messages or agent chain mode
    [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
    [command-start (token-COMMAND-START)]
@@ -164,6 +169,7 @@
     [(RETURN-KEYWORD) "@return"]
     [(BREAK-KEYWORD) "@break"]
     [(CONTINUE-KEYWORD) "@continue"]
+    [(INPUT-KEYWORD) "@input"]
     [(EOF) ""]
     [else (error 'token->text "Unknown token type: ~a" token-type)]))
 
