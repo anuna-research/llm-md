@@ -69,17 +69,17 @@ cat > docs/version.json << EOF
 EOF
 
 # Commit the version changes
-# git add main.rkt docs/version.json
-# [ -f "info.rkt" ] && git add info.rkt
-# git commit -m "Bump version to $VERSION and update version.json"
+git add main.rkt docs/version.json
+[ -f "info.rkt" ] && git add info.rkt
+git commit -m "Bump version to $VERSION and update version.json"
 
 # Push the changes to main
-# git push origin main
+git push origin main
 
 # Create and push the tag
 echo "Creating tag v$VERSION"
-# git tag -a "v$VERSION" -m "Release v$VERSION"
-# git push origin "v$VERSION"
+git tag -a "v$VERSION" -m "Release v$VERSION"
+git push origin "v$VERSION"
 
 echo "Release v$VERSION has been created and pushed to Codeberg!"
 echo "The CI pipeline should now be building and publishing the release."
