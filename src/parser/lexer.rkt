@@ -51,7 +51,7 @@
  [command-start "{{"]
  [command-end "}}"]
  [force-modifier "!!"]
- [pending-response "??"]
+ [pending-response (:+ whitespace-char "??")]
  [comment-start ";;"]
  [escaped-text-delim "```"]
  [special-char

@@ -430,10 +430,10 @@
                              [(TEXT) (text-content $1)])
             (assignment [(VARIABLE-NAME EQUALS expression) (assignment (variable $1) '= $3)])
             (variable-operation [(VARIABLE-NAME expression) (variable-operation $1 $2)])
-            (expression [(TEXT) (text-content $1)]
+            (expression [(PENDING-RESPONSE) (pending-response)]
+                        [(TEXT) (text-content $1)]
                         [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
                         [(VARIABLE-NAME) (variable $1)]
-                        [(PENDING-RESPONSE) (pending-response)]
                         [(llm-md-command) $1])
             (shell-command [(SHELL-COMMAND-SEPARATOR remaining-text) (shell-command #f $2)]
                            [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR remaining-text)
@@ -481,6 +481,7 @@
                          [(FORCE-MODIFIER) "!!"]
                          [(COMMENT-START) ";;"]
                          [(ESCAPED-TEXT) "```"]
+                         [(PENDING-RESPONSE) (pending-response)]
                          [(TERMINATOR) "_"]
                          [(SHELL-COMMAND-SEPARATOR) "$"])
             (control-statement [(RETURN-KEYWORD expression) (return-statement $2)]
