@@ -64,7 +64,7 @@
 
 ;; Function to check for updates
 (define (check-for-updates [silent? #f])
-  (define version-check-url "https://codeberg.org/api/v1/repos/anunaresearch/llm-md/releases/latest")
+  (define version-check-url "https://codeberg.org/api/v1/repos/anuna/llm-md/releases/latest")
 
   (with-handlers ([exn:fail? (λ (e)
                                (unless silent?
@@ -80,7 +80,7 @@
         (begin
           (unless silent?
             (printf "Update available: v~a (you have v~a)\n" latest-version current-version)
-            (printf "Download from: https://codeberg.org/anunaresearch/llm-md/releases/latest\n")
+            (printf "Download from: https://codeberg.org/anuna/llm-md/releases/latest\n")
             (printf "Or run: llm-md update\n"))
           #t)
         (begin
@@ -125,13 +125,48 @@
 
   (compare-numbers v1-numbers v2-numbers))
 
-;; Function to handle update request
+;; @function perform-update
+;; @description Updates llm-md by running the official install script
+;; @return [void?] Exits the program after update attempt
 (define (perform-update)
-  (printf "Updating llm-md:\n")
-  (printf "1. Download latest release from: https://codeberg.org/anuna/llm-md/releases/latest\n")
-  (printf "2. Or use the one-line installer:\n")
-  (printf "   curl -fsSL https://llm.md/install.sh | bash\n")
-  (exit 0))
+  (displayln "Checking for updates...")
+  (define update-available (check-for-updates #f)) ; Display version messages
+
+  (unless update-available
+    (exit 0)) ; No update needed, already informed by check-for-updates
+
+  (displayln "Do you want to proceed with the update? (y/n)")
+  (define proceed (read-line))
+  (unless (or (string=? proceed "y") (string=? proceed "Y"))
+    (displayln "Update cancelled.")
+    (exit 0))
+
+  (displayln "Proceeding with update...")
+  (with-handlers ([exn:fail? (lambda (e)
+                               (displayln (format "Update failed: ~a" (exn-message e)))
+                               (displayln "You can manually update using:")
+                               (displayln "   curl -fsSL https://llm.md/install.sh | bash")
+                               (exit 1))])
+    (define update-command "curl -fsSL https://llm.md/install.sh | bash")
+    (displayln (format "Running: ~a" update-command))
+
+    ;; Run the update command
+    (define success (system update-command))
+
+    (if success
+        (displayln "Update completed successfully!")
+        (begin
+          (displayln "Update command failed. This might be due to permissions.")
+          (displayln "Do you want to try again with sudo? (y/n)")
+          (let ([response (read-line)])
+            (when (or (string=? response "y") (string=? response "Y"))
+              (displayln "Running: curl -fsSL https://llm.md/install.sh | sudo bash")
+              (let ([sudo-success (system "curl -fsSL https://llm.md/install.sh | sudo bash")])
+                (if sudo-success
+                    (displayln "Update with sudo completed successfully!")
+                    (displayln
+                     "Update command with sudo also failed. You may need to update manually.")))))))
+    (exit 0)))
 
 ;; @function parse-and-print-llm-md
 ;; @description Parses an LLM-MD file and pretty-prints its AST.
