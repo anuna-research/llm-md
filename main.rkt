@@ -518,7 +518,6 @@
                                              model
                                              #:splice-content splice-content-value)]
                             [(create)
-                             (printf "Creating LLM-MD file: ~a\n" input-file)
                              (when model
                                (printf "Using model: ~a\n" model))
 

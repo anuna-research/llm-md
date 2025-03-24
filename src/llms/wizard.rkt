@@ -113,7 +113,7 @@
 EOF
     )
 
-  (printf "~a\n" (colored-text "llm-md file creation Wizard" 'bold))
+  (printf "~a\n" (colored-text "llm-md file creation wizard (pre-alpha)" 'bold))
   (printf wizard-banner)
   (printf "~a\n\n" (colored-text "Let's create a new LLM-MD file together" 'green))
 
@@ -121,14 +121,13 @@ EOF
   (define effective-file-path
     (if (and file-path (not (string=? file-path "")))
         file-path
-        (begin
-          (printf "Enter file name or path (default: output.md): ")
-          (let* ([entered-path (read-line (current-input-port) 'any)]
-                 [path (if (string=? entered-path "") "output.md" entered-path)])
-            ;; Add .md extension if not present
-            (if (regexp-match? #rx"\\.md$" path)
-                path
-                (string-append path ".md"))))))
+        (prompt-text "Enter file name or path"
+                     "output.md"
+                     (lambda (path)
+                       ;; Add .md extension if not present
+                       (if (regexp-match? #rx"\\.md$" path)
+                           path
+                           (string-append path ".md"))))))
 
   ;; Check if file already exists
   (when (file-exists? effective-file-path)
@@ -270,6 +269,24 @@ EOF
 
   ;; No need for a return value as we're printing feedback in the command handler
   (void))
+
+;; @function prompt-text
+;; @description Prompts user for text input with optional default value and transformation
+;; @param prompt [string?] The prompt message to display
+;; @param default [string?] Default value if user presses enter
+;; @param transform [(or/c #f (-> string? string?))] Optional function to transform input
+;; @returns [string?] The processed user input
+(define (prompt-text prompt default [transform #f])
+  (printf "~a (default: ~a): \n" prompt default)
+  (flush-output) ; Ensure prompt is displayed before reading input
+  (let* ([input (let ([line (read-line (current-input-port) 'any)])
+                  (cond
+                    [(eof-object? line) ""] ; Handle EOF as empty string
+                    [else (string-trim line)]))]
+         [result (if (string=? input "") default input)])
+    (if transform
+        (transform result)
+        result)))
 
 ;; @function prompt-select
 ;; @description Prompts user to select an item from a list
