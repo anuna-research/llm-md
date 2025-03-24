@@ -66,6 +66,9 @@ llm-md - parser and evaluator for LLM-MD files
 **--check-update**
 : Check if a new version is available
 
+**--splice**=*FILE-OR-TEXT*
+: Content to splice into {{@input}} tags in the LLM-MD file
+
 # EXAMPLES
 
 Parse an LLM-MD file and print the AST:
@@ -100,6 +103,12 @@ Check for updates:
 
 Update to the latest version:
 : **llm-md update**
+
+Splice content from a file into an LLM-MD file with {{@input}} tags:
+: **llm-md evaluate input.md --splice content.txt**
+
+Use content from stdin to splice into an LLM-MD file:
+: **echo 'hello world' | llm-md evaluate input.md**
 
 # SEE ALSO
 

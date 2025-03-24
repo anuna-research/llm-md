@@ -27,6 +27,8 @@ model)
 `-v, –version`     Display the current version
 `-u, –update`     Update to the latest version
 `–check-update`     Check if a new version is available
+`–splice <file-or-text>`     Content to splice into input tags in the
+LLM-MD file
 `–help, -h`     Show this help
 Examples:
 `llm-md parse file.md`     Parse an LLM-MD file and print its AST
@@ -37,6 +39,10 @@ behavior
 `llm-md create myfile.md –template coding`     Create a new file with
 the coding template
 `llm-md validate file.md`     Check syntax without executing the file
+`llm-md evaluate file.md –splice content.txt`     Splice content from
+file into input tags
+`echo "hello world" | llm-md evaluate file.md`     Pipe content from
+stdin into input tags
 `llm-md version`     Display version information
 Multiple single-letter switches can be combined after one `-`. For
 example, `-h-` is the same as `-h –`.

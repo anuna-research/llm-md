@@ -182,6 +182,25 @@ Here are the docs;
 
 }}
 
+◊h3{Input Splicing}
+
+◊p{You can splice external content into your llm-md files using the input control statement:}
+
+◊pre{◊code[#:class "markdown"]{
+### user >>>
+Here's the text to analyze: {{@input}}
+}}
+
+◊p{To provide the input content, you can use either:}
+
+◊pre{◊code[#:class "bash"]{
+# Using the --splice flag
+llm-md evaluate input.md --splice content.txt
+
+# Or piping from stdin
+echo "This is the text to analyze" | llm-md evaluate input.md
+}}
+
 ◊h2{Multi-Agent Conversations}
 
 ◊p{Complex reasoning often benefits from multiple perspectives. llm-md allows you to create multi-agent conversations:}

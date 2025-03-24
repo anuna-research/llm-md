@@ -157,6 +157,7 @@ Common options for all commands:
 --provider anthropic           # Specify LLM provider
 --model claude-3-opus-20240229 # Specify model
 -d, --debug                    # Show detailed debug information
+--splice FILE-OR-TEXT          # Content to splice into {{@input}} tags
 ```
 
 ## Syntax Guide

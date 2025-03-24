@@ -35,7 +35,9 @@
 <br/>
 <span class="hspace">&nbsp;&nbsp;</span>Update to the latest version</p><p><span class="stt"></span><span class="stt">&ndash;</span><span class="stt">check-update</span>
 <br/>
-<span class="hspace">&nbsp;&nbsp;</span>Check if a new version is available</p><p><span class="stt"></span><span class="stt">&ndash;</span><span class="stt">help, -h</span>
+<span class="hspace">&nbsp;&nbsp;</span>Check if a new version is available</p><p><span class="stt"></span><span class="stt">&ndash;</span><span class="stt">splice &lt;file-or-text&gt;</span>
+<br/>
+<span class="hspace">&nbsp;&nbsp;</span>Content to splice into input tags in the LLM-MD file</p><p><span class="stt"></span><span class="stt">&ndash;</span><span class="stt">help, -h</span>
 <br/>
 <span class="hspace">&nbsp;&nbsp;</span>Show this help</p></blockquote><p>Examples:</p><blockquote class="SubFlow"><p><span class="stt">llm-md parse file.md</span>
 <br/>
@@ -49,7 +51,11 @@
 <br/>
 <span class="hspace">&nbsp;&nbsp;</span>Create a new file with the coding template</p><p><span class="stt">llm-md validate file.md</span>
 <br/>
-<span class="hspace">&nbsp;&nbsp;</span>Check syntax without executing the file</p><p><span class="stt">llm-md version</span>
+<span class="hspace">&nbsp;&nbsp;</span>Check syntax without executing the file</p><p><span class="stt">llm-md evaluate file.md </span><span class="stt">&ndash;</span><span class="stt">splice content.txt</span>
+<br/>
+<span class="hspace">&nbsp;&nbsp;</span>Splice content from file into input tags</p><p><span class="stt">echo "hello world" | llm-md evaluate file.md</span>
+<br/>
+<span class="hspace">&nbsp;&nbsp;</span>Pipe content from stdin into input tags</p><p><span class="stt">llm-md version</span>
 <br/>
 <span class="hspace">&nbsp;&nbsp;</span>Display version information</p></blockquote><p>Multiple single-letter switches can be combined after one <span class="stt">-</span>. For example, <span class="stt">-h-</span> is the same as <span class="stt">-h </span><span class="stt">&ndash;</span><span class="stt"></span>.</p><p><span style="font-weight: bold">Build Instructions:</span></p><p>To build the executable from source:</p><blockquote class="SCodeFlow"><table cellspacing="0" cellpadding="0" class="RktBlk"><tr><td><span class="RktSym">raco</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">pkg</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">update</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym"><span class="nobreak">-a</span></span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">&amp;&amp;</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">raco</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">pkg</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">install</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym"><span class="nobreak">--a</span>uto</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym"><span class="nobreak">--n</span>o-docs</span><span class="RktMeta"></span></td></tr><tr><td><span class="RktMeta"></span><span class="RktSym">raco</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">exe</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym"><span class="nobreak">-o</span></span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">llm-md</span><span class="RktMeta"></span><span class="hspace">&nbsp;</span><span class="RktMeta"></span><span class="RktSym">main.rkt</span><span class="RktMeta"></span></td></tr></table></blockquote><p><span style="font-weight: bold">Git repo:</span>
 <br/>

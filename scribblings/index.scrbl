@@ -133,7 +133,11 @@
     @tt{--check-update}
     @linebreak{}
     @hspace[2]Check if a new version is available
-    
+
+    @tt{--splice <file-or-text>}
+    @linebreak{}
+    @hspace[2]Content to splice into input tags in the LLM-MD file
+
     @tt{--help, -h}
     @linebreak{}
     @hspace[2]Show this help
@@ -165,6 +169,14 @@
     @tt{llm-md validate file.md}
     @linebreak{}  
     @hspace[2]Check syntax without executing the file
+
+    @tt{llm-md evaluate file.md --splice content.txt}
+    @linebreak{}
+    @hspace[2]Splice content from file into input tags
+
+    @tt{echo "hello world" | llm-md evaluate file.md}
+    @linebreak{}
+    @hspace[2]Pipe content from stdin into input tags
 
     @tt{llm-md version}
     @linebreak{}
