@@ -444,12 +444,13 @@ EOF
   params)
 
 ;; @function format-hash-as-toml
-;; @description Formats a hash table as TOML-compatible string
+;; @description Formats a hash table as TOML-compatible string on a single line
 ;; @param name [symbol?] Name of the top-level object
 ;; @param hash [hash?] Hash to format
 ;; @returns [string?] TOML-formatted string
 (define (format-hash-as-toml name hash)
-  (define result "parameters = {\n")
+  ;; Changed from "parameters = {\n" to use the name parameter without newline
+  (define result (format "~a = { " name))
 
   (define (hash->toml-helper h indent)
     (define lines '())
