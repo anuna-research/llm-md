@@ -272,3 +272,7 @@
 - Group related functionality into separate modules
 - Design reusable components with clear interfaces
 - Consider creating data structures (structs) to organize related data
+
+## 16. Misc
+
+-  define is not allowed in an expression context, use let declarations instead.

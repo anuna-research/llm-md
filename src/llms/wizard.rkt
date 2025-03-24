@@ -114,7 +114,7 @@ EOF
     )
 
   (printf "~a\n" (colored-text "llm-md file creation Wizard" 'bold))
-  (displayln wizard-banner)
+  (printf wizard-banner)
   (printf "~a\n\n" (colored-text "Let's create a new LLM-MD file together" 'green))
 
   ;; Prompt for file path if not provided
@@ -123,7 +123,7 @@ EOF
         file-path
         (begin
           (printf "Enter file name or path (default: output.md): ")
-          (let* ([entered-path (string-trim (read-line))]
+          (let* ([entered-path (read-line (current-input-port) 'any)]
                  [path (if (string=? entered-path "") "output.md" entered-path)])
             ;; Add .md extension if not present
             (if (regexp-match? #rx"\\.md$" path)
@@ -133,42 +133,77 @@ EOF
   ;; Check if file already exists
   (when (file-exists? effective-file-path)
     (printf "~a already exists. Overwrite? (y/n) " effective-file-path)
+    (flush-output)
     (define response (read-line))
     (unless (or (equal? response "y") (equal? response "Y"))
       (printf "Operation cancelled.\n")
       (exit 0)))
 
-  ;; Select provider
+  ;; Select provider with improved error handling to prevent hanging
   (define providers
-    (append (sort (list-custom-providers) symbol<?) (sort (hash-keys provider-configs) symbol<?)))
-  (define selected-provider (prompt-select "Select a provider:" providers 'anthropic))
+    (with-handlers ([exn:fail? (lambda (e)
+                                 (displayln (format "Warning: Error getting providers: ~a"
+                                                    (exn-message e)))
+                                 '())])
+      (append (with-handlers ([exn:fail? (lambda (e) '())])
+                (sort (list-custom-providers) symbol<?))
+              (with-handlers ([exn:fail? (lambda (e) '())])
+                (sort (hash-keys provider-configs) symbol<?)))))
 
-  ;; Select model for this provider
+  ;; Always ensure we have default providers even if listing fails
+  (define provider-options
+    (if (null? providers)
+        (list 'anthropic 'openai) ;; Default providers if listing fails
+        providers))
+
+  (define default-provider
+    (if (member 'anthropic provider-options)
+        'anthropic
+        (car provider-options)))
+
+  (define selected-provider (prompt-select "Select a provider:" provider-options default-provider))
+
+  ;; Select model with improved error handling
   (define models
-    (append (list-custom-models selected-provider) (get-available-models selected-provider)))
+    (with-handlers ([exn:fail? (lambda (e)
+                                 (displayln (format "Warning: Error getting models: ~a"
+                                                    (exn-message e)))
+                                 '())])
+      (append (with-handlers ([exn:fail? (lambda (e) '())])
+                (list-custom-models selected-provider))
+              (with-handlers ([exn:fail? (lambda (e) '())])
+                (get-available-models selected-provider)))))
+
+  ;; Always provide default models even if listing fails
+  (define model-options
+    (if (null? models)
+        (list (case selected-provider
+                [(openai) "gpt-4"]
+                [(anthropic) "claude-3-7-sonnet-20250219"]
+                [else "default-model"]))
+        models))
+
   (define default-model
     (case selected-provider
-      [(openai) "gpt-4"]
-      [(anthropic) "claude-3-7-sonnet-20250219"]
-      [else
-       (if (pair? models)
-           (car models)
-           "")]))
+      [(openai)
+       (if (member "gpt-4" model-options)
+           "gpt-4"
+           (car model-options))]
+      [(anthropic)
+       (if (member "claude-3-7-sonnet-20250219" model-options)
+           "claude-3-7-sonnet-20250219"
+           (car model-options))]
+      [else (car model-options)]))
 
-  (define selected-model (prompt-select "Select a model:" models default-model))
+  (define selected-model (prompt-select "Select a model:" model-options default-model))
 
-  ;; Check for template and get defaults
+  ;; Rest of the function remains unchanged
   (define-values (default-system-message default-user-message) (get-template-defaults template))
-
-  ;; Enter system message (with template default if applicable)
   (define system-message (prompt-input "Enter a system message:" default-system-message))
-
-  ;; Enter initial user message (with template default if applicable)
   (define user-message
-    (prompt-input "Enter an initial user message (leave empty for none):"
-                  (or default-user-message "")))
+    (prompt-input-multiline "Enter an initial user message (leave empty for none):"
+                            (or default-user-message "")))
 
-  ;; Get model parameters
   (define parameters (prompt-parameters selected-model))
 
   ;; Create the file
@@ -245,6 +280,11 @@ EOF
 (define (prompt-select prompt items default-item)
   (printf "~a\n" prompt)
 
+  ;; Handle empty items list gracefully
+  (when (null? items)
+    (error 'prompt-select "No items available to select from"))
+
+  ;; Print options with default highlighted
   (for ([item items]
         [i (in-naturals 1)])
     (printf "~a. ~a~a\n"
@@ -254,36 +294,96 @@ EOF
                 (colored-text " (default)" 'cyan)
                 "")))
 
-  (printf "\nEnter number [default: ~a]: " (+ 1 (or (index-of items default-item) 0)))
+  ;; Calculate default index properly
+  (let ([default-index (let ([idx (index-of items default-item)])
+                         (if idx
+                             (+ idx 1)
+                             1))])
 
-  (define input (string-trim (read-line)))
+    (printf "\nEnter number [default: ~a]: " default-index)
+    (flush-output)
 
-  (cond
-    [(string=? input "") default-item]
-    [(regexp-match? #rx"^[0-9]+$" input)
-     (let ([n (string->number input)])
-       (if (and (> n 0) (<= n (length items)))
-           (list-ref items (sub1 n))
-           (begin
-             (printf "Invalid selection. Please try again.\n\n")
-             (prompt-select prompt items default-item))))]
-    [else
-     (printf "Invalid input. Please enter a number.\n\n")
-     (prompt-select prompt items default-item)]))
+    (let ([input (let ([line (read-line (current-input-port) 'any)])
+                   (cond
+                     [(eof-object? line) ""] ; Handle EOF as empty string
+                     [else (string-trim line)]))])
+      (cond
+        [(string=? input "")
+         (if (member default-item items)
+             default-item
+             (begin
+               (printf "Default value not in list, using first item.\n")
+               (car items)))]
+        [(regexp-match? #rx"^[0-9]+$" input)
+         (let ([n (string->number input)])
+           (if (and (> n 0) (<= n (length items)))
+               (list-ref items (sub1 n))
+               (begin
+                 (printf "Invalid selection. Please try again.\n\n")
+                 (prompt-select prompt items default-item))))]
+        [else
+         (printf "Invalid input. Please enter a number.\n\n")
+         (prompt-select prompt items default-item)]))))
 
 ;; @function prompt-input
 ;; @description Prompts user for text input
 ;; @param prompt [string?] The prompt message
 ;; @param default [string?] Default value if user presses enter
 ;; @returns [string?] The user input
-(define (prompt-input prompt default)
+(define (prompt-input prompt default [multiline? #f])
+  (printf "~a\n" prompt)
+  (when (and default (not (string=? default "")))
+    (printf "[default: ~a]\n" default))
+
+  (if multiline?
+      (begin
+        (printf
+         "Enter your text (can be multiple lines, finish with a line containing only '.'):\n> ")
+        (flush-output)
+        (let ([lines '()])
+          (let read-loop ()
+            (let ([line (let ([l (read-line (current-input-port) 'any)]) (if (eof-object? l) "" l))])
+              (cond
+                [(string=? (string-trim line) ".")
+                 (let ([result (string-join (reverse lines) "\n")])
+                   (if (string=? result "") default result))]
+                [else
+                 (set! lines (cons line lines))
+                 (printf "> ")
+                 (flush-output)
+                 (read-loop)])))))
+      (begin
+        (printf "> ") ; Remove newline after prompt
+        (flush-output) ; Ensure prompt is displayed before reading input
+        (let ([input (let ([line (read-line (current-input-port) 'any)])
+                       (cond
+                         [(eof-object? line) ""] ; Handle EOF properly
+                         [else (string-trim line)]))])
+          (if (string=? input "") default input)))))
+
+;; @function prompt-input-multiline
+;; @description Prompts user for multi-line text input
+;; @param prompt [string?] The prompt message
+;; @param default [string?] Default value if user presses enter
+;; @returns [string?] The user input as a multi-line string
+(define (prompt-input-multiline prompt default)
   (printf "~a\n" prompt)
   (when (not (string=? default ""))
     (printf "[default: ~a]\n" default))
-  (printf "> ")
+  (printf "Enter your message (can be multiple lines).\nType a line with just '.' to finish:\n> ")
+  (flush-output)
 
-  (define input (string-trim (read-line)))
-  (if (string=? input "") default input))
+  (define lines '())
+  (let read-loop ()
+    (define line (read-line))
+    (cond
+      [(string=? (string-trim line) ".")
+       (let ([result (string-join (reverse lines) "\n")]) (if (string=? result "") default result))]
+      [else
+       (set! lines (cons line lines))
+       (printf "> ")
+       (flush-output)
+       (read-loop)])))
 
 ;; @function prompt-parameters
 ;; @description Prompts for model parameters
