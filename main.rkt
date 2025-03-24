@@ -210,8 +210,11 @@
                                  [output-path #f]
                                  [append-to-input? #t]
                                  [provider 'anthropic]
-                                 [model #f])
-  (->* (path-string?) ((or/c #f path-string?) boolean? symbol? (or/c #f string?)) void?)
+                                 [model #f]
+                                 #:splice-content [splice-content #f])
+  (->* (path-string?)
+       ((or/c #f path-string?) boolean? symbol? (or/c #f string?) #:splice-content (or/c #f string?))
+       void?)
 
   (unless (file-exists? file-path)
     (raise-user-error 'process-llm-md "File does not exist: ~a" file-path))
@@ -233,13 +236,20 @@
          ;; Create environment and evaluate the AST
          (define env (make-environment))
 
+         (printf "splice-content ~a \n\n\n" splice-content)
+
+         ; Set the splice content in the environment if provided
+         (when splice-content
+           (printf "Setting input variable for {{@input}} replacement: ~a\n" splice-content)
+           (set-variable! "input" splice-content env))
+
          ;; Set the provider and model in the environment
          (set-variable! "llm-provider" (symbol->string provider) env)
          (when model
            (set-variable! "llm-model" model env))
 
          ;; Evaluate the AST to get a conversation
-         (define conv (evaluate-llm-md ast env))
+         (define conv (evaluate-llm-md ast env #:input-content splice-content))
 
          ;; Try to extract model from TOML context data
          (define context-msg
@@ -369,6 +379,8 @@
   (displayln "  llm-md run file.md -o out.json   Evaluate and save to JSON")
   (displayln "  llm-md validate file.md          Check syntax without executing")
   (displayln "  llm-md file.md                   Same as 'evaluate file.md' (for compatibility)")
+  (displayln "  echo 'hello world' | llm-md input.md   Splice 'hello world' into {{@input}}")
+  (displayln "  llm-md input.md --splice hello-world.txt   Splice 'hello world' into {{@input}}")
   (displayln "")
   (displayln "For backward compatibility, flags like -p/--parse are still supported:")
   (displayln "  llm-md -p file.md                Same as 'parse file.md'"))
@@ -377,6 +389,7 @@
   (define command #f)
   (define parse-only? #f)
   (define input-file #f)
+  (define splice-content-value #f)
   (define output-file #f)
   (define no-append? #f)
   (define debug-mode? #f)
@@ -424,11 +437,30 @@
     template-name
     "Template to use (basic, chat, coding, creative)"
     (set! template template-name)]
+   [("--splice")
+    splice-content
+    "Content to splice into {{@input}} tags"
+    (set! splice-content-value splice-content)]
    #:args args
    ;; Show help if requested
    (when help-requested?
      (show-usage)
      (exit 0))
+   ;; Only check for piped stdin if no splice content provided
+   (when (and (not splice-content-value))
+     ;; Try to peek at stdin with a very short timeout
+     (define has-input?
+       (with-handlers ([exn:fail? (λ (e) #f)])
+         (define result
+           (sync/timeout 0.01
+                         (thread (λ ()
+                                   (define b (peek-byte (current-input-port)))
+                                   (and b (not (eof-object? b)))))))
+         (and result #t)))
+
+     ;; If stdin has content, read it all
+     (when has-input?
+       (set! splice-content-value (port->string (current-input-port)))))
    ;; Handle version display first
    (when (or version-mode? (and (pair? args) (equal? (car args) "version")))
      (printf "v~a\n" current-version)
@@ -475,28 +507,33 @@
      (displayln "Error: Input file is required for this command")
      (exit 1))
    ;; Process the command
-   (with-error-handling
-    (λ ()
-      (case command
-        [(parse) (parse-and-print-llm-md input-file)]
-        [(evaluate run) (process-llm-md input-file output-file (not no-append?) provider model)]
-        [(create)
-         (printf "Creating LLM-MD file: ~a\n" input-file)
-         (when model
-           (printf "Using model: ~a\n" model))
+   (with-error-handling (λ ()
+                          (case command
+                            [(parse) (parse-and-print-llm-md input-file)]
+                            [(evaluate run)
+                             (process-llm-md input-file
+                                             output-file
+                                             (not no-append?)
+                                             provider
+                                             model
+                                             #:splice-content splice-content-value)]
+                            [(create)
+                             (printf "Creating LLM-MD file: ~a\n" input-file)
+                             (when model
+                               (printf "Using model: ~a\n" model))
 
-         ;; Display template information if provided
-         (when template
-           (printf "Using template: ~a\n" template))
+                             ;; Display template information if provided
+                             (when template
+                               (printf "Using template: ~a\n" template))
 
-         ;; Create the file using the wizard
-         (create-llm-md-file/interactive input-file #:template template)]
-        [(validate)
-         (when (validate-llm-md input-file)
-           (exit 0))
-         (exit 1)]
-        [else (displayln (format "Unknown command: ~a" command))]))
-    debug-mode?)))
+                             ;; Create the file using the wizard
+                             (create-llm-md-file/interactive input-file #:template template)]
+                            [(validate)
+                             (when (validate-llm-md input-file)
+                               (exit 0))
+                             (exit 1)]
+                            [else (displayln (format "Unknown command: ~a" command))]))
+                        debug-mode?)))
 
 (module+ test
   (require rackunit)

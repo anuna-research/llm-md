@@ -90,6 +90,16 @@
     [(? continue-statement?) 'continue]
     [(? pending-response?) 'pending]
 
+    [(? input-statement?)
+     ;; Look for the input value in the environment
+     (define input-value (lookup-variable "input" env))
+     (printf "input-value ~a \n\n" input-value)
+     (if input-value
+         ;; Got an input value, check if it's a file path and read it if so
+         (read-file-content input-value)
+         ;; No input value found
+         (error 'interpret-command "No input provided. Use --splice flag or pipe input."))]
+
     [(? text-content? tc)
      (define text (text-content-text tc))
      (define trimmed (string-trim text))

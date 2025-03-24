@@ -23,8 +23,10 @@
          "environment.rkt" ; Provides environment? and make-environment
          "types.rkt") ; Provides type predicates
 
-(provide (contract-out [evaluate-llm-md (-> llm-md-file? environment? conversation?)]
-                       [conversation->json (-> conversation? string?)]))
+(provide (contract-out
+          [evaluate-llm-md
+           (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
+          [conversation->json (-> conversation? string?)]))
 
 ;; Default system message when no TOML context message is defined.
 (define default-system-message "You are a helpful AI assistant.")
@@ -48,7 +50,7 @@
 ;; @param ast A parsed LLM‑MD file (llm-md-file?)
 ;; @param env The interpreter environment (environment?)
 ;; @return A conversation? struct containing evaluated message hashes and a system message.
-(define (evaluate-llm-md ast env)
+(define (evaluate-llm-md ast env #:input-content [input-content #f])
   (unless (llm-md-file? ast)
     (error 'evaluate-llm-md "Expected llm-md-file? instance, got: ~v" ast))
   (with-new-context
@@ -106,6 +108,11 @@
 
      ;; Get the environment from the current execution context
      (define ctx-env (execution-context-variables (current-execution-context)))
+
+     ;; Set the input content if provided
+     (when input-content
+       (log-info "Setting input variable to ~a" input-content)
+       (set-variable! "input" input-content ctx-env))
 
      ;; If we have a default model URN and parameters, associate them
      (when (and default-model
