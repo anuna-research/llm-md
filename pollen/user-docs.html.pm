@@ -141,6 +141,22 @@ provider = "anthropic"
 model = "claude-3-opus-20240229"
 }}
 
+◊p{You can also import context variables from a file or an array of files using the context keyword;}
+
+◊pre{◊code[#:class "markdown"]{
+### context >>>
+lang = "llm-md"
+model = "urn:llm:anthropic:claude-3-7-sonnet-20250219"
+context = ["examples/context.md", "examples/context3.md"]
+}}
+
+◊p{Or set global context variables as valid TOML data in ~/.llmmdrc;}
+
+◊pre{◊code[#:class "markdown"]{
+system = "You are an llm-md expert"
+}}
+
+
 ◊h2{Commands and Variables}
 
 ◊p{llm-md allows you to embed commands and variables within your conversations:}
