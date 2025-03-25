@@ -12,16 +12,21 @@
 (require racket/contract
          racket/match
          racket/format
+         racket/file
+         racket/path
          json
          racket/list
          rackunit
+         toml
          "../parser/ast.rkt" ; Defines llm-md-file? and other AST predicates
+         "../parser/parser.rkt" ; For parse-llm-md
          "context.rkt" ; Provides with-new-context and current-context parameter
          "interpreter.rkt" ; Provides interpret-message, interpret-agent-chain, etc.
          "../llms/api.rkt" ; Defines conversation struct, conversation? predicate, and make-conversation
          "../llms/custom-providers.rkt"
          "environment.rkt" ; Provides environment? and make-environment
-         "types.rkt") ; Provides type predicates
+         "types.rkt" ; Provides type predicates
+         "utils.rkt")
 
 (provide (contract-out
           [evaluate-llm-md
@@ -30,6 +35,70 @@
 
 ;; Default system message when no TOML context message is defined.
 (define default-system-message "You are a helpful AI assistant.")
+
+;; Function to parse a TOML file
+(define (parse-toml-file path)
+  (if (file-exists? path)
+      (with-handlers ([exn:fail? (lambda (e)
+                                   (log-error "Error parsing TOML file ~a: ~a" path (exn-message e))
+                                   (make-hash))])
+        (define content (file->string path))
+        (log-debug "Reading TOML content from ~a" path)
+        (with-input-from-string content (λ () (parse-toml (current-input-port)))))
+      (begin
+        (log-debug "TOML file not found: ~a" path)
+        (make-hash))))
+
+;; Function to read global config from ~/.llmmdrc
+(define (read-global-config)
+  (define config-path (build-path (find-system-path 'home-dir) ".llmmdrc"))
+  (log-debug "Checking for global config at: ~a" config-path)
+  (if (file-exists? config-path)
+      (begin
+        (log-info "Found global config at: ~a" config-path)
+        (parse-toml-file config-path))
+      (begin
+        (log-debug "No global config found at: ~a" config-path)
+        (make-hash))))
+
+;; Function to parse a context file and return its TOML data
+(define (read-context-file path)
+  (log-debug "Reading context from file: ~a" path)
+  (if (file-exists? path)
+      (with-handlers ([exn:fail?
+                       (lambda (e)
+                         (log-error "Error reading context file ~a: ~a" path (exn-message e))
+                         (make-hash))])
+        (log-info "Parsing context file: ~a" path)
+        (define-values (ast start end)
+          (with-input-from-file path (lambda () (parse-llm-md (current-input-port)))))
+        (define context-msg
+          (let ([contexts (filter context-message? (llm-md-file-messages ast))])
+            (and (pair? contexts) (first contexts))))
+        (if context-msg
+            (begin
+              (log-debug "Found context message in file: ~a" path)
+              (context-message-toml-data context-msg))
+            (begin
+              (log-debug "No context message found in file: ~a" path)
+              (make-hash))))
+      (begin
+        (log-error "Context file not found: ~a" path)
+        (make-hash))))
+
+;; Function to process context files
+(define (process-context-files context-value)
+  (log-debug "Processing context value: ~a" context-value)
+  (cond
+    [(string? context-value)
+     (log-debug "Context is a single file path")
+     (list (read-context-file context-value))]
+    [(list? context-value)
+     (log-debug "Context is a list of file paths")
+     (map read-context-file context-value)]
+    [else
+     (log-debug "Context value is not a string or list, ignoring")
+     '()]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Function: evaluate-llm-md
@@ -53,6 +122,7 @@
 (define (evaluate-llm-md ast env #:input-content [input-content #f])
   (unless (llm-md-file? ast)
     (error 'evaluate-llm-md "Expected llm-md-file? instance, got: ~v" ast))
+
   (with-new-context
    "global"
    (lambda ()
@@ -72,11 +142,57 @@
           (hash-ref hash (symbol->string key))]
          [else default]))
 
-     ;; Extract system message with improved robustness
+     ;; Get the environment from the current execution context
+     (define ctx-env (execution-context-variables (current-execution-context)))
+
+     ;; Set the input content if provided
+     (when input-content
+       (log-info "Setting input variable to ~a" input-content)
+       (set-variable! "input" input-content ctx-env))
+
+     ;; 1. Load global config from ~/.llmmdrc (lowest priority)
+     (log-debug "Loading global configuration")
+     (define global-config (read-global-config))
+     (for ([(key value) (in-hash global-config)])
+       (define var-name
+         (if (symbol? key)
+             (symbol->string key)
+             key))
+       (log-debug "Setting global variable: ~a = ~a" var-name value)
+       (set-variable! var-name value ctx-env))
+
+     ;; 2. Load context files if specified (medium priority)
+     (when context-msg
+       (define context-value (get-hash-value (context-message-toml-data context-msg) "context" #f))
+       (when context-value
+         (log-info "Found 'context' key in context message: ~a" context-value)
+         (define context-configs (process-context-files context-value))
+         (for ([config context-configs])
+           (for ([(key value) (in-hash config)])
+             (define var-name
+               (if (symbol? key)
+                   (symbol->string key)
+                   key))
+             (log-debug "Setting variable from context file: ~a = ~a" var-name value)
+             (set-variable! var-name value ctx-env)))))
+
+     ;; 3. Set all local context variables (highest priority)
+     (when context-msg
+       (log-debug "Setting local context variables")
+       (for ([(key value) (in-hash (context-message-toml-data context-msg))])
+         (define var-name
+           (if (symbol? key)
+               (symbol->string key)
+               key))
+         ;; Skip the 'context' key as it's not a direct variable
+         (unless (or (equal? var-name "context") (equal? var-name 'context))
+           (log-debug "Setting local variable: ~a = ~a" var-name value)
+           (set-variable! var-name value ctx-env))))
+
+     ;; Continue with existing system message extraction and processing
      (define system-msg
        (if context-msg
            (let ([toml-data (context-message-toml-data context-msg)])
-             ;; For debugging - print the TOML data structure
              (log-debug "TOML data: ~a" toml-data)
 
              (define system-value (get-hash-value toml-data "system" ""))
@@ -89,13 +205,12 @@
                [else default-system-message]))
            default-system-message))
 
-     ;; Register providers from context
+     ;; The rest of the original function remains unchanged...
      (when context-msg
        (with-handlers ([exn:fail? (lambda (e)
                                     (log-error "Error registering custom providers: ~a"
                                                (exn-message e))
                                     #f)])
-         ;; Extract and register all providers and models in the context
          (extract-providers-from-context (context-message-toml-data context-msg))))
 
      ;; Get explicitly specified model from context
@@ -105,9 +220,6 @@
      ;; Get any parameters specified for the default model
      (define default-model-parameters
        (get-hash-value (and context-msg (context-message-toml-data context-msg)) "parameters" #f))
-
-     ;; Get the environment from the current execution context
-     (define ctx-env (execution-context-variables (current-execution-context)))
 
      ;; Set the input content if provided
      (when input-content
