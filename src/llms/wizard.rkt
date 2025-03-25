@@ -429,7 +429,7 @@ EOF
     (define thinking-input (string-downcase (string-trim (read-line))))
     (when (or (equal? thinking-input "y") (equal? thinking-input "yes"))
       (define thinking-params (make-hash))
-      (hash-set! thinking-params 'enabled #t)
+      (hash-set! thinking-params 'type "enabled")
 
       (printf "Enter thinking budget in tokens [4000]: ")
       (define budget-input (string-trim (read-line)))
