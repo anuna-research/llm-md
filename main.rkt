@@ -64,24 +64,22 @@
 
 ;; Function to check for updates
 (define (check-for-updates [silent? #f])
-  (define version-check-url "https://codeberg.org/api/v1/repos/anuna/llm-md/releases/latest")
+  (define version-check-url "https://llm.md/version.json")
 
   (with-handlers ([exn:fail? (λ (e)
                                (unless silent?
                                  (eprintf "Failed to check for updates: ~a\n" (exn-message e)))
                                #f)])
-    (define release-info
+    (define version-json
       (string->jsexpr (port->string (get-pure-port (string->url version-check-url)))))
 
-    (define latest-version
-      (let ([tag (hash-ref release-info "tag_name" #f)]) (and tag (regexp-replace #rx"^v" tag ""))))
+    (define latest-version (hash-ref version-json "version" #f))
 
     (if (and latest-version (version<? current-version latest-version))
         (begin
           (unless silent?
             (printf "Update available: v~a (you have v~a)\n" latest-version current-version)
-            (printf "Download from: https://codeberg.org/anuna/llm-md/releases/latest\n")
-            (printf "Or run: llm-md update\n"))
+            (printf "Run: llm-md update\n"))
           #t)
         (begin
           (unless silent?
