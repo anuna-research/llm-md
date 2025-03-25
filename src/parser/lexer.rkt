@@ -48,7 +48,7 @@
 (define-lex-abbrevs
  [newline-char (:or #\newline #\return)]
  [digit (:/ "0" "9")]
- [identifier-char (union lower-case upper-case digit (:or #\_ #\-))]
+ [identifier-char (union lower-case upper-case digit (:or #\_ #\- #\.))]
  [command-start "{{"]
  [command-end "}}"]
  [force-modifier "!!"]

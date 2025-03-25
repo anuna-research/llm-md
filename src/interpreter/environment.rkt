@@ -74,11 +74,75 @@
 (define (get-env-metadata env key [default #f])
   (hash-ref (environment-bindings env) key default))
 
+;; @function access-nested-value
+;; @description Access a nested value in a data structure using dot notation
+;; @param base-value The base value/structure
+;; @param path The dot-separated path to access
+;; @return The nested value or #f if not found
+(define (access-nested-value base-value path)
+  (cond
+    ;; If path is empty, return the base value
+    [(string=? path "") base-value]
+
+    ;; If base value is a hash table, look up the next part
+    [(hash? base-value)
+     (define dot-match (regexp-match-positions "\\." path))
+     (define dot-position (and dot-match (caar dot-match)))
+     (define next-key
+       (if dot-position
+           (substring path 0 dot-position)
+           path))
+     (define rest-path
+       (if dot-position
+           (substring path (add1 dot-position))
+           ""))
+     (cond
+       ;; Try string key
+       [(hash-ref base-value next-key #f)
+        =>
+        (lambda (val) (access-nested-value val rest-path))]
+
+       ;; Try symbol key
+       [(hash-ref base-value (string->symbol next-key) #f)
+        =>
+        (lambda (val) (access-nested-value val rest-path))]
+
+       ;; Not found
+       [else #f])]
+
+    ;; If base value is a list or vector, try to access by index
+    [(or (list? base-value) (vector? base-value))
+     (define dot-match (regexp-match-positions "\\." path))
+     (define dot-position (and dot-match (caar dot-match)))
+     (define index-str
+       (if dot-position
+           (substring path 0 dot-position)
+           path))
+     (define rest-path
+       (if dot-position
+           (substring path (add1 dot-position))
+           ""))
+     ;; Try to convert index string to number
+     (define index (string->number index-str))
+     (if (and index (exact-nonnegative-integer? index))
+         (let ([element (if (list? base-value)
+                            (and (< index (length base-value)) (list-ref base-value index))
+                            (and (< index (vector-length base-value))
+                                 (vector-ref base-value index)))])
+           (if element
+               (access-nested-value element rest-path)
+               #f))
+         #f)]
+
+    ;; Base value is not a hash or list/vector, can't access nested value
+    [else #f]))
+
 ;; @function lookup-variable
 ;; @description Looks up a variable in the environment chain
 ;; @param name The variable name to look up
 ;; @param env The environment to start searching from
 ;; @return The variable's value or #f if not found
+;; Update the lookup-variable function to handle dot notation
 (define (lookup-variable name env)
   (printf "lookup-variable called with name: ~a\n" name)
 
@@ -96,13 +160,26 @@
                              (equal? (car pair) ENV-TIMESTAMP-KEY))))
                   (hash->list (environment-bindings env))))
 
+  ;; Check if we have a dot notation access
+  (define dot-match (regexp-match-positions "\\." name))
+  (define dot-position (and dot-match (caar dot-match)))
+
   (define result
-    (cond
-      [(hash-ref (environment-bindings env) name #f)
-       =>
-       values]
-      [(environment-parent env) (lookup-variable name (environment-parent env))]
-      [else #f]))
+    (if dot-position
+        ;; Handle dot notation
+        (let* ([base-name (substring name 0 dot-position)]
+               [rest-path (substring name (add1 dot-position))]
+               [base-value (lookup-variable base-name env)])
+          (if base-value
+              (access-nested-value base-value rest-path)
+              #f))
+        ;; Regular variable lookup
+        (cond
+          [(hash-ref (environment-bindings env) name #f)
+           =>
+           values]
+          [(environment-parent env) (lookup-variable name (environment-parent env))]
+          [else #f])))
 
   (printf "lookup-variable result for ~a: ~a\n" name result)
   result)
