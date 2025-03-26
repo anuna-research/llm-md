@@ -378,139 +378,140 @@
                                    start-pos
                                    end-pos))))
    ;; Grammar rules.
-   (grammar (user-message-content [(content-items) $1])
-            (content-items [() '()] [(content-item content-items) (cons $1 $2)])
-            ;; Structured syntax
-            (content-item [(link) $1]
-                          [(image) $1]
-                          [(llm-md-command) $1]
-                          [(comment) $1]
-                          [(ESCAPED-TEXT escaped-content ESCAPED-TEXT) (escaped-text $2)]
-                          ;; Simple text content
-                          [(TEXT) (text-content $1)]
-                          [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
-                          [(NEWLINE) (newline-content)]
-                          [(URI) (text-content $1)]
-                          [(VARIABLE-NAME) (text-content (string-append "@" $1))]
-                          ;; Fallback for special tokens using a separate non-terminal
-                          [(token-text) $1])
-            (escaped-content [(escaped-lines) (string-join $1 "\n")])
-            (escaped-lines [(escaped-line) (list $1)]
-                           [(escaped-line NEWLINE) (list $1)]
-                           [(escaped-line NEWLINE escaped-lines) (cons $1 $3)])
-            (escaped-line [(escaped-tokens) (string-join $1 "")])
-            (escaped-tokens [(escaped-text-token) (list $1)]
-                            [(escaped-text-token escaped-tokens) (cons $1 $2)])
-            (value [(TEXT) $1] [(STRING-DELIMITER TEXT STRING-DELIMITER) $2] [(VARIABLE-NAME) $1])
-            (link [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
-                   (link $2
-                         $4
-                         #f)]
-                  [(LINK-START TEXT LINK-END URI TEXT RIGHT-PAREN)
-                   (link $2
-                         $4
-                         $5)]
-                  [(LINK-START LINK-END URI RIGHT-PAREN)
-                   (link ""
-                         $3
-                         #f)])
-            (image [(IMAGE-START TEXT LINK-END URI RIGHT-PAREN) (image $2 $4 #f)]
-                   [(IMAGE-START TEXT LINK-END URI TEXT RIGHT-PAREN) (image $2 $4 $5)]
-                   [(IMAGE-START LINK-END URI RIGHT-PAREN) (image "" $3 #f)])
-            (llm-md-command [(COMMAND-START force-modifier? command-content COMMAND-END)
-                             (llm-md-command $2 $3)])
-            (force-modifier? [(FORCE-MODIFIER) #t] [() #f])
-            (control-statement [(RETURN-KEYWORD expression) (return-statement $2)]
-                               [(BREAK-KEYWORD) (break-statement)]
-                               [(CONTINUE-KEYWORD) (continue-statement)]
-                               [(INPUT-KEYWORD) (input-statement)])
-            (command-content [(control-statement) $1]
-                             [(assignment) $1]
-                             [(variable-operation) $1]
-                             [(shell-command) $1]
-                             [(PENDING-RESPONSE) (pending-response)]
-                             [(comment) $1]
-                             [(VARIABLE-NAME) (variable $1)]
-                             [(TEXT) (text-content $1)])
-            (assignment [(VARIABLE-NAME EQUALS expression) (assignment (variable $1) '= $3)])
-            (variable-operation [(VARIABLE-NAME expression) (variable-operation $1 $2)])
-            (expression [(PENDING-RESPONSE) (pending-response)]
-                        [(TEXT) (text-content $1)]
-                        [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
-                        [(VARIABLE-NAME) (variable $1)]
-                        [(llm-md-command) $1])
-            (shell-command [(SHELL-COMMAND-SEPARATOR remaining-text) (shell-command #f $2)]
-                           [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR remaining-text)
-                            (shell-command $1 $3)]
-                           [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)])
-            (remaining-text [(shell-token) $1] [(shell-token remaining-text) (string-append $1 $2)])
-            (escaped-text-token [(TEXT) $1]
-                                [(URI) $1]
-                                [(VARIABLE-NAME) $1]
-                                [(EQUALS) "="]
-                                [(NEWLINE) "\n"]
-                                [(STRING-DELIMITER) "\""]
-                                [(LEFT-PAREN) "("]
-                                [(RIGHT-PAREN) ")"]
-                                [(LINK-START) "["]
-                                [(LINK-END) "]("]
-                                [(IMAGE-START) "!["]
-                                [(COLON) ":"]
-                                [(INPUT-KEYWORD) "@input"]
-                                [(RETURN-KEYWORD) "@return"]
-                                [(BREAK-KEYWORD) "@break"]
-                                [(CONTINUE-KEYWORD) "@continue"]
-                                [(MESSAGE-DELIMITER) "###"]
-                                [(SEQUENTIAL-FLOW) ">>>"]
-                                [(FAN-OUT) ">>="]
-                                [(FAN-IN) "=>>"]
-                                [(COMMAND-START) "{{"]
-                                [(COMMAND-END) "}}"]
-                                [(FORCE-MODIFIER) "!!"]
-                                [(PENDING-RESPONSE) "??"]
-                                [(COMMENT-START) ";;"]
-                                [(TERMINATOR) "_"]
-                                [(SHELL-COMMAND-SEPARATOR) "$"])
-            (shell-token [(TEXT) $1]
-                         [(URI) $1]
-                         [(VARIABLE-NAME) $1]
-                         [(EQUALS) "="]
-                         [(NEWLINE) "\n"]
-                         [(STRING-DELIMITER) "\""]
-                         [(LEFT-PAREN) "("]
-                         [(RIGHT-PAREN) ")"]
-                         [(LINK-START) "["]
-                         [(LINK-END) "]("]
-                         [(COLON) ":"]
-                         [(SEQUENTIAL-FLOW) ">>>"]
-                         [(FAN-OUT) ">>="]
-                         [(FAN-IN) "=>>"]
-                         [(COMMAND-START) "{{"]
-                         [(FORCE-MODIFIER) "!!"]
-                         [(COMMENT-START) ";;"]
-                         [(ESCAPED-TEXT) "```"]
-                         [(PENDING-RESPONSE) (pending-response)]
-                         [(TERMINATOR) "_"]
-                         [(SHELL-COMMAND-SEPARATOR) "$"])
-            (comment [(COMMENT-START TEXT NEWLINE) (comment $2)] [(COMMENT-START TEXT) (comment $2)])
-            (token-text [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
-                        [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
-                        [(LINK-START) (token->text-content 'LINK-START)]
-                        [(LINK-END) (token->text-content 'LINK-END)]
-                        [(IMAGE-START) (token->text-content 'IMAGE-START)]
-                        [(COLON) (token->text-content 'COLON)]
-                        [(EQUALS) (token->text-content 'EQUALS)]
-                        [(MESSAGE-DELIMITER) (token->text-content 'MESSAGE-DELIMITER)]
-                        [(FAN-OUT) (token->text-content 'FAN-OUT)]
-                        [(FAN-IN) (token->text-content 'FAN-IN)]
-                        [(SEQUENTIAL-FLOW) (token->text-content 'SEQUENTIAL-FLOW)]
-                        [(COMMAND-START) (token->text-content 'COMMAND-START)]
-                        [(COMMAND-END) (token->text-content 'COMMAND-END)]
-                        [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]
-                        [(PENDING-RESPONSE) (token->text-content 'PENDING-RESPONSE)]
-                        [(COMMENT-START) (token->text-content 'COMMENT-START)]
-                        [(TERMINATOR) (token->text-content 'TERMINATOR)]
-                        [(SHELL-COMMAND-SEPARATOR) (token->text-content 'SHELL-COMMAND-SEPARATOR)]))))
+   (grammar
+    (user-message-content [(content-items) $1])
+    (content-items [() '()] [(content-item content-items) (cons $1 $2)])
+    ;; Structured syntax
+    (content-item [(link) $1]
+                  [(image) $1]
+                  [(llm-md-command) $1]
+                  [(comment) $1]
+                  [(ESCAPED-TEXT escaped-content ESCAPED-TEXT) (escaped-text $2)]
+                  ;; Simple text content
+                  [(TEXT) (text-content $1)]
+                  [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+                  [(NEWLINE) (newline-content)]
+                  [(URI) (text-content $1)]
+                  [(VARIABLE-NAME) (text-content (string-append "@" $1))]
+                  ;; Fallback for special tokens using a separate non-terminal
+                  [(token-text) $1])
+    (escaped-content [(escaped-lines) (string-join $1 "\n")])
+    (escaped-lines [(escaped-line) (list $1)]
+                   [(escaped-line NEWLINE) (list $1)]
+                   [(escaped-line NEWLINE escaped-lines) (cons $1 $3)])
+    (escaped-line [(escaped-tokens) (string-join $1 "")])
+    (escaped-tokens [(escaped-text-token) (list $1)]
+                    [(escaped-text-token escaped-tokens) (cons $1 $2)])
+    (value [(TEXT) $1] [(STRING-DELIMITER TEXT STRING-DELIMITER) $2] [(VARIABLE-NAME) $1])
+    (link [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
+           (link $2
+                 $4
+                 #f)]
+          [(LINK-START TEXT LINK-END URI TEXT RIGHT-PAREN)
+           (link $2
+                 $4
+                 $5)]
+          [(LINK-START LINK-END URI RIGHT-PAREN)
+           (link ""
+                 $3
+                 #f)])
+    (image [(IMAGE-START TEXT LINK-END image-source RIGHT-PAREN) (image $2 $4 #f)]
+           [(IMAGE-START TEXT LINK-END image-source TEXT RIGHT-PAREN) (image $2 $4 $5)]
+           [(IMAGE-START LINK-END image-source RIGHT-PAREN) (image "" $3 #f)])
+    (image-source [(URI) $1] [(TEXT) $1] [(VARIABLE-NAME) (variable $1)] [(llm-md-command) $1])
+    (llm-md-command [(COMMAND-START force-modifier? command-content COMMAND-END)
+                     (llm-md-command $2 $3)])
+    (force-modifier? [(FORCE-MODIFIER) #t] [() #f])
+    (control-statement [(RETURN-KEYWORD expression) (return-statement $2)]
+                       [(BREAK-KEYWORD) (break-statement)]
+                       [(CONTINUE-KEYWORD) (continue-statement)]
+                       [(INPUT-KEYWORD) (input-statement)])
+    (command-content [(control-statement) $1]
+                     [(assignment) $1]
+                     [(variable-operation) $1]
+                     [(shell-command) $1]
+                     [(PENDING-RESPONSE) (pending-response)]
+                     [(comment) $1]
+                     [(VARIABLE-NAME) (variable $1)]
+                     [(TEXT) (text-content $1)])
+    (assignment [(VARIABLE-NAME EQUALS expression) (assignment (variable $1) '= $3)])
+    (variable-operation [(VARIABLE-NAME expression) (variable-operation $1 $2)])
+    (expression [(PENDING-RESPONSE) (pending-response)]
+                [(TEXT) (text-content $1)]
+                [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+                [(VARIABLE-NAME) (variable $1)]
+                [(llm-md-command) $1])
+    (shell-command [(SHELL-COMMAND-SEPARATOR remaining-text) (shell-command #f $2)]
+                   [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)]
+                   [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)])
+    (remaining-text [(shell-token) $1] [(shell-token remaining-text) (string-append $1 $2)])
+    (escaped-text-token [(TEXT) $1]
+                        [(URI) $1]
+                        [(VARIABLE-NAME) $1]
+                        [(EQUALS) "="]
+                        [(NEWLINE) "\n"]
+                        [(STRING-DELIMITER) "\""]
+                        [(LEFT-PAREN) "("]
+                        [(RIGHT-PAREN) ")"]
+                        [(LINK-START) "["]
+                        [(LINK-END) "]("]
+                        [(IMAGE-START) "!["]
+                        [(COLON) ":"]
+                        [(INPUT-KEYWORD) "@input"]
+                        [(RETURN-KEYWORD) "@return"]
+                        [(BREAK-KEYWORD) "@break"]
+                        [(CONTINUE-KEYWORD) "@continue"]
+                        [(MESSAGE-DELIMITER) "###"]
+                        [(SEQUENTIAL-FLOW) ">>>"]
+                        [(FAN-OUT) ">>="]
+                        [(FAN-IN) "=>>"]
+                        [(COMMAND-START) "{{"]
+                        [(COMMAND-END) "}}"]
+                        [(FORCE-MODIFIER) "!!"]
+                        [(PENDING-RESPONSE) "??"]
+                        [(COMMENT-START) ";;"]
+                        [(TERMINATOR) "_"]
+                        [(SHELL-COMMAND-SEPARATOR) "$"])
+    (shell-token [(TEXT) $1]
+                 [(URI) $1]
+                 [(VARIABLE-NAME) $1]
+                 [(EQUALS) "="]
+                 [(NEWLINE) "\n"]
+                 [(STRING-DELIMITER) "\""]
+                 [(LEFT-PAREN) "("]
+                 [(RIGHT-PAREN) ")"]
+                 [(LINK-START) "["]
+                 [(LINK-END) "]("]
+                 [(COLON) ":"]
+                 [(SEQUENTIAL-FLOW) ">>>"]
+                 [(FAN-OUT) ">>="]
+                 [(FAN-IN) "=>>"]
+                 [(COMMAND-START) "{{"]
+                 [(FORCE-MODIFIER) "!!"]
+                 [(COMMENT-START) ";;"]
+                 [(ESCAPED-TEXT) "```"]
+                 [(PENDING-RESPONSE) (pending-response)]
+                 [(TERMINATOR) "_"]
+                 [(SHELL-COMMAND-SEPARATOR) "$"])
+    (comment [(COMMENT-START TEXT NEWLINE) (comment $2)] [(COMMENT-START TEXT) (comment $2)])
+    (token-text [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
+                [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
+                [(LINK-START) (token->text-content 'LINK-START)]
+                [(LINK-END) (token->text-content 'LINK-END)]
+                [(IMAGE-START) (token->text-content 'IMAGE-START)]
+                [(COLON) (token->text-content 'COLON)]
+                [(EQUALS) (token->text-content 'EQUALS)]
+                [(MESSAGE-DELIMITER) (token->text-content 'MESSAGE-DELIMITER)]
+                [(FAN-OUT) (token->text-content 'FAN-OUT)]
+                [(FAN-IN) (token->text-content 'FAN-IN)]
+                [(SEQUENTIAL-FLOW) (token->text-content 'SEQUENTIAL-FLOW)]
+                [(COMMAND-START) (token->text-content 'COMMAND-START)]
+                [(COMMAND-END) (token->text-content 'COMMAND-END)]
+                [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]
+                [(PENDING-RESPONSE) (token->text-content 'PENDING-RESPONSE)]
+                [(COMMENT-START) (token->text-content 'COMMENT-START)]
+                [(TERMINATOR) (token->text-content 'TERMINATOR)]
+                [(SHELL-COMMAND-SEPARATOR) (token->text-content 'SHELL-COMMAND-SEPARATOR)]))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Test module
