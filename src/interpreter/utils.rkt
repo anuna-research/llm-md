@@ -452,14 +452,7 @@
 (define (make-scope parent-env)
   (make-environment parent-env))
 
-;; @function base64-encode
-;; @description Encodes bytes to base64
-;; @param data The bytes to encode
-;; @return Bytes containing the base64 encoded data
-(define (base64-encode data)
-  (base64-encode-stream data #""))
-
-;; @function image-path-to-base64
+;; @function image-path->base64
 ;; @description Converts an image path to base64 encoding if it's a local file
 ;; @param url The image URL or file path
 ;; @return Either the original URL or a base64 data URL with MIME type
@@ -483,13 +476,20 @@
          (with-handlers ([exn:fail? (λ (e)
                                       (log-error "Error reading image file: ~a" (exn-message e))
                                       url)])
-           ;; Read the file and convert to base64
+           ;; Read the file and convert directly to base64 (no streaming)
            (define file-bytes (file->bytes path))
-           (define base64-str (bytes->string/utf-8 (base64-encode file-bytes)))
+           (define base64-str (bytes->string/utf-8 (base64-encode file-bytes #"")))
 
-           ;; Determine MIME type from file extension
+           ;; Properly handle file extension which could be a byte string or string
+           (define extension (path-get-extension path))
+           (define extension-str
+             (if (bytes? extension)
+                 (bytes->string/utf-8 extension)
+                 extension))
+
+           ;; Determine MIME type from file extension string
            (define mime-type
-             (case (string->symbol (path-get-extension path))
+             (case (string->symbol (substring extension-str 1))
                [(png) "image/png"]
                [(jpg jpeg) "image/jpeg"]
                [(gif) "image/gif"]

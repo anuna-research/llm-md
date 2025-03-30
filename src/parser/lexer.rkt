@@ -43,7 +43,7 @@
                               SPECIAL-TOKEN
                               EOF))
 
-(define-tokens value-tokens (TEXT URI VARIABLE-NAME))
+(define-tokens value-tokens (TEXT URI PATH VARIABLE-NAME))
 
 (define-lex-abbrevs
  [newline-char (:or #\newline #\return)]
@@ -93,7 +93,12 @@
            uri-path-rootless
            uri-path-empty))]
  ;; Define beginning-of-line pattern - match nothing or newline before
- [bol (:: (:* (:or #\newline #\return)))])
+ [bol (:: (:* (:or #\newline #\return)))]
+ [filename-char (:or (:/ "a" "z") (:/ "A" "Z") (:/ "0" "9") #\- #\_ #\. #\+)]
+ [path-segment (:: (:+ filename-char) (:* (:: "/" (:+ filename-char))))]
+ [relative-path-with-prefix (:: (:or "./" "../") (:* filename-char) (:* (:: "/" (:* filename-char))))]
+ [absolute-path (:: "/" (:* filename-char) (:* (:: "/" (:* filename-char))))]
+ [simple-path-with-slash (:: (:+ filename-char) (:+ (:: "/" (:+ filename-char))))])
 
 (define (llm-md-lexer)
   (lexer-src-pos
@@ -129,6 +134,10 @@
    ["=>>" (token-FAN-IN)]
    ;; URIs and other text
    [uri (token-URI lexeme)]
+   ;; File paths with different patterns
+   [relative-path-with-prefix (token-PATH lexeme)]
+   [absolute-path (token-PATH lexeme)]
+   [simple-path-with-slash (token-PATH lexeme)]
    [(:+ (:- identifier-char)) (token-TEXT lexeme)]
    [safe-text (token-TEXT lexeme)]
    [any-char (token-TEXT lexeme)]))

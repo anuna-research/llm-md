@@ -233,15 +233,35 @@
                         (let* ([attrs (cadr item)]
                                [url-orig (cadr (assoc 'url attrs))]
                                [url (image-path->base64 url-orig)])
-                          (if (string-prefix? url "data:image/")
+                          (if (string-prefix? url "data:")
                               ;; Handle base64 data URLs
-                              (let* ([parts (string-split url ";")]
-                                     [mime-type (substring (car parts) (string-length "data:"))]
-                                     [base64-data (substring (cadr parts) (string-length "base64,"))])
+                              (let* (;; Split by semicolon to separate MIME type and data
+                                     [parts (string-split url ";")]
+
+                                     ;; Extract MIME type part
+                                     [mime-part (car parts)]
+
+                                     ;; Remove "data:" prefix from MIME type
+                                     [mime-type (if (string-prefix? mime-part "data:")
+                                                    (substring mime-part (string-length "data:"))
+                                                    mime-part)]
+
+                                     ;; Get base64 data part
+                                     [base64-part (if (> (length parts) 1)
+                                                      (cadr parts)
+                                                      "")]
+                                     ;; Extract actual base64 data
+                                     [base64-data (if (string-prefix? base64-part "base64,")
+                                                      (substring base64-part
+                                                                 (string-length "base64,"))
+                                                      base64-part)])
+
+                                ;; Create the image object for Anthropic
                                 (hash 'type
                                       "image"
                                       'source
                                       (hash 'type "base64" 'media_type mime-type 'data base64-data)))
+
                               ;; Handle regular URLs
                               (hash 'type "image" 'source (hash 'type "url" 'url url))))
 

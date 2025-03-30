@@ -418,7 +418,7 @@
     (image [(IMAGE-START TEXT LINK-END image-source RIGHT-PAREN) (image $2 $4 #f)]
            [(IMAGE-START TEXT LINK-END image-source TEXT RIGHT-PAREN) (image $2 $4 $5)]
            [(IMAGE-START LINK-END image-source RIGHT-PAREN) (image "" $3 #f)])
-    (image-source [(URI) $1] [(TEXT) $1] [(VARIABLE-NAME) (variable $1)] [(llm-md-command) $1])
+    (image-source [(URI) $1] [(PATH) $1] [(VARIABLE-NAME) (variable $1)] [(llm-md-command) $1])
     (llm-md-command [(COMMAND-START force-modifier? command-content COMMAND-END)
                      (llm-md-command $2 $3)])
     (force-modifier? [(FORCE-MODIFIER) #t] [() #f])
