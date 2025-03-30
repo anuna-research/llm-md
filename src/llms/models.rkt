@@ -21,6 +21,8 @@
   ;; OpenAI Models
   (hash "gpt-4"
         8192
+        "gpt-4o-2024-08-06"
+        128000
         "gpt-4-turbo-preview"
         128000
         "gpt-3.5-turbo"
@@ -76,6 +78,8 @@
         (model-pricing 0.03 0.06 'USD)
         "gpt-4-turbo-preview"
         (model-pricing 0.01 0.03 'USD)
+        "gpt-4o-2024-08-06"
+        (model-pricing 0.025 0.1 'USD)
         "gpt-3.5-turbo"
         (model-pricing 0.0005 0.0015 'USD)
         "o3-mini-2025-01-31"
@@ -108,6 +112,7 @@
 (define provider-models
   (hash 'openai
         '("gpt-4" "gpt-4-turbo-preview"
+                  "gpt-4o-2024-08-06"
                   "gpt-3.5-turbo"
                   "o3-mini-2025-01-31"
                   "gpt-4o-mini-2024-07-18"
