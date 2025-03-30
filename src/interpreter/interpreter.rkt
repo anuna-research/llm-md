@@ -308,7 +308,7 @@
                   '(link (@ (text "text") (url "url") (title "title"))))
 
     (check-equal? (interpret-content-item (image "alt" "url" "title") env)
-                  '(image (@ (alt "alt") (url "url") (title "title"))))
+                  '(image ((alt "alt") (url "url") (title "title"))))
 
     (check-equal? (interpret-content-item (newline-content) env) "\n"))
 
