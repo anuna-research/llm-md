@@ -334,12 +334,12 @@
      ;; Make conversation using the message hashes and system message.
      (make-conversation message-hashes system-msg))))
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Function: conversation->json
 ;;
 ;; @description
 ;;   Converts a conversation struct into a JSON string with keys "messages" and
-;;   "system_message".
+;;   "system_message". Ensures all image elements are properly serialized.
 ;;
 ;; @param conv A conversation struct (conversation?)
 ;; @return A string? containing the JSON representation of conv.
@@ -347,8 +347,58 @@
 (define (conversation->json conv)
   (unless (conversation? conv)
     (error 'conversation->json "Expected conversation? instance, got: ~v" conv))
+
+  ;; Process messages to ensure any 'image symbols are converted to serializable format
+  (define processed-messages
+    (for/list ([msg (conversation-messages conv)])
+      (define role (hash-ref msg 'role))
+      (define content (hash-ref msg 'content))
+
+      ;; If content is a list that might contain 'image elements, process it
+      (define processed-content
+        (if (list? content)
+            (for/list ([item content])
+              (cond
+                ;; Convert SXML image to hash format
+                [(and (list? item) (eq? (car item) 'image))
+                 (let* ([attrs (cadr item)]
+                        [url-attr (assoc 'url attrs)]
+                        [url-orig (and url-attr (cadr url-attr))]
+                        [alt-attr (assoc 'alt attrs)]
+                        [alt-text (and alt-attr
+                                       (cadr alt-attr)
+                                       (not (string=? (cadr alt-attr) ""))
+                                       (cadr alt-attr))]
+                        [title-attr (assoc 'title attrs)]
+                        [title-text (and title-attr (cadr title-attr))])
+                   ;; Create a serializable hash
+                   (hash 'type
+                         "image_reference"
+                         'url
+                         (or url-orig "")
+                         'alt
+                         (or alt-text "Image")
+                         'title
+                         (or title-text "")))]
+
+                ;; Already in hash format
+                [(and (hash? item)
+                      (or (equal? (hash-ref item 'type #f) "image")
+                          (equal? (hash-ref item 'type #f) "image_url")))
+                 item]
+
+                ;; Other types
+                [else item]))
+
+            ;; Not a list, return as is
+            content))
+
+      ;; Create a new message hash with processed content
+      (hash 'role role 'content processed-content)))
+
+  ;; Now create JSON with processed messages
   (jsexpr->string
-   (hash 'messages (conversation-messages conv) 'system_message (conversation-system-message conv))))
+   (hash 'messages processed-messages 'system_message (conversation-system-message conv))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Unit Tests
