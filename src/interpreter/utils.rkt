@@ -3,12 +3,14 @@
 (require racket/contract
          racket/match
          racket/exn
+         net/base64
          "types.rkt"
          "environment.rkt"
          "../parser/ast.rkt")
 
 ;; Provide utilities with proper contracts
 (provide with-profiling
+         format-mixed-content
          (contract-out [format-error-message (-> (or/c exn? string?) boolean? string?)]
                        [display-error (-> (or/c exn? string?) boolean? void?)]
                        [with-error-handling (-> (-> any) boolean? any)]
@@ -30,7 +32,49 @@
                        [cleanup-agent-states! (-> void?)]
                        [touch-agent-state! (-> agent-state? void?)]
                        ;; Environment utilities
-                       [make-scope (-> environment? environment?)]))
+                       [make-scope (-> environment? environment?)]
+                       [image-path->base64 (-> string? string?)]))
+
+;; @function format-mixed-content
+;; @description Formats mixed content (text and images) for display
+;; @param content The content to format
+;; @return A string representation of the content
+(define (format-mixed-content content)
+  (cond
+    [(list? content)
+     (string-join
+      (for/list ([item content])
+        (cond
+          ;; Handle OpenAI image format
+          [(and (hash? item) (equal? (hash-ref item 'type #f) "image_url"))
+           (format "![Image](~a)" (hash-ref (hash-ref item 'image_url) 'url))]
+
+          ;; Handle Anthropic image format
+          [(and (hash? item) (equal? (hash-ref item 'type #f) "image"))
+           (let ([source (hash-ref item 'source)])
+             (if (equal? (hash-ref source 'type) "url")
+                 (format "![Image](~a)" (hash-ref source 'url))
+                 ;; For base64 images, create a data URL
+                 (format "![Image](data:~a;base64,~a)"
+                         (hash-ref source 'media_type)
+                         (hash-ref source 'data))))]
+
+          ;; Handle text content
+          [(and (hash? item) (equal? (hash-ref item 'type #f) "text")) (hash-ref item 'text "")]
+
+          ;; Handle SXML format images
+          [(and (list? item) (eq? (car item) 'image))
+           (define attrs (cadr item))
+           (define url (cadr (assoc 'url attrs)))
+           (define alt (or (cadr (assoc 'alt attrs #f)) "Image"))
+           (format "![~a](~a)" alt url)]
+
+          ;; Default case
+          [else (format "~a" item)]))
+      "\n")]
+
+    [(string? content) content]
+    [else (format "~a" content)]))
 
 ;; ANSI color codes
 (define color-codes
@@ -407,6 +451,58 @@
 ;; Environment utilities
 (define (make-scope parent-env)
   (make-environment parent-env))
+
+;; @function base64-encode
+;; @description Encodes bytes to base64
+;; @param data The bytes to encode
+;; @return Bytes containing the base64 encoded data
+(define (base64-encode data)
+  (base64-encode-stream data #""))
+
+;; @function image-path-to-base64
+;; @description Converts an image path to base64 encoding if it's a local file
+;; @param url The image URL or file path
+;; @return Either the original URL or a base64 data URL with MIME type
+(define (image-path->base64 url)
+  (cond
+    ;; If it's already a data URL, return as is
+    [(string-prefix? url "data:image/") url]
+
+    ;; If it's an HTTP(S) URL, return as is
+    [(or (string-prefix? url "http://") (string-prefix? url "https://")) url]
+
+    ;; Check if it's a local file path
+    [else
+     (define path
+       (cond
+         [(string-prefix? url "./") (build-path (current-directory) (substring url 2))]
+         [(string-prefix? url "/") url]
+         [else (build-path (current-directory) url)]))
+
+     (if (file-exists? path)
+         (with-handlers ([exn:fail? (λ (e)
+                                      (log-error "Error reading image file: ~a" (exn-message e))
+                                      url)])
+           ;; Read the file and convert to base64
+           (define file-bytes (file->bytes path))
+           (define base64-str (bytes->string/utf-8 (base64-encode file-bytes)))
+
+           ;; Determine MIME type from file extension
+           (define mime-type
+             (case (string->symbol (path-get-extension path))
+               [(png) "image/png"]
+               [(jpg jpeg) "image/jpeg"]
+               [(gif) "image/gif"]
+               [(webp) "image/webp"]
+               [else "application/octet-stream"]))
+
+           ;; Return data URL
+           (format "data:~a;base64,~a" mime-type base64-str))
+
+         ;; If file doesn't exist, return the original URL
+         (begin
+           (log-warning "Image file not found: ~a" path)
+           url))]))
 
 ;; Unit tests
 (module+ test

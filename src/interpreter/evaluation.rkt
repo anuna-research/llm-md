@@ -299,22 +299,37 @@
                                   (second result)
                                   "")])
            ;; Build each message hash with a role and content.
-           (hash 'role
-                 (cond
-                   [(list? agent-part) (string-downcase (car agent-part))]
-                   [(symbol? agent-part) (string-downcase (symbol->string agent-part))]
-                   [else (string-downcase (format "~a" agent-part))])
-                 'content
-                 (if (list? content-part)
-                     (string-join (map (lambda (x)
-                                         (if (string? x)
-                                             x
-                                             (format "~a" x)))
-                                       (flatten content-part))
-                                  " ")
-                     (if (string? content-part)
-                         content-part
-                         (format "~a" content-part)))))))
+           (define role
+             (cond
+               [(list? agent-part) (string-downcase (car agent-part))]
+               [(symbol? agent-part) (string-downcase (symbol->string agent-part))]
+               [else (string-downcase (format "~a" agent-part))]))
+
+           ;; Handle content which might contain images
+           (define processed-content
+             (cond
+               ;; If content is a list with image elements, keep it as a list for providers
+               [(and (list? content-part)
+                     (ormap (λ (item)
+                              (or (and (list? item) (eq? (car item) 'image))
+                                  (and (hash? item)
+                                       (or (equal? (hash-ref item 'type #f) "image")
+                                           (equal? (hash-ref item 'type #f) "image_url")))))
+                            content-part))
+                content-part]
+               ;; Convert simple text to string
+               [(list? content-part)
+                (string-join (map (lambda (x)
+                                    (if (string? x)
+                                        x
+                                        (format "~a" x)))
+                                  (flatten content-part))
+                             " ")]
+               [(string? content-part) content-part]
+               [else (format "~a" content-part)]))
+
+           ;; Create the message hash
+           (hash 'role role 'content processed-content))))
 
      ;; Make conversation using the message hashes and system message.
      (make-conversation message-hashes system-msg))))

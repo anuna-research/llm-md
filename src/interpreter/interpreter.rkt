@@ -107,11 +107,27 @@
      (process-link text url title env)]
 
     [(image alt url title)
-     `(image (@ (alt ,alt)
-                (url ,url)
-                ,@(if title
-                      `((title ,title))
-                      '())))]
+     ;; Ensure URL is properly resolved
+     (define resolved-url
+       (cond
+         [(string? url) url]
+         [(variable? url)
+          (define var-value (lookup-variable (variable-id url) env))
+          (if (string? var-value)
+              var-value
+              (format "~a" var-value))]
+         [(llm-md-command? url)
+          (define cmd-result
+            (interpret-command (llm-md-command-content url) (llm-md-command-force-modifier? url) env))
+          (if (string? cmd-result)
+              cmd-result
+              (format "~a" cmd-result))]
+         [else (format "~a" url)]))
+
+     `(image ((alt ,alt) (url ,resolved-url)
+                         ,@(if title
+                               `((title ,title))
+                               '())))]
 
     [(llm-md-command force? content)
      (printf "Interpreting command: ~a, ~a, ~a \n" content force? env)

@@ -193,7 +193,10 @@
   (-> conversation? string?)
   (string-join (for/list ([msg (conversation-messages conv)]
                           #:when (equal? (hash-ref msg 'role) "assistant"))
-                 (format "\n\n### Assistant >>>\n\n~a\n" (hash-ref msg 'content)))
+                 ;; Handle content which might be a list with images
+                 (define content (hash-ref msg 'content))
+                 (define formatted-content (format-mixed-content content))
+                 (format "\n\n### Assistant >>>\n\n~a\n" formatted-content))
                ""))
 
 ;; @function process-llm-md

@@ -7,6 +7,7 @@
 
 (require "types.rkt"
          "models.rkt"
+         "../interpreter/utils.rkt"
          racket/pretty
          racket/contract)
 
@@ -142,12 +143,34 @@
             (or model "gpt-4")
             'messages
             (cons (hash 'role "system" 'content system-message)
-                  ;; Add this mapping to ensure roles are proper strings
+                  ;; Process messages with potential image content
                   (for/list ([msg messages])
-                    (hash 'role
-                          (if (equal? (hash-ref msg 'role) "assistant") "assistant" "user")
-                          'content
-                          (hash-ref msg 'content))))))
+                    (define role (if (equal? (hash-ref msg 'role) "assistant") "assistant" "user"))
+                    (define content (hash-ref msg 'content))
+                    (cond
+                      ;; Check if content contains images or is a mixed array of content
+                      [(and (list? content)
+                            (ormap (λ (item) (and (list? item) (eq? (car item) 'image))) content))
+                       ;; Format as content array with images
+                       (hash 'role
+                             role
+                             'content
+                             (for/list ([item content])
+                               (if (and (list? item) (eq? (car item) 'image))
+                                   ;; Format image object
+                                   (let* ([attrs (cadr item)]
+                                          [url-orig (cadr (assoc 'url attrs))]
+                                          [url (image-path->base64 url-orig)])
+                                     (hash 'type "image_url" 'image_url (hash 'url url)))
+                                   ;; Text content
+                                   (hash 'type
+                                         "text"
+                                         'text
+                                         (if (string? item)
+                                             item
+                                             (format "~a" item))))))]
+                      ;; Regular text content
+                      [else (hash 'role role 'content content)])))))
     (λ (response)
       (define message (hash-ref (car (hash-ref response 'choices)) 'message))
       (hash-ref message 'content))
@@ -185,18 +208,52 @@
             "anthropic-version: 2023-06-01"))
     ;; Enhanced request formatting
     (λ (messages system-message model)
-      (hash 'model
-            (or model "claude-3-5-sonnet-20241022")
-            'max_tokens
-            4096
-            'system
-            system-message
-            'messages
-            (for/list ([msg messages])
-              (hash 'role
-                    (if (equal? (hash-ref msg 'role) "assistant") "assistant" "user")
-                    'content
-                    (hash-ref msg 'content)))))
+      (hash
+       'model
+       (or model "claude-3-5-sonnet-20241022")
+       'max_tokens
+       4096
+       'system
+       system-message
+       'messages
+       (for/list ([msg messages])
+         (define role (if (equal? (hash-ref msg 'role) "assistant") "assistant" "user"))
+         (define content (hash-ref msg 'content))
+         (cond
+           ;; Check for image content
+           [(and (list? content)
+                 (ormap (λ (item) (and (list? item) (eq? (car item) 'image))) content))
+            ;; Format multimodal content
+            (hash 'role
+                  role
+                  'content
+                  (for/list ([item content])
+                    (if (and (list? item) (eq? (car item) 'image))
+                        ;; Process image
+                        (let* ([attrs (cadr item)]
+                               [url-orig (cadr (assoc 'url attrs))]
+                               [url (image-path->base64 url-orig)])
+                          (if (string-prefix? url "data:image/")
+                              ;; Handle base64 data URLs
+                              (let* ([parts (string-split url ";")]
+                                     [mime-type (substring (car parts) (string-length "data:"))]
+                                     [base64-data (substring (cadr parts) (string-length "base64,"))])
+                                (hash 'type
+                                      "image"
+                                      'source
+                                      (hash 'type "base64" 'media_type mime-type 'data base64-data)))
+                              ;; Handle regular URLs
+                              (hash 'type "image" 'source (hash 'type "url" 'url url))))
+
+                        ;; Process text
+                        (hash 'type
+                              "text"
+                              'text
+                              (if (string? item)
+                                  item
+                                  (format "~a" item))))))]
+           ;; Regular text content
+           [else (hash 'role role 'content content)]))))
     ;; Response parsing logic with thinking content included
     (λ (response)
       (cond
