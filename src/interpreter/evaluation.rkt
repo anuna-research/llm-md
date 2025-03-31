@@ -64,23 +64,25 @@
 ;; Function to parse a context file and return its TOML data
 (define (read-context-file path)
   (log-debug "Reading context from file: ~a" path)
-  (if (file-exists? path)
+  (define file-path (resolve-file-path path))
+
+  (if file-path
       (with-handlers ([exn:fail?
                        (lambda (e)
-                         (log-error "Error reading context file ~a: ~a" path (exn-message e))
+                         (log-error "Error reading context file ~a: ~a" file-path (exn-message e))
                          (make-hash))])
-        (log-info "Parsing context file: ~a" path)
+        (log-info "Parsing context file: ~a" file-path)
         (define-values (ast start end)
-          (with-input-from-file path (lambda () (parse-llm-md (current-input-port)))))
+          (with-input-from-file file-path (lambda () (parse-llm-md (current-input-port)))))
         (define context-msg
           (let ([contexts (filter context-message? (llm-md-file-messages ast))])
             (and (pair? contexts) (first contexts))))
         (if context-msg
             (begin
-              (log-debug "Found context message in file: ~a" path)
+              (log-debug "Found context message in file: ~a" file-path)
               (context-message-toml-data context-msg))
             (begin
-              (log-debug "No context message found in file: ~a" path)
+              (log-debug "No context message found in file: ~a" file-path)
               (make-hash))))
       (begin
         (log-error "Context file not found: ~a" path)
@@ -188,6 +190,18 @@
          (unless (or (equal? var-name "context") (equal? var-name 'context))
            (log-debug "Setting local variable: ~a = ~a" var-name value)
            (set-variable! var-name value ctx-env))))
+
+     ;; Check for root_dir variable
+     (define root-dir (get-hash-value (context-message-toml-data context-msg) "root-dir" #f))
+     (when (and root-dir (string? root-dir))
+       (log-info "Setting root directory to: ~a" root-dir)
+       ;; Convert relative path to absolute if needed
+       (define absolute-root-dir
+         (if (relative-path? root-dir)
+             (path->string (simplify-path (build-path (current-directory) root-dir) #f))
+             (path->string (simplify-path (string->path root-dir) #f))))
+       ;; Set the parameter for the whole application
+       (current-root-directory absolute-root-dir))
 
      ;; Continue with existing system message extraction and processing
      (define system-msg

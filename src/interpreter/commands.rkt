@@ -175,41 +175,21 @@
     [(not (string? value)) value] ;; Return non-string values unchanged
 
     [else
-     (define cwd (current-directory))
-     (printf "read-file-content: Current directory is ~a\n" (path->string cwd))
      (printf "read-file-content: Attempting to read file: ~a\n" value)
 
-     ;; Calculate paths to try (as strings to avoid path->string issues)
-     (define paths-to-try
-       ;; Try exact path as given
-       (list value
-             ;; Try relative path based on current directory
-             (if (string-prefix? value "./")
-                 (path->string (build-path cwd (substring value 2)))
-                 (path->string (build-path cwd value)))
-             ;; Try path in examples directory
-             (path->string (build-path cwd
-                                       "examples"
-                                       (if (string-prefix? value "./")
-                                           (substring value 2)
-                                           value)))))
+     ;; Try to resolve the file path
+     (define file-path (resolve-file-path value))
 
-     ;; Try each path
-     (define result
-       (for/first ([path (in-list paths-to-try)]
-                   #:when (file-exists? path))
-         (printf "read-file-content: Found file at: ~a\n" path)
+     (if file-path
          (with-handlers ([exn:fail? (λ (e)
                                       (printf "read-file-content: Error reading file: ~a\n"
                                               (exn-message e))
                                       #f)])
-           (file->string path))))
-
-     ;; Return content or original value
-     (if result
-         (begin
-           (printf "read-file-content: Successfully read ~a characters\n" (string-length result))
-           result)
+           (define content (file->string file-path))
+           (printf "read-file-content: Successfully read ~a characters from ~a\n"
+                   (string-length content)
+                   file-path)
+           content)
          (begin
            (printf "read-file-content: No file found, returning original value\n")
            value))]))

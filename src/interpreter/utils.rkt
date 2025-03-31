@@ -11,6 +11,8 @@
 ;; Provide utilities with proper contracts
 (provide with-profiling
          format-mixed-content
+         current-root-directory
+         resolve-file-path
          (contract-out [format-error-message (-> (or/c exn? string?) boolean? string?)]
                        [display-error (-> (or/c exn? string?) boolean? void?)]
                        [with-error-handling (-> (-> any) boolean? any)]
@@ -34,6 +36,41 @@
                        ;; Environment utilities
                        [make-scope (-> environment? environment?)]
                        [image-path->base64 (-> string? string?)]))
+
+;; Parameter for current root directory (defaults to current directory)
+(define current-root-directory (make-parameter (current-directory)))
+
+;; @function resolve-file-path
+;; @description Resolves a file path considering both root directory and current directory
+;; @param path [path-string?] Path to resolve
+;; @return [or/c path-string? #f] Resolved path or #f if not found
+(define (resolve-file-path path)
+  (define cwd (current-directory))
+  (define root-dir (current-root-directory))
+
+  ;; Calculate paths to try
+  (define paths-to-try
+    ;; Try exact path as given
+    (list path
+          ;; Try paths relative to root directory
+          (if (string-prefix? path "./")
+              (path->string (build-path root-dir (substring path 2)))
+              (path->string (build-path root-dir path)))
+          ;; Try relative path based on current directory
+          (if (string-prefix? path "./")
+              (path->string (build-path cwd (substring path 2)))
+              (path->string (build-path cwd path)))
+          ;; Try path in examples directory
+          (path->string (build-path cwd
+                                    "examples"
+                                    (if (string-prefix? path "./")
+                                        (substring path 2)
+                                        path)))))
+
+  ;; Try each path and return the first that exists
+  (for/first ([p (in-list paths-to-try)]
+              #:when (file-exists? p))
+    p))
 
 ;; @function format-mixed-content
 ;; @description Formats mixed content (text and images) for display
@@ -466,16 +503,16 @@
 
     ;; Check if it's a local file path
     [else
-     (define path
-       (cond
-         [(string-prefix? url "./") (build-path (current-directory) (substring url 2))]
-         [(string-prefix? url "/") url]
-         [else (build-path (current-directory) url)]))
+     ;; Use our resolve-file-path function to try different paths
+     (define path-str (resolve-file-path url))
 
-     (if (file-exists? path)
+     (if path-str
          (with-handlers ([exn:fail? (λ (e)
                                       (log-error "Error reading image file: ~a" (exn-message e))
                                       url)])
+           ;; Convert path string to path object
+           (define path (string->path path-str))
+
            ;; Read the file and convert directly to base64 (no streaming)
            (define file-bytes (file->bytes path))
            (define base64-str (bytes->string/utf-8 (base64-encode file-bytes #"")))
@@ -501,7 +538,7 @@
 
          ;; If file doesn't exist, return the original URL
          (begin
-           (log-warning "Image file not found: ~a" path)
+           (log-warning "Image file not found: ~a" url)
            url))]))
 
 ;; Unit tests
