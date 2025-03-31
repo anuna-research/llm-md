@@ -446,6 +446,7 @@
                    [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)])
     (remaining-text [(shell-token) $1] [(shell-token remaining-text) (string-append $1 $2)])
     (escaped-text-token [(TEXT) $1]
+                        [(PATH) $1]
                         [(URI) $1]
                         [(VARIABLE-NAME) $1]
                         [(EQUALS) "="]
