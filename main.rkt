@@ -23,7 +23,8 @@
          "./src/llms/custom-providers.rkt"
          "./src/interpreter/utils.rkt"
          "./src/interpreter/evaluation.rkt"
-         "./src/interpreter/environment.rkt")
+         "./src/interpreter/environment.rkt"
+         "./src/interpreter/patch.rkt")
 
 (provide (contract-out [parse-and-print-llm-md (-> path-string? void?)]
                        [process-llm-md (->* (path-string?) ((or/c #f path-string?) boolean?) void?)]
@@ -528,6 +529,13 @@
 
                              ;; Create the file using the wizard
                              (create-llm-md-file/interactive input-file #:template template)]
+                            [(apply)
+                             (when input-file
+                               (apply-changes-from-conversation input-file))]
+                            [(revert)
+                             (if (and (> (length args) 1) (file-exists? (cadr args)))
+                                 (revert-changes-from-conversation input-file (cadr args))
+                                 (revert-changes-from-conversation input-file))]
                             [(validate)
                              (when (validate-llm-md input-file)
                                (exit 0))
