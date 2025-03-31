@@ -7,13 +7,13 @@ llm-md provides a structured, readable way to define and manage interactions wit
 
 ◊h2{Introduction}
 
-llm-md is a domain-specific language for defining, orchestrating, and analyzing conversations with Large Language Models. With a clean, text-based syntax that builds on familiar markdown conventions, llm-md makes it easy to create sophisticated AI interactions providing access to system and network resources, while keeping prompts and conversations clean and manageable.
+llm-md is a domain-specific language for defining, orchestrating, and analyzing conversations with Large Language Models. llm-md provides  access to system and network resources, while keeping prompts and conversations clean and manageable.
 
 ◊margin{llm-md maintains a clean separation between conversation content and structural flow.}
 
 ◊p{llm-md allows you to:}
 ◊ul{
-  ◊li{Define agent-based conversations with multiple participants}
+  ◊li{Define agent-based conversations with multiple agents}
   ◊li{Splice resources from your system or from the network into your conversations}
   ◊li{Orchestrate message flow between agents}
   ◊li{Manage context, state, and variables throughout conversations}
@@ -23,6 +23,14 @@ llm-md is a domain-specific language for defining, orchestrating, and analyzing 
 
 
 ◊h2{Installation}
+
+◊h3{Install Script (Linux/macOS)}
+
+◊p{Use our one-line installation script:}
+
+◊pre{◊code[#:class "bash"]{
+curl -fsSL https://llm.md/install.sh | bash
+}}
 
 ◊h3{Build from Source}
 
@@ -35,22 +43,18 @@ raco pkg update -a && raco pkg install --auto --no-docs
 raco exe -o llm-md main.rkt
 }}
 
-◊h3{Install Script (Linux/macOS)}
-
-◊p{Use our one-line installation script:}
-
-◊pre{◊code[#:class "bash"]{
-curl -fsSL https://llm.md/install.sh | bash
-}}
 
 
 ◊h2{Basic Usage}
 
 ◊p{A simple llm-md file contains three types of  messages within a conversation; context, user, and agent}
 
+◊margin{llm-md supports model urns in the form: llm:<provider>:<model>}
+    
 ◊pre{◊code[#:class "markdown"]{
 ### context >>>
 system = "You are a geography expert"
+model = "urn:llm:anthropic:claude-3-7-sonnet-20250219"
 
 ### user >>>
 What is the capital of France?
@@ -64,33 +68,10 @@ Paris is the capital of France.
 ◊margin{By default, responses append to your input file, preserving the conversation history.}
 
 ◊pre{◊code[#:class "bash"]{
-llm-md evaluate simple.md
+llm-md simple.md
 }}
 
-◊p{This processes the file and sends the user message to the LLM, which generates the assistant's response and appends it to your file.}
-
-◊h2{Design Philosophy}
-
-◊p{Unlike conventional approaches that treat Large Language Models (LLMs) as oracles delivering ready-made answers, llm-md conceptualizes them as sophisticated tools requiring metacognitive awareness and deliberate interaction to yield optimal results. llm-md functions as a specialized language designed to construct reusable problem-solving patterns by enabling users to create AI workflows tailored specifically to their unique requirements.}
-
-◊margin{Metacognition—thinking about thinking—is central to llm-md's approach to AI interaction.}
-
-◊p{At its core, llm-md embraces principles of metacognition by making explicit what is often implicit in LLM interactions and hidden as 'magic'. Structuring agent conversations externally represents different thinking approaches, encouraging reflection on problems from multiple perspectives with llm-md files as an artefact. Problem solving patterns can be shared amongst peers as flat files.}
-
-◊p{The design of llm-md prioritizes three key principles:}
-
-◊ul{
-  
-  ◊li{◊strong{Process Transparency}: Unlike standard LLM interfaces that hide the machinery of thought, or disregard the intermediate steps to a solution, llm-md exposes thinking processes through its syntax, commands, and flow control}
-  
-  ◊li{◊strong{Separation of Concerns}: llm-md cleanly separates content from structure, logic from presentation, and configuration from execution—mirroring metacognitive discipline}
-  
-  ◊li{◊strong{Active Construction}: Users are transformed from passive consumers to active constructors, articulating information flow, reasoning processes, and contextual frameworks}
-}
-
-◊p{By treating LLMs as tools rather than black boxes, llm-md helps users become more aware of their own thinking processes, maintain control over their AI interactions, and meaningfully reflect on the outcomes.}
-
-◊p{llm-md is free, open-source software with no vendor affiliations. We've designed it to be interoperable, with minimal dependencies on existing software. We believe in a future where AI technology is widely accessible and empowers individuals rather than limiting them.}
+◊p{This parses the file as llm-md, evaluates the AST, and sends the user message to the LLM, appending the response to the file.}
 
 ◊h2{Core Concepts}
 
@@ -168,8 +149,12 @@ system = "You are an llm-md expert"
 ◊margin{Variables make prompts more reusable and parametrizable.}
 
 ◊pre{◊code[#:class "markdown"]{
+### context >>>
+lang = "llm-md"
+model = "urn:llm:openai:gpt-4o-2024-08-06"
+topic = "enterprise racket"
+
 ### user >>>
-{{@topic = "climate change"}}
 Tell me about {{@topic}}
 }}
 
@@ -181,7 +166,9 @@ Tell me about {{@topic}}
 
 ◊pre{◊code[#:class "markdown"]{
 ### user >>>
-Let's analyze this file: {{@shell $ cat data.csv}}
+Can you make my src code more "enterprise racket"?
+
+{{$ (tree src; tree -if src | grep -E '\.rkt$' | grep -v '\..*\..*$' | while IFS= read -r file; do echo -e "\n\n===== FILE: $file =====\n"; cat "$file"; done)}}
 }}
 
 ◊h3{Links}
@@ -196,6 +183,25 @@ Please tell me how to use this llm-md cli?
 Here are the docs;
 [llmd-docs](https://llm.md/user-docs)
 
+}}
+
+◊h3{Images}
+    
+◊p{Include image files or image URLs into user-messages}
+
+◊pre{◊code[#:class "markdown"]{
+### user >>>
+
+Which logo says "enterprise racket" best?
+
+option 1:
+![new logo](./logos/anuna-logo-4.png)
+
+or;
+
+option 2:
+![current logo design](https://anuna.io/anuna-logo-3.jpg)
+    
 }}
 
 ◊h3{Input Splicing}
@@ -331,5 +337,339 @@ Examples:
   llm-md file.md               Process file with default settings
 }}
 
+◊h2{Design Philosophy}
+
+◊margin{Metacognition—thinking about thinking—is central to llm-md's approach to AI interaction.}
+
+◊p{At its core, llm-md embraces principles of metacognition by making explicit what is often implicit in LLM interactions and hidden as 'magic'. Structuring agent conversations externally represents different thinking approaches, encouraging reflection on problems from multiple perspectives with llm-md files as an artefact. Problem solving patterns can be shared amongst peers as flat files.}
+
+◊p{The design of llm-md prioritizes three key principles:}
+
+◊ul{
+  
+  ◊li{◊strong{Process Transparency}: Unlike standard LLM interfaces that hide the machinery of thought, or disregard the intermediate steps to a solution, llm-md exposes thinking processes through its syntax, commands, and flow control}
+  
+  ◊li{◊strong{Separation of Concerns}: llm-md cleanly separates content from structure, logic from presentation, and configuration from execution—mirroring metacognitive discipline}
+  
+  ◊li{◊strong{Active Construction}: Users are transformed from passive consumers to active constructors, articulating information flow, reasoning processes, and contextual frameworks}
+}
+
+◊p{By treating LLMs as tools rather than black boxes, llm-md helps users become more aware of their own thinking processes, maintain control over their AI interactions, and meaningfully reflect on the outcomes.}
+
+◊p{llm-md is free, open-source software with no vendor affiliations. We've designed it to be interoperable, with minimal dependencies on existing software.}
+
+◊p{We believe in a future where AI technology is widely accessible and empowers individuals rather than limiting them.}
+
+
+◊h3{Emacs integration}
+
+◊p{Add this snippet to your init.el, then press F7 to evaluate the active llm-md file buffer:}
+
+◊pre{◊code[#:class "elisp"]{
+;; First, ensure exec-path-from-shell is installed
+(unless (package-installed-p 'exec-path-from-shell)
+  (package-install 'exec-path-from-shell))
+
+;; Initialize exec-path-from-shell
+(require 'exec-path-from-shell)
+(exec-path-from-shell-initialize)
+
+;; Import all LLM provider API keys
+(dolist (env-var '(
+                  ;; Major providers
+                  "OPENAI_API_KEY"
+                  "ANTHROPIC_API_KEY"
+                  "GOOGLE_API_KEY"
+                  
+                  ;; Azure OpenAI
+                  "AZURE_OPENAI_API_KEY"
+                  "AZURE_OPENAI_RESOURCE"
+                  "AZURE_OPENAI_DEPLOYMENT"
+                  "AZURE_OPENAI_API_VERSION"
+                  
+                  ;; Other providers
+                  "COHERE_API_KEY"
+                  "MISTRAL_API_KEY"
+                  "TOGETHER_API_KEY"
+                  "PERPLEXITY_API_KEY"
+                  "NOMIC_API_KEY" 
+                  "AI21_API_KEY"
+                  "STABILITY_API_KEY"
+                  "DEEPINFRA_API_KEY"
+                  "OLLAMA_API_KEY"
+                  "LEMONFOX_API_KEY"
+                  "MOONSHOT_API_KEY"
+                  "SILICONFLOW_API_KEY"
+                  "DEEPBRICKS_API_KEY"
+                  "VOYAGE_API_KEY"
+                  "NOVITA_API_KEY"))
+  (exec-path-from-shell-copy-env env-var))
+
+(defun llm-md-evaluate-buffer ()
+  "Evaluate the current buffer with llm-md and refresh to show results."
+  (interactive)
+  
+  ;; Check if buffer is modified and save if needed
+  (when (and (buffer-modified-p)
+             (y-or-n-p "Buffer has been modified. Save first? "))
+    (save-buffer))
+  
+  ;; Get the current buffer's file name
+  (let ((file-name (buffer-file-name)))
+    (if file-name
+        (progn
+          ;; Warn if not a markdown file
+          (when (not (string-match-p "\\.md$" file-name))
+            (if (y-or-n-p "File doesn't appear to be a markdown file. Continue anyway? ")
+                nil  ; Continue
+              (message "Operation cancelled.")
+              (keyboard-quit)))
+          
+          ;; Show a message to indicate processing
+          (message "Running llm-md on %s..." file-name)
+          
+          ;; Call llm-md evaluate on the file, capturing output in a buffer
+          (let ((output-buffer (get-buffer-create "*llm-md output*")))
+            (with-current-buffer output-buffer
+              (erase-buffer))
+            
+            ;; Run the command and capture output
+            (if (= 0 (call-process "llm-md" nil output-buffer t "evaluate" file-name))
+                (progn
+                  ;; Refresh the buffer to show updated content
+                  (let ((auto-revert-query nil)) ; Don't ask about reverting
+                    (revert-buffer t t t))
+                  ;; Show completion message
+                  (message "llm-md evaluation completed successfully."))
+              
+              ;; If there was an error, show the output buffer
+              (display-buffer output-buffer)
+              (message "llm-md evaluation failed. See output buffer for details."))))
+      
+      (message "Buffer does not seem to be associated with a file."))))
+
+;; Bind the function to F7
+(global-set-key [f7] 'llm-md-evaluate-buffer)
+}}
+
+◊h3{Vim integration}
+
+◊p{VimScript snippet that integrates the `llm-md` tool:}
+
+◊pre{◊code[#:class "vim"]{
+" Function to evaluate the current buffer with llm-md
+function! LlmMdEvaluateBuffer()
+    " Check if llm-md is installed
+    if !executable('llm-md')
+        echom "Error: llm-md not found in PATH. Please install it first."
+        return
+    endif
+
+    " Save the current buffer if modified
+    if &modified
+        " Ask user if they want to save
+        let save_choice = confirm("Buffer has been modified. Save first?", "&Yes\n&No", 1)
+        if save_choice == 1
+            write
+        endif
+    endif
+
+    " Get the current buffer's file name
+    let file_name = expand('%:p')
+    if file_name == ''
+        echom "Buffer does not seem to be associated with a file."
+        return
+    endif
+
+    " Check if it's a markdown file
+    if file_name !~ '\.md$'
+        let continue_choice = confirm("File doesn't appear to be a markdown file. Continue anyway?", "&Yes\n&No", 1)
+        if continue_choice != 1
+            echom "Operation cancelled."
+            return
+        endif
+    endif
+
+    " Show a message to indicate processing
+    echom "Running llm-md on " . file_name . "..."
+
+    " Determine which shell to use
+    let shell_type = executable('zsh') ? 'zsh' : 'bash'
+    
+    " List of API key environment variables to export
+    let api_keys = [
+                \ "OPENAI_API_KEY",
+                \ "ANTHROPIC_API_KEY",
+                \ "GOOGLE_API_KEY",
+                \ "AZURE_OPENAI_API_KEY",
+                \ "AZURE_OPENAI_RESOURCE",
+                \ "AZURE_OPENAI_DEPLOYMENT",
+                \ "AZURE_OPENAI_API_VERSION",
+                \ "COHERE_API_KEY",
+                \ "MISTRAL_API_KEY",
+                \ "TOGETHER_API_KEY",
+                \ "PERPLEXITY_API_KEY",
+                \ "NOMIC_API_KEY",
+                \ "AI21_API_KEY",
+                \ "STABILITY_API_KEY",
+                \ "DEEPINFRA_API_KEY",
+                \ "OLLAMA_API_KEY",
+                \ "LEMONFOX_API_KEY",
+                \ "MOONSHOT_API_KEY",
+                \ "SILICONFLOW_API_KEY",
+                \ "DEEPBRICKS_API_KEY",
+                \ "VOYAGE_API_KEY",
+                \ "NOVITA_API_KEY"
+                \ ]
+    
+    " Create export command for each API key
+    let export_cmd = ""
+    for key in api_keys
+        let export_cmd .= "export " . key . "=\"$" . key . "\"; "
+    endfor
+    
+    " Command to run
+    if has('unix') || has('mac')
+        " Source the profile to get environment variables, then export them and run llm-md
+        let cmd = shell_type . ' -c "source $HOME/.' . shell_type . 'rc 2>/dev/null || true; ' . export_cmd . 'llm-md evaluate \"' . file_name . '\""'
+    else
+        " On Windows, just run the command directly
+        let cmd = 'llm-md evaluate "' . file_name . '"'
+    endif
+    
+    " Run the command
+    let output = system(cmd)
+    let exit_code = v:shell_error
+
+    if exit_code == 0
+        " Reload the file to show changes
+        " Use 'edit!' to force reload without prompting
+        edit!
+        echom "llm-md evaluation completed successfully."
+    else
+        " Create a new buffer for the error output
+        new
+        setlocal buftype=nofile bufhidden=hide noswapfile
+        call setline(1, split(output, '\n'))
+        normal! gg
+        " Name the buffer
+        file *llm-md-output*
+        echom "llm-md evaluation failed. See output buffer for details."
+    endif
+endfunction
+
+" Map F7 to the function
+nnoremap <F7> :call LlmMdEvaluateBuffer()<CR>
+                                }}
+                            
+
+◊h3{Neovim integration}
+
+◊p{Add this to your `init.lua` if you're using Neovim with a Lua configuration.:}
+
+◊pre{◊code[#:class "lua"]{
+-- Function to evaluate the current buffer with llm-md
+function LlmMdEvaluateBuffer()
+    -- Check if llm-md is installed
+    if vim.fn.executable('llm-md') == 0 then
+        vim.notify("Error: llm-md not found in PATH. Please install it first.", vim.log.levels.ERROR)
+        return
+    end
+
+    -- Save the current buffer if modified
+    if vim.bo.modified then
+        -- Ask user if they want to save
+        local save_choice = vim.fn.confirm("Buffer has been modified. Save first?", "&Yes\n&No", 1)
+        if save_choice == 1 then
+            vim.cmd('write')
+        end
+    end
+
+    -- Get the current buffer's file name
+    local file_name = vim.fn.expand('%:p')
+    if file_name == '' then
+        vim.notify("Buffer does not seem to be associated with a file.", vim.log.levels.WARN)
+        return
+    end
+
+    -- Check if it's a markdown file
+    if not string.match(file_name, "%.md$") then
+        local continue_choice = vim.fn.confirm("File doesn't appear to be a markdown file. Continue anyway?", "&Yes\n&No", 1)
+        if continue_choice ~= 1 then
+            vim.notify("Operation cancelled.", vim.log.levels.INFO)
+            return
+        end
+    end
+
+    -- Show a message to indicate processing
+    vim.notify("Running llm-md on " .. file_name .. "...", vim.log.levels.INFO)
+
+    -- Determine which shell to use
+    local shell_type = vim.fn.executable('zsh') == 1 and 'zsh' or 'bash'
+    
+    -- List of API key environment variables to export
+    local api_keys = {
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GOOGLE_API_KEY",
+        "AZURE_OPENAI_API_KEY",
+        "AZURE_OPENAI_RESOURCE",
+        "AZURE_OPENAI_DEPLOYMENT",
+        "AZURE_OPENAI_API_VERSION",
+        "COHERE_API_KEY",
+        "MISTRAL_API_KEY",
+        "TOGETHER_API_KEY",
+        "PERPLEXITY_API_KEY",
+        "NOMIC_API_KEY",
+        "AI21_API_KEY",
+        "STABILITY_API_KEY",
+        "DEEPINFRA_API_KEY",
+        "OLLAMA_API_KEY",
+        "LEMONFOX_API_KEY",
+        "MOONSHOT_API_KEY",
+        "SILICONFLOW_API_KEY",
+        "DEEPBRICKS_API_KEY",
+        "VOYAGE_API_KEY",
+        "NOVITA_API_KEY"
+    }
+    
+    -- Create export command for each API key
+    local export_cmd = ""
+    for _, key in ipairs(api_keys) do
+        export_cmd = export_cmd .. "export " .. key .. "=\"$" .. key .. "\"; "
+    end
+    
+    -- Command to run
+    local cmd = shell_type .. ' -c "source $HOME/.' .. shell_type .. 'rc 2>/dev/null || true; ' .. 
+                export_cmd .. 'llm-md evaluate \\"' .. file_name .. '\\""'
+    
+    -- Run the command
+    local output = vim.fn.system(cmd)
+    local exit_code = vim.v.shell_error
+
+    if exit_code == 0 then
+        -- Reload the file to show changes
+        vim.cmd('edit!')
+        vim.notify("llm-md evaluation completed successfully.", vim.log.levels.INFO)
+    else
+        -- Create a new buffer for the error output
+        vim.cmd('new')
+        vim.bo.buftype = 'nofile'
+        vim.bo.bufhidden = 'hide'
+        vim.bo.swapfile = false
+        
+        -- Set buffer content
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.split(output, '\n'))
+        
+        vim.cmd('normal! gg')
+        vim.cmd('file *llm-md-output*')
+        vim.notify("llm-md evaluation failed. See output buffer for details.", vim.log.levels.ERROR)
+    end
+end
+
+-- Map F7 to the function
+vim.api.nvim_set_keymap('n', '<F7>', ':lua LlmMdEvaluateBuffer()<CR>', {noremap = true, silent = true})
+                            }}
+                            
 ◊h2{Additional Resources}
 ◊p{For developers and advanced users who want to explore the API or extend llm-md, please refer to our ◊a[#:href "http://llm.md/tech-docs"]{technical documentation}.}
