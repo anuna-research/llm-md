@@ -530,12 +530,17 @@
                              ;; Create the file using the wizard
                              (create-llm-md-file/interactive input-file #:template template)]
                             [(apply)
+                             (when use-fuzzy-patch?
+                               (fuzzy-patch? #t))
                              (when input-file
                                (apply-changes-from-conversation input-file))]
                             [(revert)
+                             (when use-fuzzy-patch?
+                               (fuzzy-patch? #t))
                              (if (and (> (length args) 1) (file-exists? (cadr args)))
                                  (revert-changes-from-conversation input-file (cadr args))
                                  (revert-changes-from-conversation input-file))]
+
                             [(validate)
                              (when (validate-llm-md input-file)
                                (exit 0))

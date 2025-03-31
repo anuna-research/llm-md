@@ -5,7 +5,6 @@
          racket/system
          racket/port
          "types.rkt"
-         "patch.rkt"
          "environment.rkt"
          "context.rkt"
          "utils.rkt"
