@@ -81,62 +81,51 @@
           (printf "!! matches ~a \n\n" matches)
           matches))))
 
-;; @function extract-file-name-from-code-block
-;; @description Attempts to extract a target file name from a code block or its surrounding context
-;; @param code-block [string?] The code block to analyze
-;; @param context-file [path-string?] Path to the conversation file for context
-;; @return [or/c string? #f] Extracted file name or #f if none found
 (define (extract-file-name-from-code-block code-block context-file)
-  ;; First, look for filename comments or annotations at the start of the code block
-  (define filename-pattern #rx".")
-  (define comment-match (regexp-match filename-pattern code-block))
+  ;; Remove the problematic regex match that causes the error
+  (let* ([lines (string-split code-block "\n")]
+         [first-line (if (null? lines)
+                         ""
+                         (car lines))]
+         [shebang-match (regexp-match #rx"^#!.*/(\\w+)$" first-line)])
+    (cond
+      ;; If we have a shebang, use that as extension
+      [shebang-match
+       (let ([ext (cadr shebang-match)])
+         (string-append "code."
+                        (cond
+                          [(member ext '("python" "python2" "python3")) "py"]
+                          [(equal? ext "node") "js"]
+                          [(equal? ext "bash") "sh"]
+                          [else ext])))]
 
-  (if comment-match
-      (cadr comment-match) ; Return the captured filename
-      ;; Try to guess from file extension and shebang
-      (let* ([lines (string-split code-block "\n")]
-             [first-line (if (null? lines)
-                             ""
-                             (car lines))]
-             [shebang-match (regexp-match #rx"^#!.*/(\\w+)$" first-line)])
-        (cond
-          ;; If we have a shebang, use that as extension
-          [shebang-match
-           (let ([ext (cadr shebang-match)])
-             (string-append "code."
-                            (cond
-                              [(member ext '("python" "python2" "python3")) "py"]
-                              [(equal? ext "node") "js"]
-                              [(equal? ext "bash") "sh"]
-                              [else ext])))]
-
-          ;; Try to detect language from first line or common patterns
-          [(regexp-match? #rx"^package\\s+[\\w\\.]+;" code-block) "code.java"]
-          [(regexp-match? #rx"^import\\s+[\\w\\.]+;" code-block) "code.java"]
-          [(regexp-match? #rx"^using\\s+[\\w\\.]+;" code-block) "code.cs"]
-          [(regexp-match? #rx"^#lang" code-block) "code.rkt"]
-          [(regexp-match? #rx"^\\(define" code-block) "code.rkt"]
-          [(regexp-match? #rx"^function" code-block) "code.js"]
-          [(regexp-match? #rx"^def\\s+\\w+" code-block) "code.py"]
-          [(regexp-match? #rx"^class\\s+\\w+" code-block) "code.py"]
-          [(regexp-match? #rx"^pub fn" code-block) "code.rs"]
-          [(regexp-match? #rx"^#include" code-block) "code.c"]
-          [else
-           ;; Get basename of conversation file and use it as reference
-           (let ([base-name (path->string (file-name-from-path context-file))]
-                 [ext (cond
-                        [(regexp-match? #rx"^\\s*<\\?php" code-block) ".php"]
-                        [(regexp-match? #rx"^\\s*<html>" code-block) ".html"]
-                        [(regexp-match? #rx"\\bfunc\\b.*{" code-block) ".go"]
-                        [(regexp-match? #rx"\\bval\\b|\\bdef\\b|\\bclass\\b.*{" code-block) ".scala"]
-                        [(regexp-match? #rx"^\\s*\\(.*\\)" code-block) ".rkt"]
-                        [else ".txt"])])
-             (string-append (substring base-name
-                                       0
-                                       (- (string-length base-name)
-                                          (string-length (path-get-extension base-name))))
-                            "-code"
-                            ext))]))))
+      ;; Try to detect language from first line or common patterns
+      [(regexp-match? #rx"^package\\s+[\\w\\.]+;" code-block) "code.java"]
+      [(regexp-match? #rx"^import\\s+[\\w\\.]+;" code-block) "code.java"]
+      [(regexp-match? #rx"^using\\s+[\\w\\.]+;" code-block) "code.cs"]
+      [(regexp-match? #rx"^#lang" code-block) "code.rkt"]
+      [(regexp-match? #rx"^\\(define" code-block) "code.rkt"]
+      [(regexp-match? #rx"^function" code-block) "code.js"]
+      [(regexp-match? #rx"^def\\s+\\w+" code-block) "code.py"]
+      [(regexp-match? #rx"^class\\s+\\w+" code-block) "code.py"]
+      [(regexp-match? #rx"^pub fn" code-block) "code.rs"]
+      [(regexp-match? #rx"^#include" code-block) "code.c"]
+      [else
+       ;; Get basename of conversation file and use it as reference
+       (let ([base-name (path->string (file-name-from-path context-file))]
+             [ext (cond
+                    [(regexp-match? #rx"^\\s*<\\?php" code-block) ".php"]
+                    [(regexp-match? #rx"^\\s*<html>" code-block) ".html"]
+                    [(regexp-match? #rx"\\bfunc\\b.*{" code-block) ".go"]
+                    [(regexp-match? #rx"\\bval\\b|\\bdef\\b|\\bclass\\b.*{" code-block) ".scala"]
+                    [(regexp-match? #rx"^\\s*\\(.*\\)" code-block) ".rkt"]
+                    [else ".txt"])])
+         (string-append (substring base-name
+                                   0
+                                   (- (string-length base-name)
+                                      (string-length (path-get-extension base-name))))
+                        "-code"
+                        ext))])))
 
 ;; @function add-line-numbers-to-file
 ;; @description Adds line numbers to file content
