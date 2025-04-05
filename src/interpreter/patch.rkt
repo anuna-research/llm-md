@@ -89,7 +89,7 @@
 ;; @return [or/c string? #f] Extracted file name or #f if none found
 (define (extract-file-name-from-code-block code-block context-file)
   ;; First, look for filename comments or annotations at the start of the code block
-  (define filename-pattern #rx"```(?:[^`\r\n]*)\r?\n(.*?)```")
+  (define filename-pattern #rx".")
   (define comment-match (regexp-match filename-pattern code-block))
 
   (if comment-match
@@ -346,84 +346,18 @@
               (begin
                 (displayln (format "Detected target file: ~a" target-file))
 
-                ;; Try to resolve the file path
-                (define file-paths
-                  (list target-file
-                        (build-path (path-only conversation-file) target-file)
-                        (build-path (current-directory) target-file)))
+                ;; Using let* instead of define for file paths and path resolution
+                (let* ([file-paths (list target-file
+                                         (build-path (path-only conversation-file) target-file)
+                                         (build-path (current-directory) target-file))]
+                       [file-path (for/first ([path file-paths]
+                                              #:when (file-exists? path))
+                                    path)])
 
-                (define file-path
-                  (for/first ([path file-paths]
-                              #:when (file-exists? path))
-                    path))
-
-                (if file-path
-                    (let* ([original-content (file->string file-path)]
-                           [new-content code-block]
-                           [patch (generate-patch original-content new-content file-path)])
-                      (if (string=? patch "")
-                          (displayln "No changes needed - code is identical")
-                          (begin
-                            (displayln "Generated patch:")
-                            (displayln "----------------------------------------")
-                            (displayln patch)
-                            (displayln "----------------------------------------")
-                            (displayln "Apply this patch? (y/n)")
-                            (define response (read-line))
-                            (if (member response '("y" "Y" "yes" "Yes"))
-                                (if (apply-patch patch file-path)
-                                    (begin
-                                      (save-patch patch file-path conversation-file)
-                                      (displayln "Patch applied successfully"))
-                                    (displayln "Failed to apply patch"))
-                                (displayln "Patch not applied")))))
-                    (begin
-                      (displayln "Could not find target file. Here's the code block:")
-                      (displayln "----------------------------------------")
-                      (displayln code-block)
-                      (displayln "----------------------------------------")
-                      (displayln "Would you like to specify a file path manually? (y/n)")
-                      (define response (read-line))
-                      (when (member response '("y" "Y" "yes" "Yes"))
-                        (displayln "Enter file path:")
-                        (define manual-path (read-line))
-                        (if (file-exists? manual-path)
-                            (let* ([original-content (file->string manual-path)]
-                                   [new-content code-block]
-                                   [patch (generate-patch original-content new-content manual-path)])
-                              (if (string=? patch "")
-                                  (displayln "No changes needed - code is identical")
-                                  (begin
-                                    (displayln "Generated patch:")
-                                    (displayln "----------------------------------------")
-                                    (displayln patch)
-                                    (displayln "----------------------------------------")
-                                    (displayln "Apply this patch? (y/n)")
-                                    (define patch-response (read-line))
-                                    (if (member patch-response '("y" "Y" "yes" "Yes"))
-                                        (if (apply-patch patch manual-path)
-                                            (begin
-                                              (save-patch patch manual-path conversation-file)
-                                              (displayln "Patch applied successfully"))
-                                            (displayln "Failed to apply patch"))
-                                        (displayln "Patch not applied")))))
-                            (displayln "File not found, skipping this code block"))))))
-
-              ;; No target file detected, ask user
-              (begin
-                (displayln "Could not determine target file. Here's the code block:")
-                (displayln "----------------------------------------")
-                (displayln code-block)
-                (displayln "----------------------------------------")
-                (displayln "Would you like to specify a file path manually? (y/n)")
-                (define response (read-line))
-                (when (member response '("y" "Y" "yes" "Yes"))
-                  (displayln "Enter file path:")
-                  (define manual-path (read-line))
-                  (if (file-exists? manual-path)
-                      (let* ([original-content (file->string manual-path)]
+                  (if file-path
+                      (let* ([original-content (file->string file-path)]
                              [new-content code-block]
-                             [patch (generate-patch original-content new-content manual-path)])
+                             [patch (generate-patch original-content new-content file-path)])
                         (if (string=? patch "")
                             (displayln "No changes needed - code is identical")
                             (begin
@@ -432,15 +366,79 @@
                               (displayln patch)
                               (displayln "----------------------------------------")
                               (displayln "Apply this patch? (y/n)")
-                              (define patch-response (read-line))
-                              (if (member patch-response '("y" "Y" "yes" "Yes"))
-                                  (if (apply-patch patch manual-path)
-                                      (begin
-                                        (save-patch patch manual-path conversation-file)
-                                        (displayln "Patch applied successfully"))
-                                      (displayln "Failed to apply patch"))
-                                  (displayln "Patch not applied")))))
-                      (displayln "File not found, skipping this code block")))))))))
+                              (let ([response (read-line)])
+                                (if (member response '("y" "Y" "yes" "Yes"))
+                                    (if (apply-patch patch file-path)
+                                        (begin
+                                          (save-patch patch file-path conversation-file)
+                                          (displayln "Patch applied successfully"))
+                                        (displayln "Failed to apply patch"))
+                                    (displayln "Patch not applied"))))))
+                      (begin
+                        (displayln "Could not find target file. Here's the code block:")
+                        (displayln "----------------------------------------")
+                        (displayln code-block)
+                        (displayln "----------------------------------------")
+                        (displayln "Would you like to specify a file path manually? (y/n)")
+                        (let ([response (read-line)])
+                          (when (member response '("y" "Y" "yes" "Yes"))
+                            (displayln "Enter file path:")
+                            (let ([manual-path (read-line)])
+                              (if (file-exists? manual-path)
+                                  (let* ([original-content (file->string manual-path)]
+                                         [new-content code-block]
+                                         [patch
+                                          (generate-patch original-content new-content manual-path)])
+                                    (if (string=? patch "")
+                                        (displayln "No changes needed - code is identical")
+                                        (begin
+                                          (displayln "Generated patch:")
+                                          (displayln "----------------------------------------")
+                                          (displayln patch)
+                                          (displayln "----------------------------------------")
+                                          (displayln "Apply this patch? (y/n)")
+                                          (let ([patch-response (read-line)])
+                                            (if (member patch-response '("y" "Y" "yes" "Yes"))
+                                                (if (apply-patch patch manual-path)
+                                                    (begin
+                                                      (save-patch patch manual-path conversation-file)
+                                                      (displayln "Patch applied successfully"))
+                                                    (displayln "Failed to apply patch"))
+                                                (displayln "Patch not applied"))))))
+                                  (displayln "File not found, skipping this code block")))))))))
+
+              ;; No target file detected, ask user
+              (begin
+                (displayln "Could not determine target file. Here's the code block:")
+                (displayln "----------------------------------------")
+                (displayln code-block)
+                (displayln "----------------------------------------")
+                (displayln "Would you like to specify a file path manually? (y/n)")
+                (let ([response (read-line)])
+                  (when (member response '("y" "Y" "yes" "Yes"))
+                    (displayln "Enter file path:")
+                    (let ([manual-path (read-line)])
+                      (if (file-exists? manual-path)
+                          (let* ([original-content (file->string manual-path)]
+                                 [new-content code-block]
+                                 [patch (generate-patch original-content new-content manual-path)])
+                            (if (string=? patch "")
+                                (displayln "No changes needed - code is identical")
+                                (begin
+                                  (displayln "Generated patch:")
+                                  (displayln "----------------------------------------")
+                                  (displayln patch)
+                                  (displayln "----------------------------------------")
+                                  (displayln "Apply this patch? (y/n)")
+                                  (let ([patch-response (read-line)])
+                                    (if (member patch-response '("y" "Y" "yes" "Yes"))
+                                        (if (apply-patch patch manual-path)
+                                            (begin
+                                              (save-patch patch manual-path conversation-file)
+                                              (displayln "Patch applied successfully"))
+                                            (displayln "Failed to apply patch"))
+                                        (displayln "Patch not applied"))))))
+                          (displayln "File not found, skipping this code block")))))))))))
 
 ;; @function revert-changes-from-conversation
 ;; @description Reverts changes applied from a conversation

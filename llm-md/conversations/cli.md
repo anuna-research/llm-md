@@ -43,6 +43,12 @@ see git apply docs;
 
 [](https://git-scm.com/docs/git-apply)
 
+[](https://neil.fraser.name/writing/patch/)
+
+[](https://github.com/cortesi/fudiff)
+
+[](https://github.com/google/diff-match-patch)
+
 Here is our main.rkt;
 
 {{@main-app}}
@@ -832,13 +838,3 @@ This should resolve all the undefined identifier errors and allow the patch func
 define: not allowed in an expression context
   in: (define file-paths (list target-file (build-path (path-only conversation-file) target-file) (build-path (current-directory) target-file)))
 
-
-### Assistant >>>
-
-'#hasheq((error
-          .
-          #hasheq((message
-                   .
-                   "input length and `max_tokens` exceed context limit: 144429 + 64000 > 200000, decrease input length or `max_tokens` and try again")
-                  (type . "invalid_request_error")))
-         (type . "error"))

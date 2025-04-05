@@ -402,6 +402,7 @@
   (define provider 'anthropic)
   (define model #f)
   (define template #f)
+  (define use-fuzzy-patch? #f)
 
   ;; First, check for a command as the first argument without using command-line
   (define args (current-command-line-arguments))
@@ -418,6 +419,7 @@
   (command-line
    #:program "llm-md"
    #:once-each [("-i" "--input") file-path "Input LLM-MD file to process" (set! input-file file-path)]
+   [("--fuzzy-patch") "Use fuzzy patch matching for better line handling" (set! use-fuzzy-patch? #t)]
    [("-p" "--parse") "Only parse and print AST (don't evaluate)" (set! parse-only? #t)]
    [("-o" "--output") file-path "Save output to specified file" (set! output-file file-path)]
    [("--no-append")
