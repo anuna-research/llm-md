@@ -10,6 +10,7 @@
          racket/string
          racket/system
          racket/port
+         racket/pretty
          racket/match
          "../llms/api.rkt"
          "../parser/parser.rkt"
@@ -50,17 +51,14 @@
 ;; @param conv [conversation?] The conversation to extract from
 ;; @return [or/c hash? #f] The last assistant message or #f if none exists
 (define (extract-last-assistant-message conv)
-  (define assistant-messages
-    (filter (lambda (msg) (equal? (hash-ref msg 'role) "assistant")) (conversation-messages conv)))
-  (if (null? assistant-messages)
-      #f
-      (last assistant-messages)))
+  (last (conversation-messages conv)))
 
 ;; @function extract-code-blocks
 ;; @description Extracts code blocks from a message
 ;; @param message [hash?] The message to extract from
 ;; @return [listof string?] List of code blocks found in the message content
 (define (extract-code-blocks message)
+  (printf "message ~a \n\n" message)
   (if (not message)
       '() ; Return empty list if message is #f
       (let* ([content (hash-ref message 'content)]
@@ -77,10 +75,11 @@
                                                          content))
                                             "\n")
                                content)])
-        ;; Extract code blocks using regex
-        (define code-block-pattern #rx"```(?:[^`\r\n]*)\r?\n(.*?)```")
-        (define matches (regexp-match* code-block-pattern text-content #:match-select cadr))
-        matches)))
+        ;; Extract code blocks using PCRE regex with (?s) flag to match across multiple lines
+        (define code-block-pattern #px"```(?:[a-zA-Z0-9]*)?(?:[[:space:]]*\n)?((?:.|\n)*?)```")
+        (let ([matches (regexp-match* code-block-pattern text-content #:match-select cadr)])
+          (printf "!! matches ~a \n\n" matches)
+          matches))))
 
 ;; @function extract-file-name-from-code-block
 ;; @description Attempts to extract a target file name from a code block or its surrounding context

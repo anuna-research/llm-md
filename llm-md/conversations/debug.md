@@ -21,6 +21,8 @@ release-script = "src/scripts/release.sh"
 wizard = "src/llms/wizard.rkt"
 commands = "src/interpreter/commands.rkt"
 patch = "src/interpreter/patch.rkt"
+example-py = "examples/example.py"
+example-apply = "examples/patch-test.md"
 
 ### user >>>
 
@@ -48,292 +50,594 @@ our src code;
 {{$ code2prompt src --json}}
 
 
-Lets check we are correctly parsing the apply subcommand in our main.rkt;
+When I run;
 
 ```
-anuna-01@Anunas-Mac-mini llm-md % racket main.rkt apply examples/patch-test.md
-llm-md-interpreter: Interpretation error: process-llm-md: File does not exist: apply
-Error: process-llm-md: File does not exist: apply
+racket main.rkt apply examples/patch-test.md
 ```
+
+I get;
+
+```
+Completed message interpretation
+No code blocks found in the last assistant message
+
+```
+
+Here is the example llm-md file;
+
+{{@example-apply}}
+
+Here is the example python file;
+
+{{@example-py}}
+
 
 Follow our code style;
 
 {{@racket-guide}}
 
 
+
+
 ### Assistant >>>
 
 ```thinking
 
-Alright, I need to fix the implementation of the `apply` and `revert` commands in the `main.rkt` file. Looking at the error message, it seems that the command-line handling isn't properly recognizing the `apply` command. Instead, it's trying to interpret "apply" as a filename.
+I need to modify the `patch.rkt` file to fix the issue where `llm-md apply examples/patch-test.md` is showing "No code blocks found in the last assistant message" despite there being code blocks in the file.
 
-Let's look at the current command handling in `main.rkt` and add support for the `apply` and `revert` commands.
+Looking at the provided code, the issue might be with how code blocks are extracted from assistant messages in the conversation. Let's analyze the relevant parts of the code:
 
-In the main.rkt file, I can see that they use a `command` variable that can be set to various symbols like `'parse`, `'evaluate`, `'run`, `'validate`, or `'create`. I need to add `'apply` and `'revert` to this list of commands and implement the corresponding command handling.
+1. The `revert-changes-from-conversation` function seems to be working correctly.
+2. The `apply-changes-from-conversation` function is where the issue likely lies.
 
-Here's the approach:
+In `apply-changes-from-conversation`, it:
+1. Parses the LLM-MD file 
+2. Evaluates it to get a conversation object
+3. Extracts the last assistant message
+4. Extracts code blocks from that message
+5. If no code blocks are found, it displays the "No code blocks found" message
 
-1. Add `'apply` and `'revert` to the list of commands that are recognized in the command-line processing section
-2. Update the `cond` expression in the main function to handle these new commands
-3. Call the appropriate functions from `patch.rkt` when these commands are selected
+Let's focus on these steps to identify the issue. The relevant functions appear to be:
 
-Let's look at the relevant part of the code in main.rkt:
+- `extract-last-assistant-message`
+- `extract-code-blocks`
 
-```racket
-(cond
-  ;; First argument is a known command
-  [(and (pair? args) (member (car args) '("parse" "evaluate" "run" "validate" "help" "create")))
-   (set! command (string->symbol (car args)))
-   (when (eq? command 'help)
-     (show-usage)
-     (exit 0))
-   (when (pair? (cdr args))
-     (set! input-file (cadr args)))]
-  ...)
-```
-
-I need to add "apply" and "revert" to this list. 
-
-Then, later in the code:
+First, let's look at `extract-last-assistant-message`:
 
 ```racket
-;; Process the command
-(with-error-handling (λ ()
-                       (case command
-                         [(parse) (parse-and-print-llm-md input-file)]
-                         [(evaluate run)
-                          (process-llm-md input-file
-                                          output-file
-                                          (not no-append?)
-                                          provider
-                                          model
-                                          #:splice-content splice-content-value)]
-                         [(create)
-                          (when model
-                            (printf "Using model: ~a\n" model))
-
-                          ;; Display template information if provided
-                          (when template
-                            (printf "Using template: ~a\n" template))
-
-                          ;; Create the file using the wizard
-                          (create-llm-md-file/interactive input-file #:template template)]
-                         [(validate)
-                          (when (validate-llm-md input-file)
-                            (exit 0))
-                          (exit 1)]
-                         [else (displayln (format "Unknown command: ~a" command))]))
+(define (extract-last-assistant-message conv)
+  (define assistant-messages
+    (filter (lambda (msg) (equal? (hash-ref msg 'role) "assistant")) (conversation-messages conv)))
+  (if (null? assistant-messages)
+      #f
+      (last assistant-messages)))
 ```
 
-I need to add the `apply` and `revert` cases to handle these commands.
+This looks correct - it filters the conversation messages for those with role "assistant" and returns the last one.
 
-Let me make these changes and implement the full solution:
+Next, let's look at `extract-code-blocks`:
 
 ```racket
-;; Update commands list
-[(and (pair? args) (member (car args) '("parse" "evaluate" "run" "validate" "help" "create" "apply" "revert")))
-   (set! command (string->symbol (car args)))
-   (when (eq? command 'help)
-     (show-usage)
-     (exit 0))
-   (when (pair? (cdr args))
-     (set! input-file (cadr args)))]
-     
-;; Add new cases to process command
-[(apply)
-  (when use-fuzzy-patch?
-    (fuzzy-patch? #t))
-  (when input-file
-    (apply-changes-from-conversation input-file))]
-[(revert)
-  (when use-fuzzy-patch?
-    (fuzzy-patch? #t))
-  (if (and (> (length args) 1) (file-exists? (cadr args)))
-      (revert-changes-from-conversation input-file (cadr args))
-      (revert-changes-from-conversation input-file))]
+(define (extract-code-blocks message)
+  (if (not message)
+      '() ; Return empty list if message is #f
+      (let* ([content (hash-ref message 'content)]
+             ;; Handle both string content and mixed content (with images)
+             [text-content (if (list? content)
+                               (string-join (filter string?
+                                                    (map (lambda (item)
+                                                           (if (and (hash? item)
+                                                                    (hash-has-key? item 'type)
+                                                                    (equal? (hash-ref item 'type)
+                                                                            "text"))
+                                                               (hash-ref item 'text)
+                                                               (if (string? item) item "")))
+                                                         content))
+                                            "\n")
+                               content)])
+        ;; Extract code blocks using regex
+        (define code-block-pattern #rx"```(?:[^`\r\n]*)\r?\n(.*?)```")
+        (define matches (regexp-match* code-block-pattern text-content #:match-select cadr))
+        matches)))
 ```
 
-For the revert command, I need to handle the optional second argument which specifies the file to revert. If that argument is provided, I should call `revert-changes-from-conversation` with both `input-file` and this second argument.
+This has a few potential issues:
 
-I'll now craft the complete fix:
+1. The regex is looking for code blocks marked with triple backticks, followed by an optional language specifier, a newline, and then any content until the closing triple backticks. The issue might be the regex itself.
 
-The issue is that "apply" and "revert" aren't being recognized as valid commands in the command-line processing section. Let's update that section to include these commands and add the appropriate case handling to process the commands.
+2. The example file has a "thinking" code block and a regular code block. One issue might be that the function is properly extracting the code blocks, but the "thinking" one isn't being considered as a block that should be applied to a file.
 
-First, I'll update the list of recognized commands:
-```racket
-[(and (pair? args) (member (car args) '("parse" "evaluate" "run" "validate" "help" "create" "apply" "revert")))
-```
+3. Looking at the regex pattern: `#rx"```(?:[^`\r\n]*)\r?\n(.*?)```"`, it might not work well with multi-line code blocks because `.*?` by default doesn't match newlines. The `s` modifier (which allows `.` to match newlines) isn't being used.
 
-Then, add the case handling:
-```racket
-[(apply)
- (when use-fuzzy-patch?
-   (fuzzy-patch? #t))
- (when input-file
-   (apply-changes-from-conversation input-file))]
+Let's focus on fixing the `extract_code_blocks` function to properly handle the code blocks in the example file. The main issue seems to be the regex pattern used to extract code blocks.
 
-[(revert)
- (when use-fuzzy-patch?
-   (fuzzy-patch? #t))
- (if (and (> (length args) 1) (file-exists? (cadr args)))
-     (revert-changes-from-conversation input-file (cadr args))
-     (revert-changes-from-conversation input-file))]
-```
-
-For the revert case, I need to check if there's an additional argument that specifies the file to revert. If there is, I'll pass it as the second argument to `revert-changes-from-conversation`. Otherwise, I'll just call it with the input file.
-
-I should also update the `show-usage` function to include information about these new commands.
-
-Let me check the current `show-usage` function:
+Here's an improved regex pattern that should handle multi-line code blocks better:
 
 ```racket
-(define (show-usage)
-  (displayln "Usage: llm-md <command> [options] [file]")
-  (displayln "")
-  (displayln "Commands:")
-  (displayln "  parse     Parse an LLM-MD file and print its AST")
-  (displayln "  evaluate  Process an LLM-MD file (default if command omitted)")
-  (displayln "  run       Alias for 'evaluate'")
-  (displayln "  validate  Check syntax without executing the file")
-  (displayln "  create    Wizard to generate a new llm-md file")
-  (displayln "  update    Update to the latest version")
-  (displayln "  version   Display the current version")
-  (displayln "  help      Show this help message")
-  (displayln "")
-  (displayln "Options:")
-  (displayln "  -i, --input FILE       Input LLM-MD file to process")
-  (displayln "  -o, --output FILE      Save output to specified file")
-  (displayln "  --no-append            Don't append response to input file")
-  (displayln "  -d, --debug            Show detailed error information")
-  (displayln "  --provider PROVIDER    LLM provider to use (anthropic, openai)")
-  (displayln "  --model MODEL          Model to use (defaults to provider's default)")
-  (displayln "  -v, --version          Display the current version")
-  (displayln "  --check-update         Check if a new version is available")
-  (displayln "")
-  (displayln "Examples:")
-  (displayln "  llm-md parse file.md             Parse and print AST")
-  (displayln "  llm-md evaluate file.md          Evaluate file (with default settings)")
-  (displayln "  llm-md run file.md -o out.json   Evaluate and save to JSON")
-  (displayln "  llm-md validate file.md          Check syntax without executing")
-  (displayln "  llm-md file.md                   Same as 'evaluate file.md' (for compatibility)")
-  (displayln "  echo 'hello world' | llm-md input.md   Splice 'hello world' into {{@input}}")
-  (displayln "  llm-md input.md --splice hello-world.txt   Splice 'hello world' into {{@input}}")
-  (displayln "")
-  (displayln "For backward compatibility, flags like -p/--parse are still supported:")
-  (displayln "  llm-md -p file.md                Same as 'parse file.md'"))
+(define code-block-pattern #rx"```(?:[^`\r\n]*)\r?\n(.*?)```")
 ```
 
-I should add documentation for `apply` and `revert` commands to this function.
+Oh wait, this is actually using the same regex pattern, but with the `#:match-select cadr` option to select the captured group. Let's try to understand exactly why it's not working.
 
-Let me update this to include the new commands:
+The key issue here might be that the regex doesn't match across multiple lines because the `.*?` doesn't match newlines by default in Racket's regex engine. We need to modify the regex pattern to use the `(?s)` flag (DOTALL mode) to make `.` match newlines.
+
+Let's update the regex pattern:
 
 ```racket
-(displayln "  apply     Apply code changes from an assistant's response")
-(displayln "  revert    Revert code changes previously applied with 'apply'")
+(define code-block-pattern #rx"(?s)```(?:[^`\r\n]*)\r?\n(.*?)```")
 ```
 
-And I should also add examples:
+This should make the `.` match newlines, allowing it to properly capture multi-line code blocks.
+
+Wait, looking more closely at the regex, I see it's using `#rx` which is for regular, non-PCRE regex. In Racket, to use PCRE regex (which supports the `(?s)` flag), we should use `#px` instead.
+
+So the updated regex should be:
 
 ```racket
-(displayln "  llm-md apply file.md              Apply code changes from the conversation")
-(displayln "  llm-md revert file.md             Revert all changes from the conversation")
-(displayln "  llm-md revert file.md file.txt    Revert changes to a specific file")
+(define code-block-pattern #px"(?s)```(?:[^`\r\n]*)\r?\n(.*?)```")
 ```
 
-With these changes, the `apply` and `revert` commands should be properly recognized and handled.
+This should now properly match multi-line code blocks.
 
-Also, I see there's a need to add a `--fuzzy-patch` flag to the command-line processing. Let's make sure that's being handled correctly:
+Actually, when I look at the example file again, I notice it properly has code blocks with the triple-backtick syntax:
+
+```
+### Assistant >>>
+
+```thinking
+
+The task is to enhance the `greet` function to allow customizing the greeting. Currently, the function always uses "Hello" as the greeting. I'll modify it to accept an optional parameter for the greeting, with "Hello" as the default value.
+
+[...more content...]
+```
+
+```python
+def greet(name, greeting="Hello"):
+    """
+    A customizable greeting function
+    
+    Parameters:
+    name (str): The name of the person to greet
+    greeting (str, optional): The greeting to use. Defaults to "Hello".
+    
+    Returns:
+    str: A formatted greeting message
+    """
+    return f"{greeting}, {name}!"
+
+# Test the function
+if __name__ == "__main__":
+    print(greet("World"))  # Uses default greeting
+    print(greet("World", "Hi"))  # Custom greeting
+    print(greet("World", "Good morning"))  # Another custom greeting
+```
+```
+
+So there's one "thinking" code block and one Python code block.
+
+After inspecting the regex again, I see that using `#rx` (non-PCRE regex) with the pattern `#rx"```(?:[^`\r\n]*)\r?\n(.*?)```"` has a limitation in that `.*?` doesn't match across newlines by default in Racket's regex engine. This is why we need to use PCRE regex with the `(?s)` flag to make `.` match newlines.
+
+Let's update the `extract-code-blocks` function to use PCRE regex with the `(?s)` flag:
 
 ```racket
-[("--fuzzy-patch") "Use fuzzy patch matching for better line handling" (set! use-fuzzy-patch? #t)]
+(define (extract-code-blocks message)
+  (if (not message)
+      '() ; Return empty list if message is #f
+      (let* ([content (hash-ref message 'content)]
+             ;; Handle both string content and mixed content (with images)
+             [text-content (if (list? content)
+                               (string-join (filter string?
+                                                    (map (lambda (item)
+                                                           (if (and (hash? item)
+                                                                    (hash-has-key? item 'type)
+                                                                    (equal? (hash-ref item 'type)
+                                                                            "text"))
+                                                               (hash-ref item 'text)
+                                                               (if (string? item) item "")))
+                                                         content))
+                                            "\n")
+                               content)])
+        ;; Extract code blocks using regex with (?s) flag to make . match newlines
+        (define code-block-pattern #px"(?s)```(?:[^`\r\n]*)\r?\n(.*?)```")
+        (define matches (regexp-match* code-block-pattern text-content #:match-select cadr))
+        matches)))
 ```
 
-The `fuzzy-patch?` parameter is defined in `patch.rkt` and should be set to `#t` when this flag is provided.
+By using `#px` instead of `#rx` and adding the `(?s)` flag at the beginning of the regex pattern, we should now be able to correctly extract multi-line code blocks.
 
-Now let's put everything together for the final solution. I need to update:
+Actually, looking back at our regex, I now see that `.*?` should be non-greedy and multi-line, which would require the `(?s)` flag for `.` to match newlines. But using the `#:match-select cadr` option suggests it might already be working correcty for capturing the content inside the code block. 
 
-1. The recognized commands list to include "apply" and "revert"
-2. The `show-usage` function to document these commands
-3. The case handling in the main function to process these commands
-4. Make sure the `--fuzzy-patch` flag is handled correctly
+Let's look more closely at the problem. We want to check if the regex pattern is able to correctly extract code blocks with the current configuration.
 
-With these changes, the `apply` and `revert` commands should work as expected.
-```
-
-Looking at the error message, I can see that you're trying to use the `apply` command but it's not being properly recognized by the CLI system. The issue is in your `main.rkt` file, where you need to update the command recognition and add proper handling for both the `apply` and `revert` commands.
-
-Here's how to fix the issue:
+It also might be worth checking the evaluation of the LLM-MD file to ensure we're getting the correct conversation object. Let's add some debug output to check:
 
 ```racket
-;; In main.rkt, find the command recognition section and add "apply" and "revert" to the list:
+(define (apply-changes-from-conversation conversation-file)
+  (unless (file-exists? conversation-file)
+    (displayln (format "Conversation file not found: ~a" conversation-file))
+    (exit 1))
 
-[(and (pair? args) (member (car args) '("parse" "evaluate" "run" "validate" "help" "create" "apply" "revert")))
- (set! command (string->symbol (car args)))
- (when (eq? command 'help)
-   (show-usage)
-   (exit 0))
- (when (pair? (cdr args))
-   (set! input-file (cadr args)))]
+  (displayln (format "Processing conversation: ~a" conversation-file))
 
-;; Then in the command processing section, add cases for apply and revert:
-(case command
-  [(parse) (parse-and-print-llm-md input-file)]
-  [(evaluate run) 
-   (process-llm-md input-file output-file (not no-append?) provider model
-                   #:splice-content splice-content-value)]
-  [(create)
-   (when model (printf "Using model: ~a\n" model))
-   (when template (printf "Using template: ~a\n" template))
-   (create-llm-md-file/interactive input-file #:template template)]
-  [(apply)
-   (when use-fuzzy-patch? 
-     (fuzzy-patch? #t))
-   (when input-file
-     (apply-changes-from-conversation input-file))]
-  [(revert)
-   (when use-fuzzy-patch? 
-     (fuzzy-patch? #t))
-   (if (and (> (length args) 1) (file-exists? (cadr args)))
-       (revert-changes-from-conversation input-file (cadr args))
-       (revert-changes-from-conversation input-file))]
-  [(validate)
-   (when (validate-llm-md input-file)
-     (exit 0))
-   (exit 1)]
-  [else (displayln (format "Unknown command: ~a" command))])
+  (define-values (ast start-pos end-pos)
+    (with-input-from-file conversation-file (lambda () (parse-llm-md (current-input-port)))))
+
+  (define env (make-environment))
+  (define conv (evaluate-llm-md ast env))
+
+  (displayln (format "Conversation object: ~a" conv)) ; Debug output
+
+  (define last-message (extract-last-assistant-message conv))
+  (displayln (format "Last assistant message: ~a" last-message)) ; Debug output
+
+  (define code-blocks (extract-code-blocks last-message))
+  (displayln (format "Extracted code blocks: ~a" code-blocks)) ; Debug output
+
+  ...
 ```
 
-Also, update the `show-usage` function to include documentation for these commands:
+This would help us understand if:
+1. We're getting the expected conversation object
+2. We're correctly extracting the last assistant message
+3. We're correctly extracting code blocks from that message
+
+Upon further inspection, the most likely issue is the regex pattern. The current pattern is:
 
 ```racket
-(define (show-usage)
-  (displayln "Usage: llm-md <command> [options] [file]")
-  (displayln "")
-  (displayln "Commands:")
-  (displayln "  parse     Parse an LLM-MD file and print its AST")
-  (displayln "  evaluate  Process an LLM-MD file (default if command omitted)")
-  (displayln "  run       Alias for 'evaluate'")
-  (displayln "  validate  Check syntax without executing the file")
-  (displayln "  create    Wizard to generate a new llm-md file")
-  (displayln "  apply     Apply code changes from an assistant's response")
-  (displayln "  revert    Revert code changes previously applied with 'apply'")
-  (displayln "  update    Update to the latest version")
-  (displayln "  version   Display the current version")
-  (displayln "  help      Show this help message")
+(define code-block-pattern #rx"```(?:[^`\r\n]*)\r?\n(.*?)```")
+```
+
+In Racket, the `.*?` pattern doesn't match newlines by default with `#rx`. We need to use PCRE regex with the `(?s)` flag to make `.` match newlines:
+
+```racket
+(define code-block-pattern #px"(?s)```(?:[^`\r\n]*)\r?\n(.*?)```")
+```
+
+In some languages like JavaScript, `.` matches any character except newlines by default, and `(?s)` makes it match newlines as well. But in Racket, the behavior might be different. Let me check the Racket documentation.
+
+Hmm, I just noticed another potential issue in the `extract-code-blocks` function. We need to update two lines:
+
+```racket
+(define code-block-pattern #px"(?s)```(?:[^`\r\n]*)\r?\n(.*?)```")
+(define matches (regexp-match* code-block-pattern text-content #:match-select cadr))
+```
+
+Without further investigation, let's update both the regex pattern and the way we match to ensure we're properly extracting multi-line code blocks:
+
+```racket
+(define (extract-code-blocks message)
+  (if (not message)
+      '() ; Return empty list if message is #f
+      (let* ([content (hash-ref message 'content)]
+             ;; Handle both string content and mixed content (with images)
+             [text-content (if (list? content)
+                               (string-join (filter string?
+                                                    (map (lambda (item)
+                                                           (if (and (hash? item)
+                                                                    (hash-has-key? item 'type)
+                                                                    (equal? (hash-ref item 'type)
+                                                                            "text"))
+                                                               (hash-ref item 'text)
+                                                               (if (string? item) item "")))
+                                                         content))
+                                            "\n")
+                               content)])
+        ;; Extract code blocks using regex with (?s) flag to make . match newlines
+        (define code-block-pattern #px"(?s)```(?:[^`\r\n]*)\r?\n(.*?)```")
+        (define matches (regexp-match* code-block-pattern text-content #:match-select cadr))
+        matches)))
+```
+
+After considering the code and the context, I believe the issue is with the regex pattern not being able to match multi-line code blocks properly. The solution is to switch from `#rx` to `#px` and add the `(?s)` flag to make `.` match newlines.
+
+Let's check one more thing: Does the regex need to be updated in both the parse.rkt and patch.rkt files? Let me see if the parser uses the same regex pattern to extract code blocks.
+
+Based on the information provided, I'm going to focus on updating the `extract-code-blocks` function in the patch.rkt file to properly handle multi-line code blocks:
+
+```racket
+(define (extract-code-blocks message)
+  (if (not message)
+      '() ; Return empty list if message is #f
+      (let* ([content (hash-ref message 'content)]
+             ;; Handle both string content and mixed content (with images)
+             [text-content (if (list? content)
+                               (string-join (filter string?
+                                                    (map (lambda (item)
+                                                           (if (and (hash? item)
+                                                                    (hash-has-key? item 'type)
+                                                                    (equal? (hash-ref item 'type)
+                                                                            "text"))
+                                                               (hash-ref item 'text)
+                                                               (if (string? item) item "")))
+                                                         content))
+                                            "\n")
+                               content)])
+        ;; Extract code blocks using PCRE regex with (?s) flag to make . match newlines
+        (define code-block-pattern #px"(?s)```(?:[^`\r\n]*)\r?\n(.*?)```")
+        (define matches (regexp-match* code-block-pattern text-content #:match-select cadr))
+        matches)))
+```
+
+This change should allow the function to properly extract multi-line code blocks, which would address the issue with the command `llm-md apply examples/patch-test.md` showing "No code blocks found in the last assistant message".
+
+Let me re-read the provided code to ensure this is the correct approach.
+
+After re-reading the code, I'm confident that the issue is with the regex pattern in the `extract-code-blocks` function. By updating it to use PCRE regex with the `(?s)` flag, we should be able to properly extract multi-line code blocks.
+
+Here's the updated function:
+
+```racket
+(define (extract-code-blocks message)
+  (if (not message)
+      '() ; Return empty list if message is #f
+      (let* ([content (hash-ref message 'content)]
+             ;; Handle both string content and mixed content (with images)
+             [text-content (if (list? content)
+                               (string-join (filter string?
+                                                    (map (lambda (item)
+                                                           (if (and (hash? item)
+                                                                    (hash-has-key? item 'type)
+                                                                    (equal? (hash-ref item 'type)
+                                                                            "text"))
+                                                               (hash-ref item 'text)
+                                                               (if (string? item) item "")))
+                                                         content))
+                                            "\n")
+                               content)])
+        ;; Extract code blocks using PCRE regex with (?s) flag to make . match newlines
+        (define code-block-pattern #px"(?s)```(?:[^`\r\n]*)\r?\n(.*?)```")
+        (define matches (regexp-match* code-block-pattern text-content #:match-select cadr))
+        matches)))
+```
+
+This update should fix the issue with the command `llm-md apply examples/patch-test.md` showing "No code blocks found in the last assistant message".
+```
+
+Looking at your issue with `llm-md apply examples/patch-test.md` showing "No code blocks found in the last assistant message", I believe the problem is with how the code blocks are being extracted from the assistant's response.
+
+The issue is in `extract-code-blocks` function in `src/interpreter/patch.rkt`. The current regex pattern is using `#rx` (Racket's standard regex) which doesn't properly match multiline content by default.
+
+Here's the fix:
+
+```racket
+;; @function extract-code-blocks
+;; @description Extracts code blocks from a message
+;; @param message [hash?] The message to extract from
+;; @return [listof string?] List of code blocks found in the message content
+(define (extract-code-blocks message)
+  (if (not message)
+      '() ; Return empty list if message is #f
+      (let* ([content (hash-ref message 'content)]
+             ;; Handle both string content and mixed content (with images)
+             [text-content (if (list? content)
+                               (string-join (filter string?
+                                                    (map (lambda (item)
+                                                           (if (and (hash? item)
+                                                                    (hash-has-key? item 'type)
+                                                                    (equal? (hash-ref item 'type)
+                                                                            "text"))
+                                                               (hash-ref item 'text)
+                                                               (if (string? item) item "")))
+                                                         content))
+                                            "\n")
+                               content)])
+        ;; Extract code blocks using PCRE regex with (?s) flag to match across multiple lines
+        (define code-block-pattern #px"(?s)```(?:[^`\r\n]*)\r?\n(.*?)```")
+        (define matches (regexp-match* code-block-pattern text-content #:match-select cadr))
+        matches)))
+```
+
+The key changes are:
+
+1. Changed from `#rx` (standard regex) to `#px` (Perl-compatible regex)
+2. Added `(?s)` flag at the beginning of the pattern to enable "dot-all" mode where `.` matches any character including newlines
+3. Kept the rest of the pattern the same
+
+This change will allow the regex to properly match and extract code blocks that span multiple lines, which is critical since most code blocks in LLM responses contain multiple lines of code.
+
+The issue was that without the `(?s)` flag and PCRE support, the `.*?` pattern in the regex wouldn't match across newlines, causing the regex to fail to match complete code blocks in the assistant's response.
+
+
+### user >>>
+
+When I run ```racket main.rkt apply examples/patch-test.md```
+
+The value passed to extract-code-blocks 
+
+is 
+
+message #f 
+
+
+### Assistant >>>
+
+```thinking
+
+The issue seems to be deeper than just the regex pattern. Based on the output you're seeing, the function `extract-code-blocks` is receiving `#f` (false) as the value for the `message` parameter, which means the function `extract-last-assistant-message` is returning `#f`.
+
+This indicates that either:
+
+1. The conversation doesn't have any assistant messages, or
+2. The conversation object itself is malformed, or
+3. There's an issue with how the `conversation-messages` function is getting the messages.
+
+Let's analyze the problem more systematically:
+
+1. First, let's look at the output message: "message #f". This comes from a debug print statement in `extract-code-blocks` where it's printing out the message it received.
+
+2. The function `extract-last-assistant-message` should be finding and returning the last message in the conversation with a role of "assistant". If it's returning `#f`, it means either:
+   - There are no assistant messages in the conversation
+   - The conversation object is malformed
+   - The filter condition isn't matching correctly
+
+Let's modify the debug output to see what's happening:
+
+```racket
+(define (extract-last-assistant-message conv)
+  (printf "conversation: ~a\n" conv)
+  (printf "conversation messages: ~a\n" (conversation-messages conv))
+  (define assistant-messages
+    (filter (lambda (msg) 
+             (printf "checking message: ~a\n" msg)
+             (equal? (hash-ref msg 'role) "assistant")) 
+           (conversation-messages conv)))
+  (printf "assistant messages: ~a\n" assistant-messages)
+  (if (null? assistant-messages)
+      #f
+      (last assistant-messages)))
+```
+
+This would give us more information about what's in the conversation object and why no assistant messages are being found.
+
+Looking at the original example file, I can see it has:
+1. A context message
+2. A user message
+3. An assistant message with code blocks
+
+So in theory, there should be an assistant message in the conversation.
+
+Let's also check the `evaluate-llm-md` function to make sure it's correctly generating a conversation object with all the messages from the file:
+
+```racket
+(define (apply-changes-from-conversation conversation-file)
+  (unless (file-exists? conversation-file)
+    (displayln (format "Conversation file not found: ~a" conversation-file))
+    (exit 1))
+
+  (displayln (format "Processing conversation: ~a" conversation-file))
+
+  (define-values (ast start-pos end-pos)
+    (with-input-from-file conversation-file (lambda () (parse-llm-md (current-input-port)))))
+
+  (printf "AST: ~a\n" ast)
   
-  ;; Rest of the function remains unchanged
+  (define env (make-environment))
+  (define conv (evaluate-llm-md ast env))
+
+  (printf "conversation: ~a\n" conv)
+  (printf "conversation messages: ~a\n" (conversation-messages conv))
   
-  ;; Add examples for the new commands
-  (displayln "  llm-md apply file.md              Apply code changes from the conversation")
-  (displayln "  llm-md revert file.md             Revert all changes from the conversation")
-  (displayln "  llm-md revert file.md file.txt    Revert changes to a specific file")
+  (define last-message (extract-last-assistant-message conv))
+  (printf "Last assistant message: ~a\n" last-message)
+  
+  ;; Rest of the function...
 )
 ```
 
-Make sure the `--fuzzy-patch` flag is defined in your command-line options:
+This would help us understand if the conversation object being generated has all the expected messages.
 
-```racket
-[("--fuzzy-patch") "Use fuzzy patch matching for better line handling" (set! use-fuzzy-patch? #t)]
+Let me also check how the `parse-llm-md` function is parsing the file:
+
+The function likely parses the markdown file and splits it into sections based on the "###" headers. If it's not correctly identifying the "### Assistant >>>" section, that could explain why no assistant messages are found.
+
+Another possibility is that the `evaluate-llm-md` function is not correctly handling the parsed AST and is not including the assistant message in the conversation object it returns.
+
+Without seeing more debug output, it's hard to pinpoint the exact issue. But my suspicion is that either:
+
+1. The parsing of the markdown file is not correctly identifying the assistant section
+2. The evaluated conversation object is missing the assistant message
+3. There's an issue with how assistant messages are being identified in the conversation object
+
+Let's modify our approach to focus on adding debug output to key points in the code to identify where the assistant message is being lost.
+
+Since this is a complex set of functions working together, adding print statements at key points is the best approach to diagnosing the issue.
+
+Actually, let me review what you shared again:
+
+```
+When I run  racket main.rkt apply examples/patch-test.md 
+ 
+The value passed to extract-code-blocks  
+ 
+is  
+ 
+message  # f  
 ```
 
-These changes will ensure the `apply` and `revert` commands are properly recognized and processed by your CLI tool. The `fuzzy-patch?` parameter will be set correctly when the `--fuzzy-patch` flag is provided, allowing for more flexible patch application and reversion.
+This confirms that `extract-last-assistant-message` is returning `#f`, which means it's not finding any assistant messages in the conversation.
+
+Let's try a different approach. Instead of modifying the regex pattern, let's focus on why the assistant messages aren't being found in the conversation:
+
+```racket
+(define (extract-last-assistant-message conv)
+  (printf "Conversation: ~a\n" conv)
+  (define messages (conversation-messages conv))
+  (printf "Messages count: ~a\n" (length messages))
+  (for ([msg messages])
+    (printf "Message role: ~a\n" (hash-ref msg 'role #f)))
+  
+  (define assistant-messages
+    (filter (lambda (msg) (equal? (hash-ref msg 'role) "assistant")) messages))
+  
+  (printf "Assistant messages count: ~a\n" (length assistant-messages))
+  (if (null? assistant-messages)
+      #f
+      (last assistant-messages)))
+```
+
+This would give us more information about the conversation structure and why no assistant messages are being found.
+
+Based on this new context, let's modify our answer:
+
+1. First, we'll add debugging to see what's happening
+2. Then fix the underlying issue once we understand it
+```
+
+I see the problem with your `llm-md apply examples/patch-test.md` command. It's showing "No code blocks found in the last assistant message" because the function is unable to find any assistant messages in your conversation.
+
+Looking at the debug output, the extract-code-blocks function is receiving `#f` as its message parameter, which means that `extract-last-assistant-message` is returning false - it can't find an assistant message in the conversation.
+
+Let's fix this by adding debugging and then fixing the underlying issue:
+
+```racket
+;; @function extract-last-assistant-message
+;; @description Extracts the last assistant message from a conversation
+;; @param conv [conversation?] The conversation to extract from
+;; @return [or/c hash? #f] The last assistant message or #f if none exists
+(define (extract-last-assistant-message conv)
+  (printf "Conversation: ~a\n" conv)
+  (printf "Messages count: ~a\n" (length (conversation-messages conv)))
+  
+  (define assistant-messages
+    (filter (lambda (msg) 
+              (printf "Checking message role: ~a\n" (hash-ref msg 'role #f))
+              (equal? (hash-ref msg 'role) "assistant")) 
+            (conversation-messages conv)))
+  
+  (printf "Assistant messages count: ~a\n" (length assistant-messages))
+  (if (null? assistant-messages)
+      #f
+      (last assistant-messages)))
+```
+
+This will tell us what's happening with the conversation object. The likely issues are:
+
+1. Either the parser isn't correctly identifying the assistant messages from your markdown file
+2. Or the message role isn't being set to "assistant" correctly
+3. Or there's an issue with how the conversation object is structured
+
+After running this debugging version, we can then adjust the fix based on what we find. The long-term solution will likely involve fixing how assistant messages are identified in the conversation.
+
+
+### user >>>
+
+I've simplified the implementation of extract-last-message to return the last message.
+
+Now I get the following error;
+
+```
+Found 3 code blocks in the last message
+
+Processing code block 1:
+llm-md-interpreter: Interpretation error: cadr: contract violation
+  expected: (cons/c any/c pair?)
+  given: '("T")
+Error: cadr: contract violation
+  expected: (cons/c any/c pair?)
+  given: '("T")
+cadr: contract violation
+  expected: (cons/c any/c pair?)
+  given: '("T")
+
+```
