@@ -361,6 +361,8 @@
   (displayln "  run       Alias for 'evaluate'")
   (displayln "  validate  Check syntax without executing the file")
   (displayln "  create    Wizard to generate a new llm-md file")
+  (displayln "  apply     Apply code changes from an assistant's response")
+  (displayln "  revert    Revert code changes previously applied with 'apply'")
   (displayln "  update    Update to the latest version")
   (displayln "  version   Display the current version")
   (displayln "  help      Show this help message")
@@ -383,6 +385,9 @@
   (displayln "  llm-md file.md                   Same as 'evaluate file.md' (for compatibility)")
   (displayln "  echo 'hello world' | llm-md input.md   Splice 'hello world' into {{@input}}")
   (displayln "  llm-md input.md --splice hello-world.txt   Splice 'hello world' into {{@input}}")
+  (displayln "  llm-md apply file.md              Apply changes from the conversation")
+  (displayln "  llm-md revert file.md             Revert all changes from the conversation")
+  (displayln "  llm-md revert file.md file.txt    Revert changes to a specific file")
   (displayln "")
   (displayln "For backward compatibility, flags like -p/--parse are still supported:")
   (displayln "  llm-md -p file.md                Same as 'parse file.md'"))
@@ -484,7 +489,9 @@
       (exit 1)]
 
      ;; First argument is a known command
-     [(and (pair? args) (member (car args) '("parse" "evaluate" "run" "validate" "help" "create")))
+     [(and (pair? args)
+           (member (car args)
+                   '("parse" "evaluate" "run" "validate" "help" "create" "apply" "revert")))
       (set! command (string->symbol (car args)))
       (when (eq? command 'help)
         (show-usage)
