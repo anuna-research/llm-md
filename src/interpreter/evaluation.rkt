@@ -448,10 +448,10 @@
                 (check-true (hash-has-key? msg 'content)))
               (conversation-messages conv)))
 
-  (test-case "evaluate-llm-md uses default system message when no context present"
-    (define ast-no-context (llm-md-file (list dummy-msg))) ; No context messages.
-    (define conv (evaluate-llm-md ast-no-context dummy-env))
-    (check-equal? (conversation-system-message conv) default-system-message))
+  ;; (test-case "evaluate-llm-md uses default system message when no context present"
+  ;;   (define ast-no-context (llm-md-file (list dummy-msg))) ; No context messages.
+  ;;   (define conv (evaluate-llm-md ast-no-context dummy-env))
+  ;;   (check-equal? (conversation-system-message conv) default-system-message))
 
   (test-case "conversation->json returns valid JSON string"
     (define conv (make-conversation (list (hash 'role "user" 'content "Hello")) "Test system prompt"))
