@@ -2,7 +2,7 @@
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="content-type" content="text/html; charset=utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=0.8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta content="llm-md - a simple, powerful tool to use AI." name="description">
   <meta content="LLM, Markdown, Grammar, BNF" name="keywords">
   <meta content="Hugo O'Connor" name="author">
@@ -14,7 +14,6 @@
   <meta content="image/avif" property="og:image:type">
   <meta content="1200" property="og:image:width">
   <meta content="630" property="og:image:height">
-  <meta content="width=device-width, initial-scale=1" name="viewport">
   <title>LLM conversations as markdown-like files</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -23,7 +22,6 @@
 
   <!-- Import Funnel Sans font -->
   <link rel="stylesheet" href="https://use.typekit.net/oov2wcw.css">
-
 
   <style>
     :root {
@@ -36,10 +34,13 @@
       --light-purple: #DBD3FC;
     }
 
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
     body {
-      max-width: 800px;
-      margin: 0 auto;
-      padding: 20px;
       font-family: "funnel-sans", system-ui, -apple-system, sans-serif;
       line-height: 1.5;
       color: var(--dark-gray);
@@ -51,15 +52,114 @@
 
     .header {
       display: flex;
+      justify-content: space-between;
       align-items: center;
-      margin-bottom: 2rem;
-      border-bottom: 1px solid var(--light-gray);
-      padding-bottom: 1rem;
+      padding: 1.5rem 2rem;
+      background: transparent;
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
     }
 
     .logo {
-      height: 60px;
-      margin-right: 1rem;
+      height: 40px;
+    }
+
+    .logo-text {
+      color: var(--white);
+      font-weight: 600;
+      font-size: 1.5rem;
+      margin-left: 1rem;
+    }
+
+    .menu-toggle {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    .menu-toggle span {
+      height: 2px;
+      width: 30px;
+      background-color: var(--white);
+    }
+
+    .hero-image {
+      position: relative;
+      width: 100%;
+      height: 30vh;
+      min-height: 100px;
+      background: linear-gradient(135deg, var(--brand-purple) 0%, #4b0082 100%);
+      overflow: hidden;
+    }
+
+    .hero-image::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background:
+        radial-gradient(circle at 30% 70%, rgba(255, 255, 255, 0.1) 0%, transparent 20%),
+        radial-gradient(circle at 70% 30%, rgba(255, 255, 255, 0.15) 0%, transparent 25%);
+      animation: rotate 30s linear infinite;
+    }
+
+    @keyframes rotate {
+      0% {
+        transform: rotate(0deg);
+      }
+      100% {
+        transform: rotate(360deg);
+      }
+    }
+
+    .hero-bg {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-image: url("https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/e39c48f8-3a1e-4a0f-1e4f-fd99a79cc300/public");
+      background-size: cover;
+      opacity: 0.7;
+    }
+
+    .hero-text {
+      padding: 3rem 2rem;
+      text-align: center;
+      background-color: var(--white);
+    }
+
+    .hero-title {
+      font-size: 2.8rem;
+      font-weight: 700;
+      color: var(--black);
+      line-height: 1.2;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+
+    .content-wrapper {
+      width: 100%;
+      background-color: var(--white);
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0;
+    }
+
+    .content {
+      padding: 4rem 2rem;
+      max-width: 800px;
+      margin: 0 auto;
+      width: 100%;
     }
 
     .margin-note {
@@ -69,29 +169,33 @@
       font-size: 0.9em;
       color: var(--medium-gray);
       font-style: italic;
-      padding: 0.8em;
+      padding: 1rem;
       background: var(--light-purple);
       border-left: 3px solid var(--brand-purple);
-      border-radius: 2px;
+      border-radius: 4px;
+      box-shadow: 0 2px 3px var(--medium-gray);;
     }
 
     pre {
-      background: var(--light-gray);
-      padding: 15px;
+      background: var(--light-purple);
+      padding: 1.5rem;
       border-radius: 4px;
       white-space: pre-wrap;
       word-wrap: break-word;
       overflow-wrap: break-word;
       overflow-x: auto;
       max-width: 100%;
+      color: var(--white);
       border-left: 4px solid var(--brand-purple);
+      margin: 1.5rem 0;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
     }
 
     code {
+      font-family: monospace;
       overflow-wrap: break-word;
       word-wrap: break-word;
       white-space: pre-wrap;
-      font-family: monospace;
     }
 
     pre code {
@@ -100,118 +204,313 @@
 
     h1, h2, h3, h4, h5, h6 {
       color: var(--black);
-      font-weight: 600;
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
     }
 
     h1 {
-      margin-top: 1.5em;
-      font-size: 2.2rem;
-      border-bottom: 2px solid var(--brand-purple);
-      padding-bottom: 0.3em;
+      font-size: 2.8rem;
+      margin: 2rem 0 1.5rem;
+      border-bottom: none;
+      padding-bottom: 0.5rem;
     }
 
     h2 {
-      margin-top: 1.5em;
-      font-size: 1.8rem;
+      font-size: 2rem;
+      margin: 2rem 0 1rem;
       color: var(--medium-gray);
     }
 
     h3 {
-      margin-top: 1.5em;
-      font-size: 1.4rem;
+      font-size: 1.6rem;
+      margin: 1.8rem 0 1rem;
       color: var(--medium-gray);
+    }
+
+    p {
+      margin-bottom: 1.5rem;
     }
 
     a {
       color: var(--brand-purple);
       text-decoration: none;
+      font-weight: 500;
+      transition: all 0.2s ease;
     }
 
     a:hover {
+      color: #5700c7;
       text-decoration: underline;
     }
 
     blockquote {
-      border-left: 4px solid var(--light-purple);
-      padding-left: 1em;
-      margin-left: 0;
-      color: var(--medium-gray);
-      background-color: var(--white);
+      border-left: 4px solid var(--brand-purple);
+      padding: 1rem 1.5rem;
+      margin: 1.5rem 0;
+      background-color: rgba(219, 211, 252, 0.3);
+      border-radius: 0 4px 4px 0;
     }
 
     table {
       border-collapse: collapse;
       width: 100%;
-      margin: 1em 0;
+      margin: 1.5rem 0;
+      border-radius: 4px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+      overflow-x: auto;
+      display: block;
     }
 
     th, td {
-      padding: 8px 12px;
+      padding: 12px 16px;
+      text-align: left;
       border: 1px solid var(--light-gray);
     }
 
     th {
-      background-color: var(--light-purple);
-      color: var(--dark-gray);
+      background-color: var(--brand-purple);
+      color: var(--white);
       font-weight: 600;
     }
 
     tr:nth-child(even) {
-      background-color: #f9f9f9;
+      background-color: rgba(219, 211, 252, 0.1);
     }
 
     img {
       max-width: 100%;
       height: auto;
+      border-radius: 4px;
+      display: block;
+      margin: 1.5rem 0;
     }
 
     .callout {
       background-color: var(--light-purple);
       border-left: 4px solid var(--brand-purple);
-      padding: 1em;
-      margin: 1em 0;
-      border-radius: 4px;
+      padding: 1.2rem 1.5rem;
+      margin: 1.5rem 0;
+      border-radius: 0 4px 4px 0;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
     }
 
-   .content {
-      flex: 1;
+    /* Feature sections styling */
+    .feature-section {
+      margin: 3rem 0;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 1.5rem;
+      margin: 2rem 0;
+    }
+
+    .feature-card {
+      padding: 2rem;
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 200px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+    }
+
+    .feature-card.primary {
+      background-color: var(--brand-purple);
+      color: var(--white);
+    }
+
+    .feature-card.dark {
+      background-color: var(--black);
+      color: var(--white);
+    }
+
+    .feature-icon {
+      margin-bottom: 1.5rem;
+      font-size: 2.5rem;
+      display: flex;
+      justify-content: center;
+    }
+
+    .feature-title {
+      font-weight: 600;
+      font-size: 1.2rem;
+      text-align: center;
+      margin-bottom: 0.5rem;
     }
 
     .footer {
-      margin-top: 3rem;
-      text-align: center;
-      color: var(--white);
       background-color: var(--black);
-      padding: 1.5rem 0;
+      color: var(--white);
+      padding: 3rem 2rem;
+      text-align: center;
+      font-size: 0.9rem;
+      width: 100%;
+    }
+
+    .footer-content {
+      max-width: 800px;
+      margin: 0 auto;
     }
 
     .footer a {
       color: var(--white);
-      font-weight: bold;
+      font-weight: 500;
     }
 
     .footer a:hover {
       color: var(--light-purple);
     }
 
+    /* Enhanced Responsive adjustments */
+    @media (max-width: 1200px) {
+      .container {
+        padding: 0 1rem;
+      }
+    }
+
     @media (max-width: 900px) {
       .margin-note {
         float: none;
         width: auto;
-        margin: 1em 0;
-        background: var(--light-purple);
+        margin: 1.5rem 0;
+      }
+
+      h1 {
+        font-size: 2.2rem;
+      }
+
+      h2 {
+        font-size: 1.8rem;
+      }
+
+      h3 {
+        font-size: 1.4rem;
+      }
+
+      .header {
+        padding: 1rem;
+      }
+
+      .content {
+        padding: 3rem 1.5rem;
+      }
+
+      .hero-image {
+        height: 8vh;
+        min-height: 60px;
+      }
+
+      .hero-title {
+        font-size: 2.2rem;
+      }
+
+      pre {
+        padding: 1rem;
+      }
+
+      table {
+        font-size: 0.9rem;
+      }
+
+      th, td {
+        padding: 8px 10px;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .feature-grid {
+        grid-template-columns: 1fr;
+      }
+
+      h1 {
+        font-size: 1.8rem;
+      }
+
+      .hero-image {
+        min-height: 250px;
+      }
+
+      .hero-text {
+        padding: 2rem 1rem;
+      }
+
+      .hero-title {
+        font-size: 1.8rem;
+      }
+
+      .content {
+        padding: 2rem 1rem;
+      }
+
+      pre {
+        font-size: 0.9rem;
+      }
+
+      .footer {
+        padding: 2rem 1rem;
+      }
+    }
+
+    @media (max-width: 400px) {
+      .hero-title {
+        font-size: 1.5rem;
+      }
+
+      h1 {
+        font-size: 1.5rem;
+      }
+
+      h2 {
+        font-size: 1.3rem;
+      }
+
+      h3 {
+        font-size: 1.1rem;
+      }
+
+      .logo {
+        height: 30px;
+      }
+
+      .logo-text {
+        font-size: 1.2rem;
       }
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="header">
-      <img src="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/acb69a16-9d1d-4011-71fe-fc3298f65600/public" alt="llm-md logo" class="logo">
+  <!-- Header -->
+<div class="header">
+    <div style="display: flex; align-items: center;">
+      <img src="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/fe06b5b0-4e3e-4693-47b7-9d1971145900/medlogo" alt="llm-md logo" class="logo">
+       <div class="logo-text">LLM-MD®</div>
     </div>
+    <div class="menu-toggle">
+      <span></span>
+      <span></span>
+      <span></span>
+    </div>
+</div>
 
-    <div class="content">
-      <h1>LLM conversations as markdown-like files</h1>
+  <!-- Hero Image Section -->
+  <div class="hero-image">
+    <div class="hero-bg"></div>
+  </div>
+
+  <!-- Hero Text Section (now below the image with black text on white) -->
+  <div class="hero-text">
+    <h1 class="hero-title">An open-source tool for making AI workflows with natural language and minimal syntax inspired by the markdown file format.</h1>
+  </div>
+
+  <!-- Main Content -->
+  <div class="content-wrapper">
+    <div class="container">
+      <div class="content">
+        <h1>LLM conversations as markdown-like files</h1>
 
 <div class="margin-note">Status: Alpha Release. The API may change significantly. <a href="https://codeberg.org/anuna/llm-md">Checkout the llm-md git repo</a></div>
 
@@ -832,7 +1131,15 @@ vim.api.nvim_set_keymap('n', '&lt;F7&gt;', ':lua LlmMdEvaluateBuffer()&lt;CR&gt;
 <h2>Additional Resources</h2>
 <p>For developers and advanced users who want to explore the API or extend llm-md, please refer to our <a href="http://llm.md/tech-docs">technical documentation</a>.</p>
 
+      </div>
     </div>
-</div>
+  </div>
+
+  <!-- Full-width Footer -->
+  <div class="footer">
+    <div class="footer-content">
+      <p>&copy; 2025 Anuna Research. All rights reserved.</p>
+    </div>
+  </div>
 </body>
 </html>
