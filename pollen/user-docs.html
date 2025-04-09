@@ -10,65 +10,208 @@
   <meta content="llm-md - a simple, powerful tool to use AI." property="og:description">
   <meta content="documentation" property="og:type">
   <meta content="https://llm.md" property="og:url">
-  <meta content="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/c2b1aa50-0938-4721-178f-da2109c93100/public" property="og:image">
+  <meta content="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/209239ed-4b66-4ed6-8d4a-c1fa00d93300/public" property="og:image">
   <meta content="image/avif" property="og:image:type">
   <meta content="1200" property="og:image:width">
   <meta content="630" property="og:image:height">
   <meta content="width=device-width, initial-scale=1" name="viewport">
-  <title>llm-md: LLM conversations as flat files</title>
+  <title>LLM conversations as markdown-like files</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-
-  <!-- and it's easy to individually load additional languages -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/go.min.js"></script>
-
   <script>hljs.highlightAll();</script>
 
+  <!-- Import Funnel Sans font -->
+  <link rel="stylesheet" href="https://use.typekit.net/oov2wcw.css">
+
+
   <style>
+    :root {
+      --black: #000000;
+      --white: #FFFFFF;
+      --dark-gray: #1A1A1A;
+      --medium-gray: #333333;
+      --light-gray: #C1BEC1;
+      --brand-purple: #7600FF;
+      --light-purple: #DBD3FC;
+    }
+
     body {
       max-width: 800px;
       margin: 0 auto;
       padding: 20px;
-      font-family: system-ui, -apple-system, sans-serif;
+      font-family: "funnel-sans", system-ui, -apple-system, sans-serif;
       line-height: 1.5;
+      color: var(--dark-gray);
+      background-color: var(--white);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
     }
+
+    .header {
+      display: flex;
+      align-items: center;
+      margin-bottom: 2rem;
+      border-bottom: 1px solid var(--light-gray);
+      padding-bottom: 1rem;
+    }
+
+    .logo {
+      height: 60px;
+      margin-right: 1rem;
+    }
+
     .margin-note {
-        float: right;
-        width: 200px;
-        margin-right: -250px;
-        font-size: 0.9em;
-        color: #555;
-        font-style: italic;
-        padding: 0.5em;
-        background: #f9f9f9;
-        border-left: 3px solid #ddd;
+      float: right;
+      width: 200px;
+      margin-right: -250px;
+      font-size: 0.9em;
+      color: var(--medium-gray);
+      font-style: italic;
+      padding: 0.8em;
+      background: var(--light-purple);
+      border-left: 3px solid var(--brand-purple);
+      border-radius: 2px;
     }
 
     pre {
-        background: #f5f5f5;
-        padding: 10px;
-        border-radius: 4px;
-        white-space: pre-wrap;       /* CSS3 */
-        word-wrap: break-word;       /* IE */
-        overflow-wrap: break-word;   /* Modern browsers */
-        overflow-x: auto;            /* Fallback if wrapping doesn't work well */
-        max-width: 100%;             /* Ensure it doesn't exceed container width */
+      background: var(--light-gray);
+      padding: 15px;
+      border-radius: 4px;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+      overflow-x: auto;
+      max-width: 100%;
+      border-left: 4px solid var(--brand-purple);
     }
 
     code {
-        overflow-wrap: break-word;
-        word-wrap: break-word;
-        white-space: pre-wrap;
+      overflow-wrap: break-word;
+      word-wrap: break-word;
+      white-space: pre-wrap;
+      font-family: monospace;
     }
 
     pre code {
-        white-space: pre-wrap !important;   /* Override highlight.js styling */
+      white-space: pre-wrap !important;
     }
-    h1, h2, h3 { margin-top: 1.5em; }
+
+    h1, h2, h3, h4, h5, h6 {
+      color: var(--black);
+      font-weight: 600;
+    }
+
+    h1 {
+      margin-top: 1.5em;
+      font-size: 2.2rem;
+      border-bottom: 2px solid var(--brand-purple);
+      padding-bottom: 0.3em;
+    }
+
+    h2 {
+      margin-top: 1.5em;
+      font-size: 1.8rem;
+      color: var(--medium-gray);
+    }
+
+    h3 {
+      margin-top: 1.5em;
+      font-size: 1.4rem;
+      color: var(--medium-gray);
+    }
+
+    a {
+      color: var(--brand-purple);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    blockquote {
+      border-left: 4px solid var(--light-purple);
+      padding-left: 1em;
+      margin-left: 0;
+      color: var(--medium-gray);
+      background-color: var(--white);
+    }
+
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 1em 0;
+    }
+
+    th, td {
+      padding: 8px 12px;
+      border: 1px solid var(--light-gray);
+    }
+
+    th {
+      background-color: var(--light-purple);
+      color: var(--dark-gray);
+      font-weight: 600;
+    }
+
+    tr:nth-child(even) {
+      background-color: #f9f9f9;
+    }
+
+    img {
+      max-width: 100%;
+      height: auto;
+    }
+
+    .callout {
+      background-color: var(--light-purple);
+      border-left: 4px solid var(--brand-purple);
+      padding: 1em;
+      margin: 1em 0;
+      border-radius: 4px;
+    }
+
+   .content {
+      flex: 1;
+    }
+
+    .footer {
+      margin-top: 3rem;
+      text-align: center;
+      color: var(--white);
+      background-color: var(--black);
+      padding: 1.5rem 0;
+    }
+
+    .footer a {
+      color: var(--white);
+      font-weight: bold;
+    }
+
+    .footer a:hover {
+      color: var(--light-purple);
+    }
+
+    @media (max-width: 900px) {
+      .margin-note {
+        float: none;
+        width: auto;
+        margin: 1em 0;
+        background: var(--light-purple);
+      }
+    }
   </style>
 </head>
 <body>
-  <h1>llm-md: LLM conversations as flat files</h1>
+  <div class="container">
+    <div class="header">
+      <img src="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/acb69a16-9d1d-4011-71fe-fc3298f65600/public" alt="llm-md logo" class="logo">
+    </div>
+
+    <div class="content">
+      <h1>LLM conversations as markdown-like files</h1>
 
 <div class="margin-note">Status: Alpha Release. The API may change significantly. <a href="https://codeberg.org/anuna/llm-md">Checkout the llm-md git repo</a></div>
 
@@ -689,5 +832,7 @@ vim.api.nvim_set_keymap('n', '&lt;F7&gt;', ':lua LlmMdEvaluateBuffer()&lt;CR&gt;
 <h2>Additional Resources</h2>
 <p>For developers and advanced users who want to explore the API or extend llm-md, please refer to our <a href="http://llm.md/tech-docs">technical documentation</a>.</p>
 
+    </div>
+</div>
 </body>
 </html>

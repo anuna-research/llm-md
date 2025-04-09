@@ -1,5 +1,5 @@
 #lang pollen
-◊h1{llm-md: LLM conversations as flat files}
+◊h1{LLM conversations as markdown-like files}
 
 ◊margin{Status: Alpha Release. The API may change significantly. ◊a[#:href "https://codeberg.org/anuna/llm-md"]{Checkout the llm-md git repo}}
 
