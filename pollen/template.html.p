@@ -506,7 +506,7 @@
   
   <!-- Hero Text Section (now below the image with black text on white) -->
   <div class="hero-text">
-    <h1 class="hero-title">An open-source tool for making AI workflows with natural language and minimal syntax inspired by the markdown file format.</h1>
+    <h1 class="hero-title">Build AI workflows with natural language</h1>
   </div>
   
   <!-- Main Content -->
