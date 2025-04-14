@@ -26,6 +26,24 @@
   <!-- Import Funnel Sans font -->
   <link rel="stylesheet" href="https://use.typekit.net/oov2wcw.css">
 
+  <link rel="apple-touch-icon" sizes="57x57" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/0de7a374-eb50-4d62-974d-9baadd359000/public">
+  <link rel="apple-touch-icon" sizes="60x60" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/78edc73b-d622-4d01-7d40-167ae5d55000/public">
+  <link rel="apple-touch-icon" sizes="72x72" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/2b115e58-4c5f-4fbd-4fb5-71e22ac07100/public">
+  <link rel="apple-touch-icon" sizes="76x76" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/f6dad637-f03e-478a-9575-da3894720600/public">
+  <link rel="apple-touch-icon" sizes="114x114" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/f1126b51-c04b-4df5-11c1-75cc27762a00/public">
+  <link rel="apple-touch-icon" sizes="120x120" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/fa3eb29f-85ed-4757-654d-1cd664622000/public">
+  <link rel="apple-touch-icon" sizes="144x144" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/4ceead0c-9e2c-4030-1d85-d7f870e11a00/public">
+  <link rel="apple-touch-icon" sizes="152x152" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/598de766-08a7-4c88-b823-3dee25b28100/public">
+  <link rel="apple-touch-icon" sizes="180x180" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/e075438d-3d8e-46cc-8799-8e237d9a9b00/public">
+  <link rel="icon" type="image/png" sizes="192x192"  href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/48ced0a8-f0f4-4e72-e502-45d9e722c900/public">
+  <link rel="icon" type="image/png" sizes="32x32" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/0a52a227-9dd7-48bd-e3b2-e8b7dbe6b800/public">
+  <link rel="icon" type="image/png" sizes="96x96" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/9cd4f235-6c10-414d-4acb-93db2b016100/public">
+  <link rel="icon" type="image/png" sizes="16x16" href="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/ca726640-ee5c-4097-83ce-0c75e0d91400/public">
+  <link rel="manifest" href="https://files.llm.md/manifest.json">
+  <meta name="msapplication-TileColor" content="#ffffff">
+  <meta name="msapplication-TileImage" content="https://imagedelivery.net/O-SJhBv1S1zUZFvTxrBOhQ/01cc17b0-af1e-4cdc-ed70-ea436d908d00/public">
+  <meta name="theme-color" content="#ffffff">
+  
   <style>
     :root {
       --black: #000000;
