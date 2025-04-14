@@ -5,6 +5,8 @@
 
 llm-md is an open-source tool that lets you design and run AI workflows using natural language and minimal syntax. It works like markdown, but instead of just formatting text, you build structured conversations with large language models.
 
+◊image[#:src "https://files.llm.md/llmd-baker-demo-sam-min.gif" #:alt "Demo GIF" #:class "demo-animation"]
+
 ◊h2{Write AI workflows the same way you build everything else}
 
 ◊p{Many AI tools feel like black boxes. You enter a prompt and hope the output makes sense. When it doesn't, there's no clear way to see what happened or how to fix it.}

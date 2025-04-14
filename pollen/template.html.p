@@ -482,7 +482,14 @@
       .logo-text {
         font-size: 1.2rem;
       }
+
+    .demo-animation {
+    max-width: 100%;
+    border: 1px solid #ddd;
+    border-radius: 4px;
     }
+    }
+    
   </style>
 </head>
 <body>
