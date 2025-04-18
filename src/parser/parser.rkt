@@ -474,6 +474,7 @@
                         [(TERMINATOR) "_"]
                         [(SHELL-COMMAND-SEPARATOR) "$"])
     (shell-token [(TEXT) $1]
+                 [(PATH) $1]
                  [(URI) $1]
                  [(VARIABLE-NAME) $1]
                  [(EQUALS) "="]
