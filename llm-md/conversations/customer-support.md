@@ -150,3 +150,4 @@ model = "urn:llm:litellm:claude-3-haiku"
 ```
 
 Let me know if you need additional configuration details or have any other questions!
+https://codeberg.org/anuna/llm-md/src/branch/main/llm-md/conversations/customer-support.md

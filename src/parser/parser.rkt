@@ -389,6 +389,7 @@
                   [(ESCAPED-TEXT escaped-content ESCAPED-TEXT) (escaped-text $2)]
                   ;; Simple text content
                   [(TEXT) (text-content $1)]
+                  [(PATH) (text-content $1)]
                   [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
                   [(NEWLINE) (newline-content)]
                   [(URI) (text-content $1)]
@@ -585,4 +586,16 @@
     (check-true (llm-md-command? (car result)))
     (check-true (llm-md-command? (caddr result)))
     (check-true (shell-command? (llm-md-command-content (car result))))
-    (check-true (assignment? (llm-md-command-content (caddr result))))))
+    (check-true (assignment? (llm-md-command-content (caddr result)))))
+
+  (test-case "Parse PATH token as text content"
+    (define input "Please check this file: /usr/local/bin/myapp.app for issues")
+    (define result (parse-user-message-content input))
+    ;; Check that parsing succeeded
+    (check-true (list? result))
+    ;; Extract all text content
+    (define text-contents (filter text-content? result))
+    ;; Join all text content into a single string for checking
+    (define full-text (string-join (map text-content-text text-contents) ""))
+    ;; Verify the path appears in the parsed text
+    (check-true (regexp-match? #rx"/usr/local/bin/myapp.app" full-text))))
