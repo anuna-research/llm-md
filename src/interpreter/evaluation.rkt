@@ -91,16 +91,20 @@
 ;; Function to process context files
 (define (process-context-files context-value)
   (log-debug "Processing context value: ~a" context-value)
-  (cond
-    [(string? context-value)
-     (log-debug "Context is a single file path")
-     (list (read-context-file context-value))]
-    [(list? context-value)
-     (log-debug "Context is a list of file paths")
-     (map read-context-file context-value)]
-    [else
-     (log-debug "Context value is not a string or list, ignoring")
-     '()]))
+
+  ;; Use parameterize to temporarily set root directory to current directory
+  ;; when resolving context file paths
+  (parameterize ([current-root-directory (current-directory)])
+    (cond
+      [(string? context-value)
+       (log-debug "Context is a single file path")
+       (list (read-context-file context-value))]
+      [(list? context-value)
+       (log-debug "Context is a list of file paths")
+       (map read-context-file context-value)]
+      [else
+       (log-debug "Context value is not a string or list, ignoring")
+       '()])))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Function: evaluate-llm-md
