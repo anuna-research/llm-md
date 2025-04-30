@@ -52,8 +52,21 @@
     [(? shell-command? sc)
      ;; Execute shell commands regardless of force? parameter
      (let* ([shell (shell-command-shell sc)]
-            [command (shell-command-command sc)])
-       ;; Handle the case with custom shell
+            [command-text (shell-command-command sc)]
+            [command (if (and (string? command-text)
+                              (regexp-match? #rx"^\\s*@([A-Za-z0-9_-]+)" command-text))
+                         ;; If command references a variable, substitute its value
+                         (let* ([matches (regexp-match #rx"^\\s*@([A-Za-z0-9_-]+)" command-text)]
+                                [var-name (cadr matches)])
+                           (define value (lookup-variable var-name env))
+                           (if value
+                               (if (string? value)
+                                   value
+                                   (format "~a" value))
+                               (error 'interpret-command "Undefined variable: ~a" var-name)))
+                         ;; Otherwise use command as-is
+                         command-text)])
+       ;; Rest of shell command handling remains the same
        (if shell
            ;; If shell is specified, check if it exists first
            (if (and (file-exists? shell) (file-exists? (string->path shell)))

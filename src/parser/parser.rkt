@@ -444,7 +444,8 @@
                 [(llm-md-command) $1])
     (shell-command [(SHELL-COMMAND-SEPARATOR remaining-text) (shell-command #f $2)]
                    [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)]
-                   [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)])
+                   [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)]
+                   [(SHELL-COMMAND-SEPARATOR VARIABLE-NAME) (shell-command #f (format "@~a" $2))])
     (remaining-text [(shell-token) $1] [(shell-token remaining-text) (string-append $1 $2)])
     (escaped-text-token [(TEXT) $1]
                         [(PATH) $1]
