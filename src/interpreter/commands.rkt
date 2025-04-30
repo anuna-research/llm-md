@@ -189,7 +189,8 @@
            (printf "read-file-content: Successfully read ~a characters from ~a\n"
                    (string-length content)
                    file-path)
-           content)
+           ;; Add file metadata as prefix to content
+           (string-append (format "From ~a:\n" file-path) content))
          (begin
            (printf "read-file-content: No file found, returning original value\n")
            value))]))
