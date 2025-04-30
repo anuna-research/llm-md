@@ -5,7 +5,7 @@
 [![status-badge](https://ci.codeberg.org/api/badges/14333/status.svg)](https://ci.codeberg.org/repos/14333)
 
 <div align="center">
-  <img src="./llm-md-logo-WIP.png" alt="llm-md logo" width="200px">
+  <img src="./LLM-MD_Logo_Stacked_RGB_Blk.png" alt="llm-md logo" width="250px">
   <p><em>Define AI agent conversations as version-controlled, plain text workflows</em></p>
 </div>
 
