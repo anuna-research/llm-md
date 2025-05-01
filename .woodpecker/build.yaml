@@ -16,6 +16,7 @@ steps:
         from_secret: docker_password
       tags: latest,${CI_COMMIT_SHA}
       dockerfile: Dockerfile
-      cache_from: '["type=registry,ref=anunaresearch/llm-md:cache"]'
-      cache_to: '["type=registry,ref=anunaresearch/llm-md:cache,mode=max"]'
+      buildx_args:
+        - --cache-from=type=registry,ref=anunaresearch/llm-md:cache
+        - --cache-to=type=registry,ref=anunaresearch/llm-md:cache,mode=max
       platforms: linux/amd64
