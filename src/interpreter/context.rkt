@@ -77,7 +77,7 @@
          ;; For files, add the relative path as the value
          (hash-set! result
                     (string-downcase (path->string (path-replace-extension name "")))
-                    (path->string full-path))])))
+                    (file-name-from-path full-path))])))
 
   result)
 
@@ -87,14 +87,15 @@
 ;; @return String containing the TOML formatted structure
 (define (format-context-as-toml structure)
   (define output "")
+
   (for ([(key value) (in-hash structure)])
     (cond
       [(hash? value)
        ;; For directories, create a nested table
-       (set! output (string-append output (format "[~a]\n" key)))
+       (set! output (string-append output (format "\n[~a]\n" key)))
        (set! output (string-append output (format-nested-structure value key)))]
       ;; For files, just mark their existence
-      [else (set! output (string-append output (format "~a = ~a" key value)))]))
+      [else (set! output (string-append output (format "~a = \"~a\"\n" key value)))]))
 
   output)
 
@@ -110,7 +111,7 @@
     (cond
       [(hash? value)
        ;; For subdirectories, use nested dotted notation
-       (set! output (string-append output (format "[~a.~a]\n" prefix key)))
+       (set! output (string-append output (format "\n[~a.~a]\n" prefix key)))
        (set! output
              (string-append output (format-nested-structure value (format "~a.~a" prefix key))))]
       ;; For files, use dotted notation to show nesting
