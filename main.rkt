@@ -23,6 +23,7 @@
          "./src/llms/custom-providers.rkt"
          "./src/interpreter/utils.rkt"
          "./src/interpreter/evaluation.rkt"
+         "./src/interpreter/context.rkt"
          "./src/interpreter/environment.rkt"
          "./src/interpreter/patch.rkt")
 
@@ -388,6 +389,7 @@
   (displayln "  llm-md apply file.md              Apply changes from the conversation")
   (displayln "  llm-md revert file.md             Revert all changes from the conversation")
   (displayln "  llm-md revert file.md file.txt    Revert changes to a specific file")
+  (displayln "  llm-md create context ./src/files   Generate context from directory structure")
   (displayln "")
   (displayln "For backward compatibility, flags like -p/--parse are still supported:")
   (displayln "  llm-md -p file.md                Same as 'parse file.md'"))
@@ -518,44 +520,53 @@
      (displayln "Error: Input file is required for this command")
      (exit 1))
    ;; Process the command
-   (with-error-handling (λ ()
-                          (case command
-                            [(parse) (parse-and-print-llm-md input-file)]
-                            [(evaluate run)
-                             (process-llm-md input-file
-                                             output-file
-                                             (not no-append?)
-                                             provider
-                                             model
-                                             #:splice-content splice-content-value)]
-                            [(create)
-                             (when model
-                               (printf "Using model: ~a\n" model))
+   (with-error-handling
+    (λ ()
+      (case command
+        [(parse) (parse-and-print-llm-md input-file)]
+        [(evaluate run)
+         (process-llm-md input-file
+                         output-file
+                         (not no-append?)
+                         provider
+                         model
+                         #:splice-content splice-content-value)]
+        [(create)
+         ;; Check if it's "create context" subcommand
+         (if (and (>= (length args) 2) (equal? (cadr args) "context"))
+             (if (>= (length args) 3)
+                 ;; We have a directory path
+                 (handle-create-context-command (caddr args))
+                 ;; No directory path provided
+                 (begin
+                   (displayln "Error: Directory path required for 'create context' command")
+                   (exit 1)))
+             ;; Regular create command
+             (begin
+               (when model
+                 (printf "Using model: ~a\n" model))
+               (when template
+                 (printf "Using template: ~a\n" template))
+               (create-llm-md-file/interactive input-file #:template template)))]
 
-                             ;; Display template information if provided
-                             (when template
-                               (printf "Using template: ~a\n" template))
+        [(apply)
+         (when use-fuzzy-patch?
+           (fuzzy-patch? #t))
+         (when input-file
+           (apply-changes-from-conversation input-file))]
+        [(revert)
+         (when use-fuzzy-patch?
+           (fuzzy-patch? #t))
+         (if (and (> (length args) 1) (file-exists? (cadr args)))
+             (revert-changes-from-conversation input-file (cadr args))
+             (revert-changes-from-conversation input-file))]
 
-                             ;; Create the file using the wizard
-                             (create-llm-md-file/interactive input-file #:template template)]
-                            [(apply)
-                             (when use-fuzzy-patch?
-                               (fuzzy-patch? #t))
-                             (when input-file
-                               (apply-changes-from-conversation input-file))]
-                            [(revert)
-                             (when use-fuzzy-patch?
-                               (fuzzy-patch? #t))
-                             (if (and (> (length args) 1) (file-exists? (cadr args)))
-                                 (revert-changes-from-conversation input-file (cadr args))
-                                 (revert-changes-from-conversation input-file))]
-
-                            [(validate)
-                             (when (validate-llm-md input-file)
-                               (exit 0))
-                             (exit 1)]
-                            [else (displayln (format "Unknown command: ~a" command))]))
-                        debug-mode?)))
+        [(validate)
+         (when (validate-llm-md input-file)
+           (exit 0))
+         (exit 1)]
+        [else (displayln (format "Unknown command: ~a" command))]))
+    debug-mode?)))
 
 (module+ test
   (require rackunit)
