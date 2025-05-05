@@ -396,7 +396,12 @@
       (hash 'model
             (or model "mistral-8x7b-instruct-v0.1")
             'messages
-            (cons (hash 'role "system" 'content system-message) messages)))
+            (cons (hash 'role "system" 'content system-message)
+                  (for/list ([msg messages])
+                    (hash 'role
+                          (if (equal? (hash-ref msg 'role) "assistant") "assistant" "user")
+                          'content
+                          (hash-ref msg 'content))))))
     (λ (response) (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content))
     '(text-to-text)
     "2024-01"

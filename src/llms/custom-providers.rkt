@@ -162,47 +162,54 @@
 
 ;; Provider templates for common API patterns
 (define provider-templates
-  (hash
-   'openai-like
-   (hash
-    'headers-fn
-    (lambda (api-key)
-      (list "Content-Type: application/json" (format "Authorization: Bearer ~a" api-key)))
-    'request-format-fn
-    (lambda (messages system-message model)
-      (hash 'model model 'messages (cons (hash 'role "system" 'content system-message) messages)))
-    'response-parse-fn
-    (lambda (response) (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
-   'anthropic-like
-   (hash 'headers-fn
-         (lambda (api-key)
-           (list "Content-Type: application/json"
-                 (format "x-api-key: ~a" api-key)
-                 "anthropic-version: 2023-06-01"))
-         'request-format-fn
-         (lambda (messages system-message model)
-           (hash 'model
-                 model
-                 'max_tokens
-                 4096
-                 'system
-                 system-message
-                 'messages
-                 (for/list ([msg messages])
-                   (hash 'role
-                         (if (equal? (hash-ref msg 'role) "assistant") "assistant" "user")
-                         'content
-                         (hash-ref msg 'content)))))
-         'response-parse-fn
-         (lambda (response)
-           (cond
-             [(and (hash-has-key? response 'content)
-                   (pair? (hash-ref response 'content))
-                   (hash? (car (hash-ref response 'content)))
-                   (hash-has-key? (car (hash-ref response 'content)) 'text))
-              (hash-ref (car (hash-ref response 'content)) 'text)]
-             [(hash-has-key? response 'completion) (hash-ref response 'completion)]
-             [else "Error: Unable to parse Anthropic response"])))))
+  (hash 'openai-like
+        (hash 'headers-fn
+              (lambda (api-key)
+                (list "Content-Type: application/json" (format "Authorization: Bearer ~a" api-key)))
+              'request-format-fn
+              (lambda (messages system-message model)
+                (hash 'model
+                      model
+                      'messages
+                      (cons (hash 'role "system" 'content system-message)
+                            (for/list ([msg messages])
+                              (hash 'role
+                                    (if (equal? (hash-ref msg 'role) "assistant") "assistant" "user")
+                                    'content
+                                    (hash-ref msg 'content))))))
+              'response-parse-fn
+              (lambda (response)
+                (hash-ref (hash-ref (car (hash-ref response 'choices)) 'message) 'content)))
+        'anthropic-like
+        (hash 'headers-fn
+              (lambda (api-key)
+                (list "Content-Type: application/json"
+                      (format "x-api-key: ~a" api-key)
+                      "anthropic-version: 2023-06-01"))
+              'request-format-fn
+              (lambda (messages system-message model)
+                (hash 'model
+                      model
+                      'max_tokens
+                      4096
+                      'system
+                      system-message
+                      'messages
+                      (for/list ([msg messages])
+                        (hash 'role
+                              (if (equal? (hash-ref msg 'role) "assistant") "assistant" "user")
+                              'content
+                              (hash-ref msg 'content)))))
+              'response-parse-fn
+              (lambda (response)
+                (cond
+                  [(and (hash-has-key? response 'content)
+                        (pair? (hash-ref response 'content))
+                        (hash? (car (hash-ref response 'content)))
+                        (hash-has-key? (car (hash-ref response 'content)) 'text))
+                   (hash-ref (car (hash-ref response 'content)) 'text)]
+                  [(hash-has-key? response 'completion) (hash-ref response 'completion)]
+                  [else "Error: Unable to parse Anthropic response"])))))
 
 ;; Default functions used when no template is specified
 
@@ -220,7 +227,15 @@
 ;; @param model [string?] Model identifier
 ;; @return [hash?] Formatted request payload
 (define (default-request-format-fn messages system-message model)
-  (hash 'model model 'messages (cons (hash 'role "system" 'content system-message) messages)))
+  (hash 'model
+        model
+        'messages
+        (cons (hash 'role "system" 'content system-message)
+              (for/list ([msg messages])
+                (hash 'role
+                      (if (equal? (hash-ref msg 'role) "assistant") "assistant" "user")
+                      'content
+                      (hash-ref msg 'content))))))
 
 ;; @function create-response-parser
 ;; @description Creates a response parser function based on a path expression

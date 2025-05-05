@@ -248,6 +248,9 @@
     ;; Get the original request data with custom parameters
     (define original-request-data (request-fn messages system-message (or model-name "")))
 
+    (pretty-print original-request-data)
+    (pretty-print request-fn)
+
     (displayln (format "Model after request formatting: ~a" (hash-ref original-request-data 'model)))
 
     ;; Ensure we have a mutable hash to work with
@@ -292,13 +295,16 @@
 
     ;; Debug output for troubleshooting
     (displayln
-     (format "Sending request to ~a API with model: ~a" provider (hash-ref request-data 'model)))
+     (format "Sending request to ~a API with model: ~a\n" provider (hash-ref request-data 'model)))
 
     ;; Make HTTP request
     (define endpoint-url (string->url (provider-config-endpoint config)))
     (define host (url-host endpoint-url))
     (define path-string
       (string-join (map path/param-path (url-path endpoint-url)) "/" #:before-first "/"))
+
+    (printf "Endpoint: ~a \n" endpoint-url)
+    (printf "Request body: ~a \n" request-body)
 
     (define-values (status headers in)
       (http-sendrecv host
