@@ -68,20 +68,44 @@
 (define (scan-directory path)
   (define result (make-hash))
 
+  ;; First pass: Process directories
   (for ([item (directory-list path)])
     (define full-path (build-path path item))
     (define name (path->string item))
 
     ;; Skip hidden files/directories (those starting with .)
     (unless (string-prefix? name ".")
-      (cond
-        ;; For directories, recursively scan and add as nested hash
-        [(directory-exists? full-path) (hash-set! result name (scan-directory full-path))]
-        [(file-exists? full-path)
-         ;; For files, add the relative path as the value
-         (hash-set! result
-                    (string-downcase (path->string (path-replace-extension name "")))
-                    (file-name-from-path full-path))])))
+      (when (directory-exists? full-path)
+        ;; Add directory entries first
+        (hash-set! result name (scan-directory full-path)))))
+
+  ;; Second pass: Process files, making sure we don't conflict with directories
+  (for ([item (directory-list path)])
+    (define full-path (build-path path item))
+    (define name (path->string item))
+
+    ;; Skip hidden files/directories (those starting with .)
+    (unless (string-prefix? name ".")
+      (when (file-exists? full-path)
+        ;; For files, extract base name and extension
+        (define base-name (string-downcase (path->string (path-replace-extension name ""))))
+        (define extension (string-downcase (bytes->string/utf-8 (path-get-extension name))))
+        
+        ;; Try to use base name first, then fall back to base-name-ext if key exists
+        (define key
+          (if (hash-has-key? result base-name)
+              (if (and extension (> (string-length extension) 0))
+                  (string-append base-name "-" (substring extension 1))
+                  ;; If no extension, append a number
+                  (let loop ([i 1])
+                    (define numbered-key (format "~a-~a" base-name i))
+                    (if (hash-has-key? result numbered-key)
+                        (loop (add1 i))
+                        numbered-key)))
+              base-name))
+        
+        ;; Add to the result hash
+        (hash-set! result key (file-name-from-path full-path)))))
 
   result)
 
