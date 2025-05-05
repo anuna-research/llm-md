@@ -362,6 +362,7 @@
   (displayln "  run       Alias for 'evaluate'")
   (displayln "  validate  Check syntax without executing the file")
   (displayln "  create    Wizard to generate a new llm-md file")
+  (displayln "  create context   Generate context from directory structure")
   (displayln "  apply     Apply code changes from an assistant's response")
   (displayln "  revert    Revert code changes previously applied with 'apply'")
   (displayln "  update    Update to the latest version")

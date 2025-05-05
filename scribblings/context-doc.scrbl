@@ -52,6 +52,35 @@ and hierarchical relationships between different execution contexts.
  }|
 }
 
+@defproc[(handle-create-context-command [dir-path path-string?])
+         void?]{
+ Creates a context message from a directory structure. This function scans the specified
+ directory path and converts the directory structure into a TOML-formatted context section 
+ that can be used in LLM-MD files.
+ 
+ The function performs the following operations:
+ @itemlist[
+   @item{Validates that the directory exists}
+   @item{Recursively scans the directory structure}
+   @item{Converts the structure into a TOML format}
+   @item{Outputs the generated context to stdout}
+ ]
+
+ Example usage:
+ @codeblock|{
+   > (handle-create-context-command "./src")
+   \#\#\# context >>>
+   [src]
+   file1 = "file1.txt"
+   file2 = "file2.md"
+   
+   [src.subdir]
+   config = "config.json"
+ }|
+ 
+ If the directory does not exist, an error is displayed and the function exits with status code 1.
+}
+
 @section{Structure Types}
 
 The module relies on the following structure types defined in @racket["types.rkt"]:

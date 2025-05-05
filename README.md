@@ -137,6 +137,7 @@ llm-md parse file.md            # Parse an LLM-MD file and print the AST
 llm-md evaluate file.md         # Process an LLM-MD file with default behavior
 llm-md run file.md              # Alias for 'evaluate'
 llm-md create file.md           # Create a new LLM-MD file with interactive wizard
+llm-md create context ./src     # Generate context from directory structure
 llm-md version                  # Display version information
 llm-md validate file.md         # Check syntax without executing the file
 llm-md update                   # Update to the latest version

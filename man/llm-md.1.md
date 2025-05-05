@@ -31,6 +31,9 @@ llm-md - parser and evaluator for LLM-MD files
 **create**
 : Wizard to generate a new llm-md file
 
+**create context**
+: Generate a context message from a directory structure
+
 **update**
 : Update to the latest version
 
@@ -85,6 +88,9 @@ Process an LLM-MD file, print response, and append to input (default):
 Create a new LLM-MD file with interactive wizard:
 : **llm-md create myfile.md**
 : **llm-md create myfile.md --template coding**
+
+Generate a context message from a directory structure:
+: **llm-md create context ./src/files**
 
 Process a file without appending the response:
 : **llm-md evaluate input.md --no-append**

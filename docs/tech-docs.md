@@ -9,6 +9,8 @@ _This is an alpha release. The API may change significantly._
 `evaluate`     Process an LLM-MD file (default if command omitted)
 `run`     Alias for ’evaluate’
 `create`     Wizard to generate a new llm-md file
+`create context`     Generate context variables for files and folders in
+a given directory.
 `validate`     Check syntax without executing the file
 `update`     Update to the latest version
 `version`     Display the current version
@@ -38,6 +40,8 @@ behavior
 `llm-md create myfile.md`     Create a new file with interactive wizard
 `llm-md create myfile.md –template coding`     Create a new file with
 the coding template
+`llm-md create context ./src`     Create context variables for the src
+folder and its contents.
 `llm-md validate file.md`     Check syntax without executing the file
 `llm-md evaluate file.md –splice content.txt`     Splice content from
 file into input tags
@@ -1495,6 +1499,41 @@ context (if any) as its parent.
     (define ctx (current-execution-context))
     (execution-context-current-agent ctx))) 
 ```
+
+```racket
+(handle-create-context-command dir-path) -> void?
+  dir-path : path-string?                        
+```
+
+Creates a context message from a directory structure. This function
+scans the specified directory path and converts the directory structure
+into a TOML-formatted context section that can be used in LLM-MD files.
+
+The function performs the following operations:
+
+* Validates that the directory exists
+
+* Recursively scans the directory structure
+
+* Converts the structure into a TOML format
+
+* Outputs the generated context to stdout
+
+Example usage:
+
+```racket
+> (handle-create-context-command "./src")
+\#\#\# context >>>                       
+[src]                                    
+file1 = "file1.txt"                      
+file2 = "file2.md"                       
+                                         
+[src.subdir]                             
+config = "config.json"                   
+```
+
+If the directory does not exist, an error is displayed and the function
+exits with status code 1.
 
 #### 4.5.3. Structure Types
 

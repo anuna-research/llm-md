@@ -72,6 +72,10 @@
     @linebreak{}
     @hspace[2]Wizard to generate a new llm-md file
 
+    @tt{create context}
+    @linebreak{}
+    @hspace[2]Generate context variables for files and folders in a given directory.
+
     @tt{validate}
     @linebreak{}
     @hspace[2]Check syntax without executing the file
@@ -165,6 +169,10 @@
     @tt{llm-md create myfile.md --template coding}
     @linebreak{}
     @hspace[2]Create a new file with the coding template
+
+    @tt{llm-md create context ./src}
+    @linebreak{}   
+    @hspace[2]Create context variables for the src folder and its contents.
 
     @tt{llm-md validate file.md}
     @linebreak{}  
