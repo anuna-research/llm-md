@@ -35,11 +35,7 @@
              ;; Valid URI syntax
              (and parsed-uri
                   ;; Check if path starts with "llm:"
-                  (let ([path (uri->string parsed-uri)]) (string-prefix? path "urn:llm:"))
-                  ;; Provider exists in provider-configs
-                  (hash-has-key? provider-configs provider)
-                  ;; Model validation using valid-model? from llm-providers
-                  (or (string=? model "") (valid-model? provider model))))))))
+                  (let ([path (uri->string parsed-uri)]) (string-prefix? path "urn:llm:"))))))))
 
 ;; @brief Parse a LLM URN string into a structured representation
 ;; @param urn-string A string containing the URN to parse
@@ -136,14 +132,6 @@
                     "Model should be parsed correctly")))
 
   (test-case "Invalid URNs"
-    ;; Test invalid provider
-    (check-false (validate-urn (make-test-urn 'invalid "model"))
-                 "Invalid provider should fail validation")
-
-    ;; Test valid provider but invalid model
-    (check-false (validate-urn (make-test-urn 'openai "invalid-model"))
-                 "Invalid model should fail validation")
-
     ;; Test malformed URN string parsing
     (check-exn exn:fail?
                (λ () (parse-llm-urn "not-a-urn"))
@@ -158,6 +146,10 @@
     (let ([basic-urn (parse-llm-urn "urn:llm:openai")])
       (check-equal? (llm-urn-provider basic-urn) 'openai)
       (check-equal? (llm-urn-model basic-urn) ""))
+
+    (let ([slash-urn (parse-llm-urn "urn:llm:together:Qwen/Qwen3-235B-A22B-fp8-tput")])
+      (check-equal? (llm-urn-provider slash-urn) 'together)
+      (check-equal? (llm-urn-model slash-urn) "Qwen/Qwen3-235B-A22B-fp8-tput"))
 
     ;; Test URN with model
     (let ([full-urn (parse-llm-urn "urn:llm:openai:gpt-4")])
