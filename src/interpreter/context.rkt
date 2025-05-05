@@ -50,8 +50,12 @@
     (exit 1))
 
   (log-info "Creating context from directory: ~a" dir-path)
+  
+  ;; Get the directory name to use as the top-level section
+  (define dir-name (path->string (file-name-from-path (simplify-path (string->path dir-path)))))
+  
   (define structure (scan-directory dir-path))
-  (define context-content (format-context-as-toml structure))
+  (define context-content (format-context-as-toml structure dir-name))
 
   ;; Display the generated context
   (displayln "### context >>>")
@@ -84,19 +88,48 @@
 ;; @function format-context-as-toml
 ;; @description Formats the directory structure as TOML for context
 ;; @param structure Nested hash representing the directory structure
+;; @param dir-name The directory name to use as the top-level section
 ;; @return String containing the TOML formatted structure
-(define (format-context-as-toml structure)
+(define (format-context-as-toml structure dir-name)
   (define output "")
-
+  
+  ;; Add the top-level section
+  (set! output (string-append output (format "[~a]\n\n" dir-name)))
+  
+  ;; First, separate directories and files
+  (define directories '())
+  (define files '())
+  
   (for ([(key value) (in-hash structure)])
-    (cond
-      [(hash? value)
-       ;; For directories, create a nested table
-       (set! output (string-append output (format "\n[~a]\n" key)))
-       (set! output (string-append output (format-nested-structure value key)))]
-      ;; For files, just mark their existence
-      [else (set! output (string-append output (format "~a = \"~a\"\n" key value)))]))
-
+    (if (hash? value)
+        (set! directories (cons (cons key value) directories))
+        (set! files (cons (cons key value) files))))
+  
+  ;; Process files first
+  (for ([file-pair (in-list files)])
+    (define key (car file-pair))
+    (define value (cdr file-pair))
+    (set! output (string-append output (format "~a = \"~a\"\n" key value))))
+  
+  ;; Add a newline if we output any files
+  (when (not (null? files))
+    (set! output (string-append output "\n")))
+  
+  ;; Now process directories
+  (for ([dir-pair (in-list directories)])
+    (define key (car dir-pair))
+    (define value (cdr dir-pair))
+    
+    ;; Create a nested table using the directory name as prefix
+    (set! output (string-append output (format "[~a.~a]\n" dir-name key)))
+    
+    ;; Format the subdirectory contents
+    (define subdir-content (format-nested-structure value (format "~a.~a" dir-name key)))
+    (set! output (string-append output subdir-content))
+    
+    ;; Add extra newline after each section
+    (set! output (string-append output "\n")))
+  
   output)
 
 ;; @function format-nested-structure
@@ -106,17 +139,33 @@
 ;; @return Formatted TOML string
 (define (format-nested-structure structure prefix)
   (define output "")
-
+  
+  ;; First, separate directories and files
+  (define directories '())
+  (define files '())
+  
   (for ([(key value) (in-hash structure)])
-    (cond
-      [(hash? value)
-       ;; For subdirectories, use nested dotted notation
-       (set! output (string-append output (format "\n[~a.~a]\n" prefix key)))
-       (set! output
-             (string-append output (format-nested-structure value (format "~a.~a" prefix key))))]
-      ;; For files, use dotted notation to show nesting
-      [else (set! output (string-append output (format "~a = \"~a\"\n" key value)))]))
-
+    (if (hash? value)
+        (set! directories (cons (cons key value) directories))
+        (set! files (cons (cons key value) files))))
+  
+  ;; Process files first
+  (for ([file-pair (in-list files)])
+    (define key (car file-pair))
+    (define value (cdr file-pair))
+    (set! output (string-append output (format "~a = \"~a\"\n" key value))))
+  
+  ;; Now process directories
+  (for ([dir-pair (in-list directories)])
+    (define key (car dir-pair))
+    (define value (cdr dir-pair))
+    
+    ;; Create a nested table
+    (set! output (string-append output (format "\n[~a.~a]\n" prefix key)))
+    
+    ;; Format subdirectory contents
+    (set! output (string-append output (format-nested-structure value (format "~a.~a" prefix key)))))
+  
   output)
 
 (module+ test
