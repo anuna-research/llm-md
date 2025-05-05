@@ -248,9 +248,6 @@
     ;; Get the original request data with custom parameters
     (define original-request-data (request-fn messages system-message (or model-name "")))
 
-    (pretty-print original-request-data)
-    (pretty-print request-fn)
-
     (displayln (format "Model after request formatting: ~a" (hash-ref original-request-data 'model)))
 
     ;; Ensure we have a mutable hash to work with
