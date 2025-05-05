@@ -70,12 +70,12 @@
 
   (with-handlers ([exn:fail? (λ (e)
                                (unless silent?
-                                 (eprintf "Failed to check for updates: ~a\n" (exn-message e)))
+                                 (printf "Failed to check for updates: ~a\n" (exn-message e)))
                                #f)])
     (define version-json
       (string->jsexpr (port->string (get-pure-port (string->url version-check-url)))))
 
-    (define latest-version (hash-ref version-json "version" #f))
+    (define latest-version (hash-ref version-json 'version #f))
 
     (if (and latest-version (version<? current-version latest-version))
         (begin
