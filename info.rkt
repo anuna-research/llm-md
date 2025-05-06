@@ -1,5 +1,4 @@
 #lang info
-(define name "llm-md")
 (define collection 'multi)
 (define version "0.1.0")
 (define pkg-desc "A domain-specific language for LLM conversations")
