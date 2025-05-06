@@ -13,5 +13,5 @@ RUN raco pkg update -a && \
 # Copy the rest of the application
 COPY . .
 
-# Run main.rkt when the container launches
+# Run cli.rkt when the container launches
 CMD ["racket", "./cli.rkt"]
