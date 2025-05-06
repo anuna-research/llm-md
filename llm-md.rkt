@@ -11,7 +11,8 @@
          (only-in "src/parser/parser.rkt" parse-llm-md exn:fail:llm-md exn:fail:llm-md?)
          (only-in "src/parser/ast.rkt" llm-md-file?)
          (only-in "src/interpreter/evaluation.rkt" evaluate-llm-md conversation->json)
-         (only-in "src/interpreter/environment.rkt" make-environment))
+         (only-in "src/interpreter/environment.rkt" make-environment)
+         (only-in "src/interpreter/types.rkt" environment?))
 
 ;; High-level API: File-based operations
 (provide (contract-out
