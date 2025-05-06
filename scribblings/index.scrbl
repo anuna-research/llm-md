@@ -199,7 +199,7 @@
   
   @codeblock|{
     raco pkg update -a && raco pkg install --auto --no-docs
-    raco exe -o llm-md main.rkt
+    raco exe -o llm-md cli.rkt
   }|
 
  @bold{Git repo:}

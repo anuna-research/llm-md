@@ -18,8 +18,8 @@ steps:
       # Build for Linux (native platform) - highest priority
       - echo "Building for Linux ($(uname -m))..."
       - find . -type d -name compiled | xargs rm -rf  # Clean compiled files
-      - raco make main.rkt  # Compile to bytecode first
-      - raco exe -o dist/llm-md main.rkt
+      - raco make cli.rkt  # Compile to bytecode first
+      - raco exe -o dist/llm-md cli.rkt
       - raco distribute dist/llm-md-dist dist/llm-md
       - mkdir -p dist/llm-md-dist/share/man/man1
       - pandoc man/llm-md.1.md -s -t man -o dist/llm-md-dist/share/man/man1/llm-md.1
@@ -55,12 +55,12 @@ steps:
             
             # Compile to bytecode first
             echo "Compiling to bytecode for macOS x86_64..."
-            if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc make main.rkt; then
+            if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc make cli.rkt; then
               echo "Successfully compiled bytecode for macOS x86_64"
               
               # Build executable with timeout
               echo "Building executable for macOS x86_64..."
-              if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc exe --orig-exe -o dist/llm-md-intel main.rkt; then
+              if timeout 5m raco cross --workspace /tmp/macos-x86_64 --host x86_64-linux --target x86_64-macosx --version 8.16 --vm bc exe --orig-exe -o dist/llm-md-intel cli.rkt; then
                 echo "Successfully built executable for macOS x86_64"
                 
                 # Create distribution
@@ -113,12 +113,12 @@ steps:
               
               # Compile to bytecode first
               echo "Compiling to bytecode for macOS ARM64..."
-              if timeout 8m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs make main.rkt; then
+              if timeout 8m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs make cli.rkt; then
                 echo "Successfully compiled bytecode for macOS ARM64"
                 
                 # Build executable - giving it more time
                 echo "Building executable for macOS ARM64..."
-                if timeout 8m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs exe --orig-exe -o llm-md-arm main.rkt; then
+                if timeout 8m raco cross --workspace /tmp/macos-arm64-cs --host x86_64-linux --target aarch64-macosx --version 8.16 --vm cs exe --orig-exe -o llm-md-arm cli.rkt; then
                   echo "Successfully built executable for macOS ARM64"
                   
                   # Create distribution
@@ -247,7 +247,7 @@ steps:
         
         # Install with Racket
         raco pkg install --auto
-        raco exe -o llm-md main.rkt
+        raco exe -o llm-md cli.rkt
         sudo cp llm-md /usr/local/bin/
         \`\`\`
         

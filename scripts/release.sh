@@ -40,18 +40,18 @@ current_version=$(grep -o 'version\s*"[^"]*"' info.rkt | grep -o '"[^"]*"' | tr 
 # Transform to nearest semantic minor version
 NEW_VERSION=$(transform_to_minor_version "$current_version")
 
-# Update version in main.rkt (macOS/BSD compatible)
-echo "Updating version in main.rkt to $VERSION"
+# Update version in cli.rkt (macOS/BSD compatible)
+echo "Updating version in cli.rkt to $VERSION"
 if [[ "$OSTYPE" == "darwin"* ]]; then
     # macOS (BSD sed)
-    sed -i '' "s/define current-version \"[^\"]*\"/define current-version \"$VERSION\"/" main.rkt
+    sed -i '' "s/define current-version \"[^\"]*\"/define current-version \"$VERSION\"/" cli.rkt
     if [ -f "info.rkt" ]; then
         echo "Updating version in info.rkt"
         sed -i '' "s/define version \"[^\"]*\"/define version \"$NEW_VERSION\"/" info.rkt
     fi
 else
     # Linux/Unix (GNU sed)
-    sed -i "s/define current-version \"[^\"]*\"/define current-version \"$VERSION\"/" main.rkt
+    sed -i "s/define current-version \"[^\"]*\"/define current-version \"$VERSION\"/" cli.rkt
     if [ -f "info.rkt" ]; then
         echo "Updating version in info.rkt"
         sed -i "s/define version \"[^\"]*\"/define version \"$NEW_VERSION\"/" info.rkt
@@ -69,7 +69,7 @@ cat > docs/version.json << EOF
 EOF
 
 # Commit the version changes
-git add main.rkt docs/version.json
+git add cli.rkt docs/version.json
 [ -f "info.rkt" ] && git add info.rkt
 git commit -m "Bump version to $VERSION and update version.json"
 

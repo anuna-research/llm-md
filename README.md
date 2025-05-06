@@ -87,7 +87,7 @@ If you have Racket installed:
 git clone https://codeberg.org/anuna/llm-md.git
 cd llm-md
 raco pkg install --auto
-raco exe -o llm-md main.rkt
+raco exe -o llm-md cli.rkt
 ```
 
 ### Option 4: Docker
