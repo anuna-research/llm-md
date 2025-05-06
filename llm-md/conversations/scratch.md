@@ -2,7 +2,7 @@
 lang = "llm-md"
 system = "You are an expert command line interface designer and racket lang programmer"
 model = "urn:llm:anthropic:claude-3-7-sonnet-20250219"
-parameters = { temperature = 1, max_tokens = 64000, thinking = { type = "enabled", budget_tokens = 8000 } }
+parameters = { temperature = 1, max_tokens = 32000, thinking = { type = "enabled", budget_tokens = 8000 } }
 cli-guide = "llm-md/corpus/CLI-GUIDE.md"
 dsl-guide = "llm-md/corpus/DSL-GUIDE.md"
 llm-md-docs = "docs/llm-md.txt"
@@ -12,7 +12,7 @@ man-page = "man/llm-md.1.md"
 readme = "README.md"
 user-docs = "pollen/user-docs.html.pm"
 tech-docs =  "scribblings/index.scrbl"
-main-docs = "docs/llm-md.md"
+main-docs = "docs/tech-docs.md"
 make-docs = "scripts/make-docs.sh"
 parser = "src/parser/parser.rkt"
 root-dir = "../"
@@ -20,17 +20,15 @@ context = "llm-md/corpus/context.md"
 
 ### user >>>
 
-Your task is to refactor the "create context" subcommand.
+I want to package this project llm-md.
 
-```
-llm-md create context ./llm-md
-```
+Whilst it is primarily a CLI tool, the repo contains generally useful functions that I wish to use in another project.
 
-If there are two files with the same name, but different extentions, the latter file gets overwritten.
+Your task is to package the exported functions into a module that I can publish as a package;
 
-We should instead, change the name of key of the conflicted file - adding the extension to the key.
+See;
 
-<name>-<ext>
+[](https://docs.racket-lang.org/pkg/getting-started.html)
 
 Here is main.rkt;
 
@@ -53,454 +51,781 @@ Here is the full src code;
 
 ```thinking
 
-My task is to refactor the `handle-create-context` command in llm-md's `main.rkt` file. The issue is that when there are two files with the same name but different extensions, the latter file gets overwritten. The solution is to change the key of conflicted files by adding the extension to the key.
+# Task Overview
+The task is to package the `llm-md` project as a Racket module that can be published as a package. The project primarily functions as a CLI tool but also contains useful utility functions that should be exposed for reuse in other projects.
 
-Let me start by understanding the current implementation of `handle-create-context-command` which is defined in the `context.rkt` file:
+Let's analyze what we need to do:
+
+1. Create a package structure suitable for Racket packages
+2. Reorganize the code to expose the core functionality as a reusable module
+3. Create the necessary package metadata and documentation
+4. Structure the code in accordance with Racket's package conventions
+
+## Key Considerations
+
+From the package documentation, we need to follow these key concepts:
+- Package names should be content-based, not author-based
+- We should package both documentation and implementation
+- We're making sure to follow "collection" based structure
+- Contracts should be used to define the API boundaries
+
+## Code Analysis
+
+Looking at the `main.rkt` file, there are several functions that are already exported:
 
 ```racket
-;; @function handle-create-context-command
-;; @description Creates a context message from a directory structure
-;; @param dir-path Directory path to scan and convert to context variables
-;; @return void - outputs to stdout
-(define (handle-create-context-command dir-path)
-  (unless (directory-exists? dir-path)
-    (log-error "Directory does not exist: ~a" dir-path)
-    (display-error (format "Directory does not exist: ~a" dir-path) #f)
-    (exit 1))
+(provide (contract-out [parse-and-print-llm-md (-> path-string? void?)]
+                      [process-llm-md (->* (path-string?) ((or/c #f path-string?) boolean?) void?)]
+                      [format-assistant-response (-> conversation? string?)]
+                      [validate-llm-md (-> path-string? boolean?)]))
+```
 
-  (log-info "Creating context from directory: ~a" dir-path)
+These functions form the core of the public API that users would want to leverage in other projects.
+
+## Package Structure
+
+Based on Racket package conventions, we should structure our package as follows:
+
+1. A main collection module (`llm-md.rkt`) that re-exports all the functions we want to expose
+2. Documentation using Scribble
+3. Proper package metadata in an `info.rkt` file
+
+I'll create:
+1. The `info.rkt` file with package metadata
+2. A `llm-md.rkt` module that exposes our public API
+3. Optional: Basic documentation
+4. A comprehensive README
+
+Let's start with the package definition. According to the documentation, we need:
+
+- A single-collection package where all files are at the top level with collection name same as package name.
+- Proper exports through a main module
+- Appropriate package metadata
+
+Let's start by creating the `info.rkt` file, which is the metadata file for Racket packages.
+
+## info.rkt Design
+
+This file should include:
+- Package name and description
+- Version information
+- Dependencies
+- Collection name
+- Documentation information
+
+```racket
+#lang info
+(define collection "llm-md")
+(define deps '("base" "parser-tools-lib" "racket-lib" "json-lib" "toml-lib"))
+(define build-deps '("rackunit-lib" "scribble-lib" "scribble-doc" "racket-doc"))
+(define version "0.1.0-alpha.45")
+(define pkg-desc "LLM-MD: A parser and evaluator for LLM-MD files")
+(define pkg-authors '("Anuna Research"))
+(define license 'Apache-2.0)
+;; For documentation
+(define scribblings '(("scribblings/llm-md.scrbl" ())))
+```
+
+## llm-md.rkt Design
+
+This will be the main module file that re-exports all the public API functions. It will import from the main.rkt file and expose a clean, well-documented API.
+
+```racket
+#lang racket
+
+(require "main.rkt"
+         (only-in "src/llms/api.rkt" conversation? conversation-messages)
+         (only-in "src/parser/parser.rkt" parse-llm-md)
+         (only-in "src/parser/ast.rkt" llm-md-file?)
+         (only-in "src/interpreter/evaluation.rkt" evaluate-llm-md conversation->json)
+         (only-in "src/interpreter/environment.rkt" make-environment))
+
+;; Re-export the core API functions
+(provide parse-and-print-llm-md
+         process-llm-md
+         format-assistant-response
+         validate-llm-md
+         
+         ;; Also export the core types and functions from underlying modules
+         conversation?
+         conversation-messages
+         parse-llm-md
+         llm-md-file?
+         evaluate-llm-md
+         conversation->json
+         make-environment)
+```
+
+## Documentation Design
+
+For proper documentation, we should create a Scribble file in a `scribblings` directory. This is beyond the scope of this exercise, but a basic outline would include documentation for all exported functions.
+
+Now, let's look more carefully at exactly what we need to export. Based on the `main.rkt` file, we already have these exports:
+
+1. `parse-and-print-llm-md` - Parses an LLM-MD file and pretty-prints its AST.
+2. `process-llm-md` - Processes an LLM-MD file (parsing, evaluating, and saving)
+3. `format-assistant-response` - Formats assistant messages from a conversation
+4. `validate-llm-md` - Validates the syntax of an LLM-MD file
+
+Additionally, there are other useful functions in the codebase that might be worth exposing:
+
+5. `parse-llm-md` from `parser.rkt` - The core parsing function
+6. `evaluate-llm-md` from `evaluation.rkt` - Evaluates a parsed LLM-MD AST
+7. `conversation->json` from `evaluation.rkt` - Converts a conversation to JSON
+8. `make-environment` from `environment.rkt` - Creates a new environment
+
+Let's actually take a careful look at what we want to export, organize it into a coherent API, and make sure we add all the appropriate documentation.
+
+## Main Module (llm-md.rkt)
+
+Based on my analysis, I'll design a main module with two categories of exports:
+
+1. **High-level API** - The functions directly from `main.rkt` that operate on files
+2. **Core API** - The underlying functions that can be used to build custom workflows
+
+Let's revise our plans and design the module.
+
+```racket
+#lang racket
+
+;; Import the functions we want to re-export
+(require "main.rkt"
+         racket/contract
+         (only-in "src/llms/api.rkt" conversation? conversation-messages)
+         (only-in "src/parser/parser.rkt" parse-llm-md)
+         (only-in "src/parser/ast.rkt" llm-md-file?)
+         (only-in "src/interpreter/evaluation.rkt" evaluate-llm-md conversation->json)
+         (only-in "src/interpreter/environment.rkt" make-environment))
+
+;; Re-export the high-level API from main.rkt
+(provide (contract-out
+          [parse-and-print-llm-md (-> path-string? void?)]
+          [process-llm-md (->* (path-string?) ((or/c #f path-string?) boolean? symbol? (or/c #f string?) #:splice-content (or/c #f string?)) void?)]
+          [format-assistant-response (-> conversation? string?)]
+          [validate-llm-md (-> path-string? boolean?)]))
+
+;; Also provide core API functions for more advanced usage
+(provide 
+ (contract-out
+  ;; Parse an LLM-MD file from an input port
+  [parse-llm-md (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]
   
-  ;; Get the directory name to use as the top-level section
-  (define dir-name (path->string (file-name-from-path (simplify-path (string->path dir-path)))))
+  ;; Evaluate a parsed LLM-MD AST with the given environment
+  [evaluate-llm-md (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
   
-  (define structure (scan-directory dir-path))
-  (define context-content (format-context-as-toml structure dir-name))
+  ;; Convert a conversation to a JSON string
+  [conversation->json (-> conversation? string?)]
+  
+  ;; Create a new environment
+  [make-environment (->* () ((or/c environment? #f)) environment?)]))
 
-  ;; Display the generated context
-  (displayln "### context >>>")
-  (displayln context-content))
+;; Also provide type predicates
+(provide conversation? llm-md-file?)
 ```
 
-This function uses `scan-directory` to scan the directory and build a nested structure, which is then passed to `format-context-as-toml` to format as TOML. Let's look at `scan-directory`:
+This looks good, but I need to make sure the contracts match the actual function signatures. Let me verify by checking the provided implementations.
+
+For `process-llm-md`, the contract in `main.rkt` is:
+```racket
+[process-llm-md (->* (path-string?) ((or/c #f path-string?) boolean? symbol? (or/c #f string?) #:splice-content (or/c #f string?)) void?)]
+```
+
+That's correct. Same for the other functions.
+
+For the core functions, I'm providing contract-protected versions of the original functions:
+
+For `parse-llm-md`, the contract is:
+```racket
+[parse-llm-md (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]
+```
+
+For `evaluate-llm-md`, the contract is:
+```racket
+[evaluate-llm-md (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
+```
+
+For `conversation->json`, the contract is:
+```racket
+[conversation->json (-> conversation? string?)]
+```
+
+For `make-environment`, the contract is:
+```racket
+[make-environment (->* () ((or/c environment? #f)) environment?)]
+```
+
+That all looks correct, but I need to make sure these contracts are actually matching the function signatures. Let me double-check some of these by looking at their original definitions.
+
+For `evaluate-llm-md` in `evaluation.rkt`, I see:
+```racket
+(provide (contract-out
+          [evaluate-llm-md
+           (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
+          [conversation->json (-> conversation? string?)]))
+```
+
+So that's correct. `conversation->json` is also correct.
+
+For `parse-llm-md` in `parser.rkt`, I see:
+```racket
+(provide (contract-out
+          [parse-llm-md
+           (-> input-port?
+               (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]
+          )
+         exn:fail:llm-md
+         exn:fail:llm-md?)
+```
+
+I should also provide the error types from the parser:
+```racket
+exn:fail:llm-md
+exn:fail:llm-md?
+```
+
+Let me add those to the exports.
+
+For `make-environment` in `environment.rkt`, I see:
+```racket
+(provide (contract-out [make-environment (->* () ((or/c environment? #f)) environment?)]
+                       [make-global-environment (-> environment?)]
+                       ...))
+```
+
+So that contract is correct.
+
+Now I should update the final `llm-md.rkt` file:
 
 ```racket
-;; @function scan-directory
-;; @description Recursively scans a directory and builds a nested structure
-;; @param path Directory path to scan
-;; @return Nested hash table representing the directory structure
-(define (scan-directory path)
-  (define result (make-hash))
+#lang racket
 
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
+;; Import the functions we want to re-export
+(require "main.rkt"
+         racket/contract
+         (only-in "src/llms/api.rkt" conversation? conversation-messages)
+         (only-in "src/parser/parser.rkt" parse-llm-md exn:fail:llm-md exn:fail:llm-md?)
+         (only-in "src/parser/ast.rkt" llm-md-file?)
+         (only-in "src/interpreter/evaluation.rkt" evaluate-llm-md conversation->json)
+         (only-in "src/interpreter/environment.rkt" make-environment))
 
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (cond
-        ;; For directories, recursively scan and add as nested hash
-        [(directory-exists? full-path) (hash-set! result name (scan-directory full-path))]
-        [(file-exists? full-path)
-         ;; For files, add the relative path as the value
-         (hash-set! result
-                    (string-downcase (path->string (path-replace-extension name "")))
-                    (file-name-from-path full-path))])))
+;; Re-export the high-level API from main.rkt
+(provide (contract-out
+          [parse-and-print-llm-md (-> path-string? void?)]
+          [process-llm-md (->* (path-string?) ((or/c #f path-string?) boolean? symbol? (or/c #f string?) #:splice-content (or/c #f string?)) void?)]
+          [format-assistant-response (-> conversation? string?)]
+          [validate-llm-md (-> path-string? boolean?)]))
 
-  result)
+;; Also provide core API functions for more advanced usage
+(provide 
+ (contract-out
+  ;; Parse an LLM-MD file from an input port
+  [parse-llm-md (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]
+  
+  ;; Evaluate a parsed LLM-MD AST with the given environment
+  [evaluate-llm-md (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
+  
+  ;; Convert a conversation to a JSON string
+  [conversation->json (-> conversation? string?)]
+  
+  ;; Create a new environment
+  [make-environment (->* () ((or/c environment? #f)) environment?)]))
+
+;; Also provide type predicates and exception types
+(provide conversation? llm-md-file? exn:fail:llm-md exn:fail:llm-md?)
 ```
 
-The issue is in the `scan-directory` function. When it processes a file, it removes the extension using `(path-replace-extension name "")` and then uses that as the key in the hash map. This means files with the same name but different extensions will overwrite each other in the hash map.
+This looks good. I've provided all the key functions needed to:
+1. Parse LLM-MD files
+2. Evaluate the parsed AST
+3. Process the results
+4. Handle errors
 
-The solution is to modify the `scan-directory` function to handle this case by adding the extension to the key when there's a conflict. Here's how I would do it:
+This should allow users to both use the high-level functions that operate on files directly, and also to build their own custom workflows using the lower-level functions.
 
-1. First, we need to check if a key with the same base name already exists in the hash map.
-2. If it does, we need to create a new key by appending the extension to the base name.
-
-Let's start by implementing this change:
+Now, let's update the info.rkt file with more accurate dependency information:
 
 ```racket
-;; @function scan-directory
-;; @description Recursively scans a directory and builds a nested structure
-;; @param path Directory path to scan
-;; @return Nested hash table representing the directory structure
-(define (scan-directory path)
-  (define result (make-hash))
-
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
-
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (cond
-        ;; For directories, recursively scan and add as nested hash
-        [(directory-exists? full-path) (hash-set! result name (scan-directory full-path))]
-        [(file-exists? full-path)
-         ;; For files, extract base name and extension
-         (define base-name (string-downcase (path->string (path-replace-extension name ""))))
-         (define extension (string-downcase (path->string (path-get-extension name))))
-         
-         ;; Check if a key with this base name already exists
-         (define key
-           (if (hash-has-key? result base-name)
-             ;; If key exists, append extension (without leading dot)
-             (string-append base-name "-" (substring extension 1))
-             ;; Otherwise use just the base name
-             base-name))
-         
-         ;; Add to the result hash
-         (hash-set! result key (file-name-from-path full-path))])))
-
-  result)
+#lang info
+(define collection "llm-md")
+(define deps '("base" 
+               "parser-tools-lib" 
+               "racket-lib" 
+               "json-lib" 
+               "net-lib"
+               "toml" 
+               "uri-old"))
+(define build-deps '("rackunit-lib" "scribble-lib" "scribble-doc" "racket-doc"))
+(define version "0.1.0-alpha.45")
+(define pkg-desc "LLM-MD: A parser and evaluator for LLM-MD files")
+(define pkg-authors '("Anuna Research"))
+(define license 'Apache-2.0)
+;; For documentation
+(define scribblings '(("scribblings/llm-md.scrbl" ())))
 ```
 
-This implementation will create keys like `readme-md` instead of just `readme` when there's a conflict. But I notice a problem: by the time we check if the key exists, we've already potentially overwritten an earlier file. We need to be more careful.
+This is a solid start for our package. The key components are:
 
-Let's revise this to ensure we properly handle conflicts:
+1. `info.rkt` - Package metadata
+2. `llm-md.rkt` - Main module file that provides a clean, well-documented API
+
+Now I'll finalize these two files into a complete answer.
+
+Looking over my work, the key decisions I made were:
+
+1. Creating a main module (`llm-md.rkt`) that exposes both high-level file-based functions and lower-level AST manipulation functions
+2. Providing appropriate contracts for all exported functions
+3. Creating appropriate package metadata in `info.rkt`
+4. Including necessary dependencies
+
+This structure allows the package to be used as both a command-line tool (via main.rkt) and as a library in other Racket programs (via llm-md.rkt).
+
+Note: To truly package this for distribution, we would also need to create documentation in a Scribble file, but that's beyond the scope of my current task which was focused on the package structure and API design.
+```
+
+# LLM-MD Racket Package
+
+I'll create a package structure for `llm-md` that follows Racket's package conventions and provides both command-line functionality and a reusable API.
+
+## File Structure
+
+Here's the package structure I'll implement:
+
+```
+llm-md/
+├── info.rkt           # Package metadata
+├── main.rkt           # Command-line interface (existing)
+└── llm-md.rkt         # Main collection module
+```
+
+## Package Files
+
+### 1. info.rkt
 
 ```racket
-;; @function scan-directory
-;; @description Recursively scans a directory and builds a nested structure
-;; @param path Directory path to scan
-;; @return Nested hash table representing the directory structure
-(define (scan-directory path)
-  (define result (make-hash))
-  (define file-base-names (make-hash)) ; Track files with the same base name
+#lang info
 
-  ;; First pass: Collect all files and count occurrences of base names
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
-
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (when (file-exists? full-path)
-        (define base-name (string-downcase (path->string (path-replace-extension name ""))))
-        ;; Increment the count for this base name
-        (hash-update! file-base-names base-name add1 0))))
-
-  ;; Second pass: Build the structure
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
-
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (cond
-        ;; For directories, recursively scan and add as nested hash
-        [(directory-exists? full-path) 
-         (hash-set! result name (scan-directory full-path))]
-        [(file-exists? full-path)
-         ;; For files, determine the key based on conflicts
-         (define base-name (string-downcase (path->string (path-replace-extension name ""))))
-         (define extension (string-downcase (path->string (path-get-extension name))))
-         
-         ;; If there are multiple files with this base name, use base-name-ext
-         (define key
-           (if (> (hash-ref file-base-names base-name) 1)
-               (string-append base-name "-" (substring extension 1))
-               base-name))
-         
-         ;; Add to the result hash
-         (hash-set! result key (file-name-from-path full-path))])))
-
-  result)
+(define collection "llm-md")
+(define deps '("base" 
+               "parser-tools-lib" 
+               "racket-lib" 
+               "json-lib" 
+               "net-lib"
+               "toml" 
+               "uri-old"))
+(define build-deps '("rackunit-lib" "scribble-lib" "scribble-doc" "racket-doc"))
+(define version "0.1.0-alpha.45")
+(define pkg-desc "LLM-MD: A parser and evaluator for LLM-MD files")
+(define pkg-authors '("Anuna Research"))
+(define license 'Apache-2.0)
+(define scribblings '(("scribblings/llm-md.scrbl" ())))
 ```
 
-Actually, the above approach is still complex and could be simplified. Let's think about this differently. The key issue is that we want to use unique keys for each file, so let's simply add the extension to the key for all files:
+### 2. llm-md.rkt
 
 ```racket
-;; @function scan-directory
-;; @description Recursively scans a directory and builds a nested structure
-;; @param path Directory path to scan
-;; @return Nested hash table representing the directory structure
-(define (scan-directory path)
-  (define result (make-hash))
+#lang racket
 
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
+;; @title LLM-MD Library
+;; @description Parser and evaluator for LLM-MD files as a reusable library
+;; @author Anuna Research
+;; @version 0.1.0-alpha.45
 
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (cond
-        ;; For directories, recursively scan and add as nested hash
-        [(directory-exists? full-path) 
-         (hash-set! result name (scan-directory full-path))]
-        [(file-exists? full-path)
-         ;; For files, always include the extension in the key to avoid conflicts
-         (define base-name (string-downcase (path->string (path-replace-extension name ""))))
-         (define extension (string-downcase (path->string (path-get-extension name))))
-         
-         ;; Create key with the format base-name-ext
-         (define key
-           (if (and extension (> (string-length extension) 0))
-               (string-append base-name "-" (substring extension 1))
-               base-name))
-         
-         ;; Add to the result hash
-         (hash-set! result key (file-name-from-path full-path))])))
+(require "main.rkt"
+         racket/contract
+         (only-in "src/llms/api.rkt" conversation? conversation-messages)
+         (only-in "src/parser/parser.rkt" parse-llm-md exn:fail:llm-md exn:fail:llm-md?)
+         (only-in "src/parser/ast.rkt" llm-md-file?)
+         (only-in "src/interpreter/evaluation.rkt" evaluate-llm-md conversation->json)
+         (only-in "src/interpreter/environment.rkt" make-environment))
 
-  result)
+;; High-level API: File-based operations
+(provide 
+ (contract-out
+  ;; @function parse-and-print-llm-md
+  ;; @description Parses an LLM-MD file and pretty-prints its AST
+  ;; @param file-path [path-string?] Path to the LLM-MD file to parse
+  [parse-and-print-llm-md (-> path-string? void?)]
+  
+  ;; @function process-llm-md
+  ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results
+  ;; @param file-path [path-string?] Path to the input LLM-MD file
+  ;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
+  ;; @param append-to-input? [boolean?] Whether to append assistant response to input file
+  ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+  ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+  ;; @param splice-content [(or/c #f string?)] Optional content to splice into {{@input}} tags
+  [process-llm-md (->* (path-string?) 
+                       ((or/c #f path-string?) boolean? symbol? (or/c #f string?) 
+                        #:splice-content (or/c #f string?)) 
+                       void?)]
+  
+  ;; @function format-assistant-response
+  ;; @description Formats assistant messages from a conversation for appending to files
+  ;; @param conv [conversation?] The conversation containing messages
+  ;; @return [string?] Formatted assistant messages in LLM-MD format
+  [format-assistant-response (-> conversation? string?)]
+  
+  ;; @function validate-llm-md
+  ;; @description Validates the syntax of an LLM-MD file without executing it
+  ;; @param file-path [path-string?] Path to the LLM-MD file to validate
+  ;; @return [boolean?] #t if syntax is valid, #f otherwise
+  [validate-llm-md (-> path-string? boolean?)]))
+
+;; Low-level API: Working with AST and environment
+(provide 
+ (contract-out
+  ;; @function parse-llm-md
+  ;; @description Parses an LLM-MD file from an input port
+  ;; @param input [input-port?] Input port to read from
+  ;; @return [values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?]
+  ;;         The parsed AST, start position, and end position
+  [parse-llm-md (-> input-port? (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]
+  
+  ;; @function evaluate-llm-md
+  ;; @description Evaluates a parsed LLM-MD AST in the provided environment
+  ;; @param ast [llm-md-file?] A parsed LLM-MD file AST
+  ;; @param env [environment?] The interpreter environment
+  ;; @param input-content [(or/c string? #f)] Optional content to replace {{@input}} tags
+  ;; @return [conversation?] The resulting conversation
+  [evaluate-llm-md (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
+  
+  ;; @function conversation->json
+  ;; @description Converts a conversation to a JSON string
+  ;; @param conv [conversation?] The conversation to convert
+  ;; @return [string?] JSON representation of the conversation
+  [conversation->json (-> conversation? string?)]
+  
+  ;; @function make-environment
+  ;; @description Creates a new environment with an optional parent
+  ;; @param parent [(or/c environment? #f)] Optional parent environment
+  ;; @return [environment?] A new environment instance
+  [make-environment (->* () ((or/c environment? #f)) environment?)]))
+
+;; Type predicates and exceptions
+(provide 
+ ;; @type conversation?
+ ;; @description Predicate for conversation structs
+ conversation? 
+ 
+ ;; @type llm-md-file?
+ ;; @description Predicate for LLM-MD file AST structs
+ llm-md-file? 
+ 
+ ;; @type exn:fail:llm-md
+ ;; @description Exception type for LLM-MD parsing errors
+ exn:fail:llm-md 
+ 
+ ;; @function exn:fail:llm-md?
+ ;; @description Predicate for LLM-MD parsing exceptions
+ exn:fail:llm-md?)
+
+;; Optional: Add conversation message access
+(provide 
+ ;; @function conversation-messages
+ ;; @description Gets the messages from a conversation
+ ;; @param conv [conversation?] The conversation
+ ;; @return [(listof hash?)] List of message hashes
+ conversation-messages)
 ```
 
-This should always create unique keys for files with different extensions, but there's a potential issue: what if there's already a file named "readme-md" and also a file "readme.md"? Then we'd still have a conflict.
+## Usage Examples
 
-Let's take a slightly different approach. Instead of checking for conflicts or always adding extensions, let's adjust our approach:
-
-1. For each file, first try to use just the base name as the key
-2. If the key is already taken, use base-name-ext instead
-
-This ensures that the first file we see uses the simple name, but subsequent files with the same base name include the extension:
+### As a Library
 
 ```racket
-;; @function scan-directory
-;; @description Recursively scans a directory and builds a nested structure
-;; @param path Directory path to scan
-;; @return Nested hash table representing the directory structure
-(define (scan-directory path)
-  (define result (make-hash))
+#lang racket
 
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
+(require llm-md)
 
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (cond
-        ;; For directories, recursively scan and add as nested hash
-        [(directory-exists? full-path) 
-         (hash-set! result name (scan-directory full-path))]
-        [(file-exists? full-path)
-         ;; For files, extract base name and extension
-         (define base-name (string-downcase (path->string (path-replace-extension name ""))))
-         (define extension (string-downcase (path->string (path-get-extension name))))
-         
-         ;; Try to use base name first, then fall back to base-name-ext if key exists
-         (define key
-           (if (hash-has-key? result base-name)
-               (if (and extension (> (string-length extension) 0))
-                   (string-append base-name "-" (substring extension 1))
-                   ;; If no extension, append a number
-                   (let loop ([i 1])
-                     (define numbered-key (format "~a-~a" base-name i))
-                     (if (hash-has-key? result numbered-key)
-                         (loop (add1 i))
-                         numbered-key)))
-               base-name))
-         
-         ;; Add to the result hash
-         (hash-set! result key (file-name-from-path full-path))])))
+;; Parse an LLM-MD file
+(define-values (ast start end) 
+  (with-input-from-file "example.md" parse-llm-md))
 
-  result)
+;; Create an environment and evaluate the AST
+(define env (make-environment))
+(define conversation (evaluate-llm-md ast env))
+
+;; Convert to JSON
+(define json-output (conversation->json conversation))
+(displayln json-output)
+
+;; Alternatively, use the high-level functions
+(validate-llm-md "example.md") ; Check if file is valid
+
+;; Process a file completely
+(process-llm-md "example.md" 
+                "output.json" 
+                #t          ; append to input
+                'anthropic  ; provider
+                "claude-3-7-sonnet-20250219") ; model
 ```
 
-Let me double-check this solution. The issue was that when there are two files with the same name but different extensions, the latter file overwrites the former. With our approach:
+### From Command Line
 
-1. For the first file (e.g., readme.md), we use the key "readme"
-2. For a second file with the same base name (e.g., readme.txt), we'd use "readme-txt"
+The command-line interface works as before:
 
-This ensures each file gets a unique key and no data is lost.
-
-One final issue to check: what if a directory has the same name as a file's base name? This would still cause a conflict. Let's add a check for this as well:
-
-```racket
-;; @function scan-directory
-;; @description Recursively scans a directory and builds a nested structure
-;; @param path Directory path to scan
-;; @return Nested hash table representing the directory structure
-(define (scan-directory path)
-  (define result (make-hash))
-
-  ;; First pass: Process directories
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
-
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (when (directory-exists? full-path)
-        ;; Add directory entries first
-        (hash-set! result name (scan-directory full-path)))))
-
-  ;; Second pass: Process files, making sure we don't conflict with directories
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
-
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (when (file-exists? full-path)
-        ;; For files, extract base name and extension
-        (define base-name (string-downcase (path->string (path-replace-extension name ""))))
-        (define extension (string-downcase (path->string (path-get-extension name))))
-        
-        ;; Try to use base name first, then fall back to base-name-ext if key exists
-        (define key
-          (if (hash-has-key? result base-name)
-              (if (and extension (> (string-length extension) 0))
-                  (string-append base-name "-" (substring extension 1))
-                  ;; If no extension, append a number
-                  (let loop ([i 1])
-                    (define numbered-key (format "~a-~a" base-name i))
-                    (if (hash-has-key? result numbered-key)
-                        (loop (add1 i))
-                        numbered-key)))
-              base-name))
-        
-        ;; Add to the result hash
-        (hash-set! result key (file-name-from-path full-path)))))
-
-  result)
+```
+llm-md run example.md
+llm-md validate example.md
 ```
 
-This should work for all cases:
-1. Directories get processed first and get their exact names
-2. Files get processed after directories
-3. Files first try to use their base name (without extension)
-4. If the key is already taken (either by a directory or another file), they use base-name-ext
-5. If that also fails, we add a number
+## Installation Instructions
 
-Now let me check if there's anything else we need to modify to make this work correctly. The function `format-context-as-toml` seems to be working with the structure returned by `scan-directory`, so it should be fine without changes.
+```bash
+# Install from local directory
+raco pkg install --auto
 
-Let's finalize the implementation:
-
-```racket
-;; @function scan-directory
-;; @description Recursively scans a directory and builds a nested structure
-;; @param path Directory path to scan
-;; @return Nested hash table representing the directory structure
-(define (scan-directory path)
-  (define result (make-hash))
-
-  ;; First pass: Process directories
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
-
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (when (directory-exists? full-path)
-        ;; Add directory entries first
-        (hash-set! result name (scan-directory full-path)))))
-
-  ;; Second pass: Process files, making sure we don't conflict with directories
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
-
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (when (file-exists? full-path)
-        ;; For files, extract base name and extension
-        (define base-name (string-downcase (path->string (path-replace-extension name ""))))
-        (define extension (string-downcase (path->string (path-get-extension name))))
-        
-        ;; Try to use base name first, then fall back to base-name-ext if key exists
-        (define key
-          (if (hash-has-key? result base-name)
-              (if (and extension (> (string-length extension) 0))
-                  (string-append base-name "-" (substring extension 1))
-                  ;; If no extension, append a number
-                  (let loop ([i 1])
-                    (define numbered-key (format "~a-~a" base-name i))
-                    (if (hash-has-key? result numbered-key)
-                        (loop (add1 i))
-                        numbered-key)))
-              base-name))
-        
-        ;; Add to the result hash
-        (hash-set! result key (file-name-from-path full-path)))))
-
-  result)
+# Install dependencies and build
+raco pkg update -a
 ```
 
-This approach should handle all the specified requirements and should fix the issue with files having the same base name but different extensions. The implementation will:
+This structure provides:
 
-1. Process directories first
-2. Then process files, checking for key conflicts
-3. If a conflict occurs with a file's base name, append the extension
-4. For files without extensions or other conflicts, we use numbering as a fallback
+1. A proper package with metadata
+2. A clean, well-documented API to use llm-md functionality in other Racket projects
+3. Separation of high-level (file-based) and low-level (AST manipulation) functions
+4. The original command-line interface
 
-I believe this solution is robust and will fix the issue. The changes are isolated to the `scan-directory` function, which is responsible for building the structure that gets formatted as TOML.
+The package follows Racket conventions with a single-collection layout where the collection name matches the package name.
+
+
+### user >>>
+
+Great!
+
+Now how do I publish this package?
+
+
+### Assistant >>>
+
+```thinking
+
+To publish a Racket package, there are a few different methods available, as mentioned in the "Package Management in Racket" documentation that was linked. Let me guide you through the process of publishing your `llm-md` package to the Racket package catalog.
+
+The most common approach is to publish your package through GitHub, which is then cataloged in the Racket package catalog at https://pkgs.racket-lang.org. Let me walk through the process:
+
+## 1. Prepare the Package for Publishing
+
+Before publishing, make sure:
+1. Your package structure is correct (which we've done)
+2. You have tested the package locally to ensure it works properly
+3. You've added documentation if possible
+
+## 2. Publishing Options
+
+There are two main ways to publish your package:
+
+### A. GitHub Deployment
+
+This is the most common method and is recommended for open-source packages:
+
+1. Create a GitHub repository for your package if you don't already have one
+2. Push your package code to the repository
+3. Register the package with the Racket package catalog
+
+### B. Manual Deployment
+
+If you prefer not to use GitHub, you can manually deploy your package:
+
+1. Create a zip archive of your package
+2. Generate a checksum for the archive
+3. Upload both to a web server
+4. Register the package with the Racket package catalog
+
+Let's go through both options in detail.
+
+## 3. GitHub Deployment
+
+### Step 1: Create a GitHub Repository
+Create a repository on GitHub specifically for your package. The name of the repository doesn't have to match the package name, but it's often clearer if it does.
+
+### Step 2: Push Your Package Code
+Push your package code (including the `info.rkt` and `llm-md.rkt` files we created) to the repository.
+
+```bash
+# Initialize git repository (if not already done)
+git init
+
+# Add your files
+git add .
+
+# Commit changes
+git commit -m "Initial package release"
+
+# Add remote repository (replace with your GitHub URL)
+git remote add origin https://github.com/yourusername/llm-md.git
+
+# Push to GitHub
+git push -u origin main
 ```
 
-# Refactoring the `create context` Subcommand
+### Step 3: Register with the Racket Package Catalog
 
-I'll refactor the `create context` subcommand to fix the issue where files with the same name but different extensions overwrite each other.
+1. Go to https://pkgs.racket-lang.org/ and create an account if you don't have one.
+2. Click on "Upload a Package" or similar option.
+3. Fill in the form:
+   - Package name: `llm-md`
+   - Source: `github://github.com/yourusername/llm-md/main` (adjust for your actual GitHub username and repository)
+   - Additional information as required
 
-## The Problem
+## 4. Manual Deployment
 
-Currently, when running `llm-md create context ./llm-md`, if there are two files like `readme.md` and `readme.txt`, the latter file overwrites the former because they both get assigned the same key (`readme`) after removing the extension.
+### Step 1: Create a Package Archive
 
-## The Solution
+Use the `raco pkg create` command to create a distributable archive of your package:
 
-I'll modify the `scan-directory` function in `src/interpreter/context.rkt` to handle filename conflicts by adding the extension to the key when necessary.
-
-```racket
-;; @function scan-directory
-;; @description Recursively scans a directory and builds a nested structure
-;; @param path Directory path to scan
-;; @return Nested hash table representing the directory structure
-(define (scan-directory path)
-  (define result (make-hash))
-
-  ;; First pass: Process directories
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
-
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (when (directory-exists? full-path)
-        ;; Add directory entries first
-        (hash-set! result name (scan-directory full-path)))))
-
-  ;; Second pass: Process files, making sure we don't conflict with directories
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
-    (define name (path->string item))
-
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (when (file-exists? full-path)
-        ;; For files, extract base name and extension
-        (define base-name (string-downcase (path->string (path-replace-extension name ""))))
-        (define extension (string-downcase (path->string (path-get-extension name))))
-        
-        ;; Try to use base name first, then fall back to base-name-ext if key exists
-        (define key
-          (if (hash-has-key? result base-name)
-              (if (and extension (> (string-length extension) 0))
-                  (string-append base-name "-" (substring extension 1))
-                  ;; If no extension, append a number
-                  (let loop ([i 1])
-                    (define numbered-key (format "~a-~a" base-name i))
-                    (if (hash-has-key? result numbered-key)
-                        (loop (add1 i))
-                        numbered-key)))
-              base-name))
-        
-        ;; Add to the result hash
-        (hash-set! result key (file-name-from-path full-path)))))
-
-  result)
+```bash
+# Create a zip archive of your package
+raco pkg create llm-md
 ```
 
-## How This Works
+This will create `llm-md.zip` and `llm-md.zip.CHECKSUM` files.
 
-1. The new implementation processes directories first, then files
-2. For each file, it tries to use the base name without extension as the key
-3. If that key is already taken (either by a directory or another file), it uses `base-name-extension` instead
-4. If a file has no extension or there's still a conflict, it adds a number suffix
+### Step 2: Upload the Files
 
-## Example
+Upload both the zip file and its checksum file to a web server or any file hosting service you prefer.
 
-With this implementation, if you have:
-- `readme.md` → gets key `readme`
-- `readme.txt` → gets key `readme-txt` 
-- `readme.pdf` → gets key `readme-pdf`
+### Step 3: Register with the Racket Package Catalog
 
-This ensures each file gets preserved in the context and no data is lost.
+1. Go to https://pkgs.racket-lang.org/ and create an account if you don't have one.
+2. Click on "Upload a Package" or similar option.
+3. Fill in the form:
+   - Package name: `llm-md`
+   - Source: The URL to your zip file, e.g., `http://your-host.com/llm-md.zip`
+   - Additional information as required
 
-The change is isolated to the `scan-directory` function in `context.rkt`, so it doesn't require changes to other parts of the codebase.
+## 5. Testing Your Published Package
+
+After publishing, you should test installing your package:
+
+```bash
+# Install from the catalog
+raco pkg install llm-md
+```
+
+Or if you want to install directly from your GitHub repository without going through the catalog:
+
+```bash
+# Install directly from GitHub
+raco pkg install github://github.com/yourusername/llm-md/main
+```
+
+Or if you published manually:
+
+```bash
+# Install from your hosted zip file
+raco pkg install http://your-host.com/llm-md.zip
+```
+
+## 6. Updating Your Package
+
+When you make changes to your package:
+
+1. Update the version number in your `info.rkt` file
+2. Push the changes to GitHub (if using GitHub deployment)
+3. Or create a new zip archive and upload it (if using manual deployment)
+
+Users can then update your package using:
+
+```bash
+raco pkg update llm-md
+```
+
+## Summary
+
+The easiest and most common approach is to use GitHub:
+
+1. Push your code to GitHub
+2. Register the package with the Racket package catalog, pointing to your GitHub repository
+3. Update the package by pushing to GitHub and updating the version number
+
+This approach gives you a simple way to manage versions and updates, and leverages GitHub's infrastructure for hosting your code.
+
+If you prefer not to use GitHub, the manual approach works too, but requires a bit more effort to update the package each time.
+
+Let me know which approach you'd prefer, and I can provide more specific guidance.
+```
+
+# Publishing the llm-md Package
+
+To publish your llm-md package to the Racket package catalog, follow these steps:
+
+## Option 1: GitHub Deployment (Recommended)
+
+This is the easiest and most widely used method:
+
+1. **Create a GitHub repository**:
+   ```bash
+   # Initialize git if needed
+   git init
+   
+   # Add your package files
+   git add .
+   
+   # Commit changes
+   git commit -m "Initial package release"
+   
+   # Add remote repository (replace with your actual repository)
+   git remote add origin https://github.com/yourusername/llm-md.git
+   
+   # Push to GitHub
+   git push -u origin main
+   ```
+
+2. **Register with the Racket Package Catalog**:
+   - Visit https://pkgs.racket-lang.org/ and create an account if needed
+   - Click "Upload a Package"
+   - Fill in the form:
+     - Package name: `llm-md`
+     - Source: `github://github.com/yourusername/llm-md/main`
+     - Tags: relevant keywords like "language-model", "markdown", "llm"
+     - Description: Brief description of your package
+
+After registration, the catalog will automatically check your repository for updates when users run `raco pkg update`.
+
+## Option 2: Manual Deployment
+
+If you prefer not to use GitHub:
+
+1. **Create a package archive**:
+   ```bash
+   raco pkg create llm-md
+   ```
+   This creates `llm-md.zip` and `llm-md.zip.CHECKSUM` files.
+
+2. **Upload the files** to a web server or file hosting service.
+
+3. **Register with the Racket Package Catalog**:
+   - Visit https://pkgs.racket-lang.org/
+   - Click "Upload a Package"
+   - Fill in the form with your package details
+   - Source: URL to your zip file (e.g., http://your-host.com/llm-md.zip)
+
+## Installation Testing
+
+After publishing, test that others can install your package:
+
+```bash
+# Install from the catalog
+raco pkg install llm-md
+
+# Or install directly from GitHub
+raco pkg install github://github.com/yourusername/llm-md/main
+```
+
+## Updating Your Package
+
+When you make changes:
+
+1. Update the version in `info.rkt`
+2. Push changes to GitHub (or create new zip file if using manual deployment)
+3. Users can update with `raco pkg update llm-md`
+
+## Best Practices
+
+- Include comprehensive documentation
+- Follow semantic versioning for version numbers
+- Use GitHub releases for major versions
+- Keep your package dependencies up to date
+
+The GitHub approach is strongly recommended as it simplifies maintenance and updates, while making your code more accessible to potential contributors.

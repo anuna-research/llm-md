@@ -1,0 +1,99 @@
+#lang racket
+
+;; @title LLM-MD Library
+;; @description Parser and evaluator for LLM-MD files as a reusable library
+;; @author Anuna Research
+;; @version 0.1.0-alpha.45
+
+(require "main.rkt"
+         racket/contract
+         (only-in "src/llms/api.rkt" conversation? conversation-messages)
+         (only-in "src/parser/parser.rkt" parse-llm-md exn:fail:llm-md exn:fail:llm-md?)
+         (only-in "src/parser/ast.rkt" llm-md-file?)
+         (only-in "src/interpreter/evaluation.rkt" evaluate-llm-md conversation->json)
+         (only-in "src/interpreter/environment.rkt" make-environment))
+
+;; High-level API: File-based operations
+(provide (contract-out
+          ;; @function parse-and-print-llm-md
+          ;; @description Parses an LLM-MD file and pretty-prints its AST
+          ;; @param file-path [path-string?] Path to the LLM-MD file to parse
+          [parse-and-print-llm-md (-> path-string? void?)]
+          ;; @function process-llm-md
+          ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results
+          ;; @param file-path [path-string?] Path to the input LLM-MD file
+          ;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
+          ;; @param append-to-input? [boolean?] Whether to append assistant response to input file
+          ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+          ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+          ;; @param splice-content [(or/c #f string?)] Optional content to splice into {{@input}} tags
+          [process-llm-md
+           (->* (path-string?)
+                ((or/c #f path-string?) boolean?
+                                        symbol?
+                                        (or/c #f string?)
+                                        #:splice-content (or/c #f string?))
+                void?)]
+          ;; @function format-assistant-response
+          ;; @description Formats assistant messages from a conversation for appending to files
+          ;; @param conv [conversation?] The conversation containing messages
+          ;; @return [string?] Formatted assistant messages in LLM-MD format
+          [format-assistant-response (-> conversation? string?)]
+          ;; @function validate-llm-md
+          ;; @description Validates the syntax of an LLM-MD file without executing it
+          ;; @param file-path [path-string?] Path to the LLM-MD file to validate
+          ;; @return [boolean?] #t if syntax is valid, #f otherwise
+          [validate-llm-md (-> path-string? boolean?)]))
+
+;; Low-level API: Working with AST and environment
+(provide (contract-out
+          ;; @function parse-llm-md
+          ;; @description Parses an LLM-MD file from an input port
+          ;; @param input [input-port?] Input port to read from
+          ;; @return [values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?]
+          ;;         The parsed AST, start position, and end position
+          [parse-llm-md
+           (-> input-port?
+               (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]
+          ;; @function evaluate-llm-md
+          ;; @description Evaluates a parsed LLM-MD AST in the provided environment
+          ;; @param ast [llm-md-file?] A parsed LLM-MD file AST
+          ;; @param env [environment?] The interpreter environment
+          ;; @param input-content [(or/c string? #f)] Optional content to replace {{@input}} tags
+          ;; @return [conversation?] The resulting conversation
+          [evaluate-llm-md
+           (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
+          ;; @function conversation->json
+          ;; @description Converts a conversation to a JSON string
+          ;; @param conv [conversation?] The conversation to convert
+          ;; @return [string?] JSON representation of the conversation
+          [conversation->json (-> conversation? string?)]
+          ;; @function make-environment
+          ;; @description Creates a new environment with an optional parent
+          ;; @param parent [(or/c environment? #f)] Optional parent environment
+          ;; @return [environment?] A new environment instance
+          [make-environment (->* () ((or/c environment? #f)) environment?)]))
+
+;; Type predicates and exceptions
+;; @type conversation?
+;; @description Predicate for conversation structs
+(provide conversation?
+
+         ;; @type llm-md-file?
+         ;; @description Predicate for LLM-MD file AST structs
+         llm-md-file?
+
+         ;; @type exn:fail:llm-md
+         ;; @description Exception type for LLM-MD parsing errors
+         exn:fail:llm-md
+
+         ;; @function exn:fail:llm-md?
+         ;; @description Predicate for LLM-MD parsing exceptions
+         exn:fail:llm-md?)
+
+;; Optional: Add conversation message access
+;; @function conversation-messages
+;; @description Gets the messages from a conversation
+;; @param conv [conversation?] The conversation
+;; @return [(listof hash?)] List of message hashes
+(provide conversation-messages)
