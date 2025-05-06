@@ -29,6 +29,10 @@
 
 (provide (contract-out [parse-and-print-llm-md (-> path-string? void?)]
                        [process-llm-md (->* (path-string?) ((or/c #f path-string?) boolean?) void?)]
+                       [process-llm-md-ast
+                        (->* (llm-md-file?)
+                             (symbol? (or/c #f string?) #:splice-content (or/c #f string?))
+                             conversation?)]
                        [format-assistant-response (-> conversation? string?)]
                        [validate-llm-md (-> path-string? boolean?)]))
 
@@ -201,6 +205,80 @@
                  (format "\n\n### Assistant >>>\n\n~a\n\n### user >>>\n\n" formatted-content))
                ""))
 
+;; @function process-llm-md-ast
+;; @description Process an LLM-MD AST by evaluating and generating a response
+;; @param ast [llm-md-file?] The parsed LLM-MD AST
+;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
+;; @return [conversation?] The updated conversation with the response
+(define/contract (process-llm-md-ast ast
+                                     [provider 'anthropic]
+                                     [model #f]
+                                     #:splice-content [splice-content #f])
+  (->* (llm-md-file?) (symbol? (or/c #f string?) #:splice-content (or/c #f string?)) conversation?)
+
+  ;; Create environment and evaluate the AST
+  (define env (make-environment))
+
+  ;; Set the splice content in the environment if provided
+  (when splice-content
+    (set-variable! "input" splice-content env))
+
+  ;; Set the provider and model in the environment
+  (set-variable! "llm-provider" (symbol->string provider) env)
+  (when model
+    (set-variable! "llm-model" model env))
+
+  ;; Evaluate the AST to get a conversation
+  (define conv (evaluate-llm-md ast env #:input-content splice-content))
+
+  ;; Try to extract model from TOML context data
+  (define context-msg
+    (let ([contexts (filter context-message? (llm-md-file-messages ast))])
+      (and (pair? contexts) (first contexts))))
+
+  (define context-model
+    (if context-msg
+        (get-hash-value (context-message-toml-data context-msg) "model" #f)
+        #f))
+
+  ;; Parse URN if present and extract both provider and model
+  (define-values (extracted-provider extracted-model)
+    (if (and context-model (string? context-model) (string-prefix? context-model "urn:llm:"))
+        (let ([parsed-urn (parse-llm-urn context-model)])
+          ;; Return both provider and model from URN
+          (values (llm-urn-provider parsed-urn) (llm-urn-model parsed-urn)))
+        (values provider context-model)))
+
+  ;; Command-line provider takes precedence over extracted provider
+  (define effective-provider
+    (if (not (eq? provider 'anthropic)) ; Only override if not default
+        provider
+        extracted-provider))
+
+  ;; Command-line model takes precedence over context model
+  (define effective-model
+    (cond
+      [model model]
+      [extracted-model extracted-model]
+      [else
+       (case provider
+         [(anthropic) "claude-3-7-sonnet-20250219"]
+         [(openai) "o3-mini-2025-01-31"]
+         [else #f])]))
+
+  ;; Send the conversation to the LLM provider and get a response
+  (define response
+    (cond
+      [effective-model (send-prompt effective-provider conv #:model effective-model)]
+      [else (send-prompt provider conv)]))
+
+  ;; Add the response to the conversation and return it
+  (make-conversation (append (conversation-messages conv)
+                             (list (hash 'role "assistant" 'content response)))
+                     (conversation-system-message conv)))
+
 ;; @function process-llm-md
 ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
 ;; @param file-path [path-string?] Path to the input LLM-MD file
@@ -208,6 +286,7 @@
 ;; @param append-to-input? [boolean?] Whether to append assistant response to input file
 ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
 ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
 ;; @return [void?]
 (define/contract (process-llm-md file-path
                                  [output-path #f]
@@ -237,102 +316,11 @@
      (λ ()
        (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
          ;; Create environment and evaluate the AST
-         (define env (make-environment))
-
-         (printf "splice-content ~a \n\n\n" splice-content)
-
-         ; Set the splice content in the environment if provided
          (when splice-content
-           (printf "Setting input variable for {{@input}} replacement: ~a\n" splice-content)
-           (set-variable! "input" splice-content env))
+           (printf "Setting input variable for {{@input}} replacement: ~a\n" splice-content))
 
-         ;; Set the provider and model in the environment
-         (set-variable! "llm-provider" (symbol->string provider) env)
-         (when model
-           (set-variable! "llm-model" model env))
-
-         ;; Evaluate the AST to get a conversation
-         (define conv (evaluate-llm-md ast env #:input-content splice-content))
-
-         ;; Try to extract model from TOML context data
-         (define context-msg
-           (let ([contexts (filter context-message? (llm-md-file-messages ast))])
-             (and (pair? contexts) (first contexts))))
-
-         (define context-model
-           (if context-msg
-               (get-hash-value (context-message-toml-data context-msg) "model" #f)
-               #f))
-
-         ;; Parse URN if present and extract both provider and model
-         (define-values (extracted-provider extracted-model)
-           (if (and context-model (string? context-model) (string-prefix? context-model "urn:llm:"))
-               (let ([parsed-urn (parse-llm-urn context-model)])
-                 (displayln (format "Parsed URN: provider=~a, model=~a"
-                                    (llm-urn-provider parsed-urn)
-                                    (llm-urn-model parsed-urn)))
-                 ;; Return both provider and model from URN
-                 (values (llm-urn-provider parsed-urn) (llm-urn-model parsed-urn)))
-               (begin
-                 (displayln (format "Using context model directly: ~a" context-model))
-                 (values provider context-model))))
-
-         ;; Command-line provider takes precedence over extracted provider
-         (define effective-provider
-           (if (not (eq? provider 'anthropic)) ; Only override if not default
-               provider
-               extracted-provider))
-
-         ;; Command-line model takes precedence over context model
-         (define effective-model
-           (cond
-             [model
-              (begin
-                (displayln "Using command-line model")
-                model)]
-             [extracted-model
-              (begin
-                (displayln (format "Using extracted model from context: ~a" extracted-model))
-                extracted-model)]
-             [else
-              (begin
-                (displayln "Using default model for provider")
-                (case provider
-                  [(anthropic) "claude-3-7-sonnet-20250219"]
-                  [(openai) "o3-mini-2025-01-31"]
-                  [else #f]))]))
-
-         (displayln (format "Using model: ~a" effective-model))
-
-         ;; Add this debug output
-         (when effective-model
-           (define params (get-model-parameters effective-model))
-           (when params
-             (displayln (format "Custom parameters for model ~a:" effective-model))
-             (for ([(k v) (in-hash params)])
-               (displayln (format "  ~a: ~a" k v)))))
-
-         (when context-model
-           (let ([model-name
-                  (if (and (string? context-model) (string-prefix? context-model "urn:llm:"))
-                      (let ([parsed-urn (parse-llm-urn context-model)]) (llm-urn-model parsed-urn))
-                      context-model)])
-             (when model-name
-               (define params (get-model-parameters model-name))
-               (when params
-                 (displayln (format "Found custom parameters for model ~a: ~a" model-name params))))))
-
-         ;; Send the conversation to the LLM provider and get a response
-         (define response
-           (cond
-             [effective-model (send-prompt effective-provider conv #:model effective-model)]
-             [else (send-prompt provider conv)]))
-
-         ;; Add the response to the conversation
-         (define updated-conv
-           (make-conversation (append (conversation-messages conv)
-                                      (list (hash 'role "assistant" 'content response)))
-                              (conversation-system-message conv)))
+         ;; Use process-llm-md-ast to get the updated conversation
+         (define updated-conv (process-llm-md-ast ast provider model #:splice-content splice-content))
 
          ;; Convert the updated conversation to JSON
          (define json-response (conversation->json updated-conv))
@@ -582,7 +570,7 @@
   (test-case "format-assistant-response extracts assistant messages"
     (define conv (make-test-conversation))
     (define result (format-assistant-response conv))
-    (check-equal? result "\n\n### Assistant >>>\n\nHi there\n"))
+    (check-equal? result "\n\n### Assistant >>>\n\nHi there\n\n### user >>>\n\n"))
 
   ;; Tests for parse-and-print-llm-md
   (test-case "parse-and-print-llm-md fails on non-existent file"

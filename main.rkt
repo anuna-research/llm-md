@@ -20,6 +20,17 @@
           ;; @description Parses an LLM-MD file and pretty-prints its AST
           ;; @param file-path [path-string?] Path to the LLM-MD file to parse
           [parse-and-print-llm-md (-> path-string? void?)]
+          ;; @function process-llm-md-ast
+          ;; @description Process an LLM-MD AST by evaluating and generating a response
+          ;; @param ast [llm-md-file?] The parsed LLM-MD AST
+          ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+          ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+          ;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
+          ;; @return [conversation?] The updated conversation with the response
+          [process-llm-md-ast
+           (->* (llm-md-file?)
+                (symbol? (or/c #f string?) #:splice-content (or/c #f string?))
+                conversation?)]
           ;; @function process-llm-md
           ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results
           ;; @param file-path [path-string?] Path to the input LLM-MD file
