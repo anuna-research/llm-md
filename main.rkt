@@ -198,7 +198,7 @@
                  ;; Handle content which might be a list with images
                  (define content (hash-ref msg 'content))
                  (define formatted-content (format-mixed-content content))
-                 (format "\n\n### Assistant >>>\n\n~a\n" formatted-content))
+                 (format "\n\n### Assistant >>>\n\n~a\n\n### user >>>\n\n" formatted-content))
                ""))
 
 ;; @function process-llm-md

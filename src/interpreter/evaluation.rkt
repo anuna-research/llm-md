@@ -31,7 +31,11 @@
 (provide (contract-out
           [evaluate-llm-md
            (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
-          [conversation->json (-> conversation? string?)]))
+          [conversation->json (-> conversation? string?)]
+          [append-user-response
+           (->* (conversation? (or/c string? (listof (or/c string? list? hash?))))
+                (#:username string?)
+                conversation?)]))
 
 ;; Default system message when no TOML context message is defined.
 (define default-system-message "You are a helpful AI assistant.")
@@ -417,6 +421,27 @@
   ;; Now create JSON with processed messages
   (jsexpr->string
    (hash 'messages processed-messages 'system_message (conversation-system-message conv))))
+
+;; @function append-user-response
+;; @description Appends a user response to an existing conversation with proper header
+;; @param conv A conversation struct to append to
+;; @param content The user message content to append
+;; @param username Optional username (defaults to "user")
+;; @return A new conversation with the appended user message
+(define/contract (append-user-response conv content #:username [username "user"])
+  (->* (conversation? (or/c string? (listof (or/c string? list? hash?))))
+       (#:username string?)
+       conversation?)
+
+  (unless (conversation? conv)
+    (error 'append-user-response "Expected conversation? instance, got: ~v" conv))
+
+  ;; Create new message hash with user role and provided content
+  (define new-message (hash 'role "user" 'content content))
+
+  ;; Create new conversation with appended message
+  (make-conversation (append (conversation-messages conv) (list new-message))
+                     (conversation-system-message conv)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Unit Tests
