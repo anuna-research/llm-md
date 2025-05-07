@@ -144,13 +144,65 @@
 - Switch to verb-based subcommands for better usability
 - Add version command and suppress debugging output
 
-## Earlier versions
+## 0.1.0-alpha.30
 
-Many more improvements and fixes in earlier versions focused on:
-- Building a robust CLI interface
-- Supporting various LLM providers
-- Adding file operations and patching
-- Implementing context and variable management
-- Establishing cross-platform builds
-- Creating comprehensive documentation
-- Setting up CI/CD pipelines
+### Fixed
+- Update installation script with correct binary names
+- Improve documentation
+
+## 0.1.0-alpha.25-29
+
+### Added
+- ARM64 build support
+- Command time limits for improved reliability
+
+### Fixed
+- Multiple build process improvements
+- Cross-compilation enhancements
+
+## 0.1.0-alpha.20-24
+
+### Added
+- Cross-compilation support for multiple platforms
+- Installation script improvements
+
+### Fixed
+- Release pipeline enhancements
+- Package installation issues
+
+## 0.1.0-alpha.15-19
+
+### Added
+- macOS build support
+- Release automation
+
+### Fixed
+- Various cross-platform build issues
+
+## 0.1.0-alpha.10-14
+
+### Added
+- Documentation for CLI usage
+- Installation script
+
+### Fixed
+- Release pipeline configuration
+
+## 0.1.0-alpha.5-9
+
+### Added
+- Initial distribution mechanisms
+- Basic documentation structure
+
+### Fixed
+- Installation and release scripts
+
+## 0.1.0-alpha.1-4
+
+### Added
+- Core LLM processing functionality
+- Basic CLI interface
+- Parser and lexer implementation
+- Support for multiple LLM providers
+- Initial documentation
+- Testing framework
