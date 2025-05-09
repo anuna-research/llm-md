@@ -42,19 +42,26 @@
 ;; @function handle-create-context-command
 ;; @description Creates a context message from a directory structure
 ;; @param dir-path Directory path to scan and convert to context variables
-;; @return void - outputs to stdout
+;; @return string - context message content
 (define (handle-create-context-command dir-path)
-  (unless (directory-exists? dir-path)
+  ;; Convert dir-path to an absolute path to properly handle relative paths
+  (define absolute-path (simplify-path (path->complete-path (string->path dir-path)) #f))
+
+  (unless (directory-exists? absolute-path)
     (log-error "Directory does not exist: ~a" dir-path)
     (display-error (format "Directory does not exist: ~a" dir-path) #f)
     (exit 1))
 
   (log-info "Creating context from directory: ~a" dir-path)
 
-  ;; Get the directory name to use as the top-level section
-  (define dir-name (path->string (file-name-from-path (simplify-path (string->path dir-path)))))
+  ;; Get the directory name to use as the top-level section using the absolute path
+  (define dir-name (path->string (file-name-from-path absolute-path)))
 
-  (define structure (scan-directory dir-path))
+  ;; Get current directory for creating relative paths
+  (define current-dir (simplify-path (current-directory) #f))
+
+  ;; Scan the directory structure using absolute path but creating relative paths
+  (define structure (scan-directory absolute-path current-dir))
   (define context-content (format-context-as-toml structure dir-name))
 
   ;; Display the generated context
@@ -63,20 +70,33 @@
 ;; @function scan-directory
 ;; @description Recursively scans a directory and builds a nested structure
 ;; @param path Directory path to scan
+;; @param base-dir Base directory for creating relative paths
 ;; @param rel-path-prefix Prefix for relative paths
 ;; @return Nested hash table representing the directory structure
-(define (scan-directory path [rel-path-prefix #f])
+(define (scan-directory path base-dir [rel-path-prefix #f])
   (define result (make-hash))
+
+  ;; Ensure paths are absolute and simple
+  (define abs-path
+    (simplify-path (if (path? path)
+                       path
+                       (path->complete-path (string->path path)))
+                   #f))
+  (define abs-base-dir
+    (simplify-path (if (path? base-dir)
+                       base-dir
+                       (path->complete-path (string->path base-dir)))
+                   #f))
 
   ;; Initialize rel-path-prefix for the first call
   (define current-prefix
     (if rel-path-prefix
         rel-path-prefix
-        (path->string (file-name-from-path (simplify-path (string->path path))))))
+        (path->string (file-name-from-path abs-path))))
 
   ;; First pass: Process directories
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
+  (for ([item (directory-list abs-path)])
+    (define full-path (build-path abs-path item))
     (define name (path->string item))
 
     ;; Skip hidden files/directories (those starting with .)
@@ -85,11 +105,11 @@
         ;; Build the new path segment for the subdirectory
         (define new-rel-path (path->string (build-path current-prefix name)))
         ;; Add directory entries first
-        (hash-set! result name (scan-directory full-path new-rel-path)))))
+        (hash-set! result name (scan-directory full-path abs-base-dir new-rel-path)))))
 
   ;; Second pass: Process files, making sure we don't conflict with directories
-  (for ([item (directory-list path)])
-    (define full-path (build-path path item))
+  (for ([item (directory-list abs-path)])
+    (define full-path (build-path abs-path item))
     (define name (path->string item))
 
     ;; Skip hidden files/directories (those starting with .)
@@ -112,10 +132,13 @@
                         numbered-key)))
               base-name))
 
-        ;; Build the relative path for this file
-        (define rel-path (path->string (build-path current-prefix name)))
+        ;; Make sure full_path is simplified
+        (define simple-full-path (simplify-path full-path #f))
 
-        ;; Add to the result hash with full relative path
+        ;; Create a path relative to the base directory
+        (define rel-path (path->string (find-relative-path abs-base-dir simple-full-path)))
+
+        ;; Add to the result hash with the relative path
         (hash-set! result key rel-path))))
 
   result)
