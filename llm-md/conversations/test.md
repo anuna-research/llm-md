@@ -22,17 +22,5 @@ list-files = "ls -la"
 
 ### user >>>
 
-How are you today?
-
-
-### Assistant >>>
-
-```thinking
-
-The human is asking how I am today, which is a typical conversational opener. I'll respond in a friendly and professional manner, while mentioning my expertise in command line interface design and Racket programming since that's what I'm specialized in.
-```
-
-Hello! I'm doing well today, thank you for asking. As an expert in command line interface design and Racket programming, I'm ready to help with any questions or projects you might have in those areas. Whether you're looking to design an intuitive CLI, work through some Racket programming challenges, or discuss best practices in either field, I'm here to assist. How can I help you today?
-
-### user >>>
+hello
 

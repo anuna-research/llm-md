@@ -205,6 +205,20 @@
                  (format "\n\n### Assistant >>>\n\n~a\n\n### user >>>\n\n" formatted-content))
                ""))
 
+;; @function format--output-file-response
+;; @description Formats assistant messages from a conversation for appending to files.
+;; @param conv [conversation?] The conversation containing messages
+;; @return [string?] Formatted assistant messages in LLM-MD format
+(define/contract (format-output-file-response conv)
+  (-> conversation? string?)
+  (string-join (for/list ([msg (conversation-messages conv)]
+                          #:when (equal? (hash-ref msg 'role) "assistant"))
+                 ;; Handle content which might be a list with images
+                 (define content (hash-ref msg 'content))
+                 (define formatted-content (format-mixed-content content))
+                 (format "~a" formatted-content))
+               ""))
+
 ;; @function process-llm-md-ast
 ;; @description Process an LLM-MD AST by evaluating and generating a response
 ;; @param ast [llm-md-file?] The parsed LLM-MD AST
@@ -322,19 +336,15 @@
          ;; Use process-llm-md-ast to get the updated conversation
          (define updated-conv (process-llm-md-ast ast provider model #:splice-content splice-content))
 
-         ;; Convert the updated conversation to JSON
-         (define json-response (conversation->json updated-conv))
-
-         ;; Print to stdout
-         (displayln json-response)
-
          ;; Save to specified output file
          (when output-path
            (displayln (format "Saving response to: ~a" output-path))
-           (with-output-to-file output-path #:exists 'replace (λ () (displayln json-response))))
+           (with-output-to-file output-path
+                                #:exists 'replace
+                                (λ () (displayln (format-output-file-response updated-conv)))))
 
          ;; Append to input file by default unless disabled
-         (when append-to-input?
+         (when (and append-to-input? (not output-path))
            (displayln (format "Appending assistant response to: ~a" file-path))
            (with-output-to-file file-path
                                 #:exists 'append
@@ -384,6 +394,10 @@
   (displayln "  llm-md -p file.md                Same as 'parse file.md'"))
 
 (module+ main
+  ;; Convert command line arguments to a list for easier processing
+  (define all-args (vector->list (current-command-line-arguments)))
+
+  ;; Initialize state variables
   (define command #f)
   (define parse-only? #f)
   (define input-file #f)
@@ -400,165 +414,393 @@
   (define template #f)
   (define use-fuzzy-patch? #f)
 
-  ;; First, check for a command as the first argument without using command-line
-  (define args (current-command-line-arguments))
-  (when (and (vector? args) (> (vector-length args) 0))
-    (define first-arg (vector-ref args 0))
-    (when (or (equal? first-arg "help") (equal? first-arg "--help") (equal? first-arg "-h"))
-      (set! help-requested? #t)))
+  ;; Pre-process arguments to check for help requests
+  (when (and (pair? all-args)
+             (or (equal? (car all-args) "help")
+                 (equal? (car all-args) "--help")
+                 (equal? (car all-args) "-h")))
+    (set! help-requested? #t))
 
   ;; If help was explicitly requested, show usage and exit
   (when help-requested?
     (show-usage)
     (exit 0))
 
-  (command-line
-   #:program "llm-md"
-   #:once-each [("-i" "--input") file-path "Input LLM-MD file to process" (set! input-file file-path)]
-   [("--fuzzy-patch") "Use fuzzy patch matching for better line handling" (set! use-fuzzy-patch? #t)]
-   [("-p" "--parse") "Only parse and print AST (don't evaluate)" (set! parse-only? #t)]
-   [("-o" "--output") file-path "Save output to specified file" (set! output-file file-path)]
-   [("--no-append")
-    "Don't append response to input file (responses are appended by default)"
-    (set! no-append? #t)]
-   [("-d" "--debug") "Show detailed error information including stack traces" (set! debug-mode? #t)]
-   [("--provider")
-    provider-name
-    "LLM provider to use (anthropic, openai)"
-    (set! provider (string->symbol provider-name))]
-   [("-u" "--update") "Update to the latest version" (set! update-mode? #t)]
-   [("--check-update") "Check if a new version is available" (set! check-update? #t)]
-   [("-v" "--version") "Display the current version and exit" (set! version-mode? #t)]
-   [("--model")
-    model-name
-    "Model to use (defaults to provider's default model)"
-    (set! model model-name)]
-   [("--template")
-    template-name
-    "Template to use (basic, chat, coding, creative)"
-    (set! template template-name)]
-   [("--splice")
-    splice-content
-    "Content to splice into {{@input}} tags"
-    (set! splice-content-value splice-content)]
-   #:args args
-   ;; Show help if requested
-   (when help-requested?
+  ;; Manual argument processing function
+  (define (process-args args)
+    (let loop ([remaining args])
+      (if (null? remaining)
+          '() ; Return empty list when done
+          (let ([arg (car remaining)]
+                [rest (cdr remaining)])
+            (cond
+              ;; Always process options first, regardless of position
+              [(or (equal? arg "-o") (equal? arg "--output"))
+               (when (null? rest)
+                 (error 'llm-md "Missing value for ~a option" arg))
+               (set! output-file (car rest))
+               (loop (cdr rest))]
+
+              [(or (equal? arg "--provider"))
+               (when (null? rest)
+                 (error 'llm-md "Missing value for ~a option" arg))
+               (set! provider (string->symbol (car rest)))
+               (loop (cdr rest))]
+
+              [(or (equal? arg "--model"))
+               (when (null? rest)
+                 (error 'llm-md "Missing value for ~a option" arg))
+               (set! model (car rest))
+               (loop (cdr rest))]
+
+              [(or (equal? arg "--template"))
+               (when (null? rest)
+                 (error 'llm-md "Missing value for ~a option" arg))
+               (set! template (car rest))
+               (loop (cdr rest))]
+
+              [(or (equal? arg "--splice"))
+               (when (null? rest)
+                 (error 'llm-md "Missing value for ~a option" arg))
+               (set! splice-content-value (car rest))
+               (loop (cdr rest))]
+
+              [(or (equal? arg "-i") (equal? arg "--input"))
+               (when (null? rest)
+                 (error 'llm-md "Missing value for ~a option" arg))
+               (set! input-file (car rest))
+               (loop (cdr rest))]
+
+              ;; Handle flag options
+              [(equal? arg "--fuzzy-patch")
+               (set! use-fuzzy-patch? #t)
+               (loop rest)]
+
+              [(equal? arg "--no-append")
+               (set! no-append? #t)
+               (loop rest)]
+
+              [(or (equal? arg "-d") (equal? arg "--debug"))
+               (set! debug-mode? #t)
+               (loop rest)]
+
+              [(or (equal? arg "-u") (equal? arg "--update"))
+               (set! update-mode? #t)
+               (loop rest)]
+
+              [(equal? arg "--check-update")
+               (set! check-update? #t)
+               (loop rest)]
+
+              [(or (equal? arg "-v") (equal? arg "--version"))
+               (set! version-mode? #t)
+               (loop rest)]
+
+              [(or (equal? arg "-p") (equal? arg "--parse"))
+               (set! parse-only? #t)
+               (loop rest)]
+
+              ;; Handle command and input file after processing all options
+              [(and (not (string-prefix? arg "-"))
+                    (not command)
+                    (member arg
+                            '("parse" "evaluate"
+                                      "run"
+                                      "validate"
+                                      "help"
+                                      "create"
+                                      "apply"
+                                      "revert"
+                                      "version"
+                                      "update")))
+               (set! command (string->symbol arg))
+               (loop rest)]
+
+              [(and (not (string-prefix? arg "-")) command (not input-file))
+               (set! input-file arg)
+               (loop rest)]
+
+              [(and (not (string-prefix? arg "-")) (not command) (not input-file))
+               (set! input-file arg)
+               (if parse-only?
+                   (set! command 'parse)
+                   (set! command 'evaluate))
+               (loop rest)]
+
+              ;; Other arguments
+              [else (cons arg (loop rest))])))))
+
+  ;; Process all arguments
+  (define remaining-args (process-args all-args))
+
+  ;; Try to read from stdin if no splice content specified
+  (when (not splice-content-value)
+    (let ([has-input? (with-handlers ([exn:fail? (λ (e) #f)])
+                        (sync/timeout 0.01
+                                      (thread (λ ()
+                                                (let ([b (peek-byte (current-input-port))])
+                                                  (and b (not (eof-object? b))))))))])
+
+      ;; If stdin has content, read it all
+      (when has-input?
+        (set! splice-content-value (port->string (current-input-port))))))
+
+  ;; Handle version display first
+  (when (or version-mode? (eq? command 'version))
+    (printf "v~a\n" current-version)
+    (exit 0))
+
+  ;; Handle update requests
+  (when (or update-mode? (eq? command 'update))
+    (perform-update)
+    (exit 0))
+
+  (when check-update?
+    (check-for-updates)
+    (exit 0))
+
+  ;; Process command and file arguments
+  (cond
+    ;; No arguments provided
+    [(and (not command) (not input-file))
      (show-usage)
-     (exit 0))
-   ;; Only check for piped stdin if no splice content provided
-   (when (and (not splice-content-value))
-     ;; Try to peek at stdin with a very short timeout
-     (define has-input?
-       (with-handlers ([exn:fail? (λ (e) #f)])
-         (define result
-           (sync/timeout 0.01
-                         (thread (λ ()
-                                   (define b (peek-byte (current-input-port)))
-                                   (and b (not (eof-object? b)))))))
-         (and result #t)))
+     (exit 1)]
 
-     ;; If stdin has content, read it all
-     (when has-input?
-       (set! splice-content-value (port->string (current-input-port)))))
-   ;; Handle version display first
-   (when (or version-mode? (and (pair? args) (equal? (car args) "version")))
-     (printf "v~a\n" current-version)
-     (exit 0))
-   ;; Handle update requests
-   (when (or update-mode? (and (pair? args) (equal? (car args) "update")))
-     (perform-update)
-     (exit 0))
-   (when check-update?
-     (check-for-updates)
-     (exit 0))
-   ;; Process command and file arguments
-   (cond
-     ;; No arguments provided
-     [(null? args)
-      (show-usage)
-      (exit 1)]
+    ;; Help command
+    [(eq? command 'help)
+     (show-usage)
+     (exit 0)]
 
-     ;; First argument is a known command
-     [(and (pair? args)
-           (member (car args)
-                   '("parse" "evaluate" "run" "validate" "help" "create" "apply" "revert")))
-      (set! command (string->symbol (car args)))
-      (when (eq? command 'help)
-        (show-usage)
-        (exit 0))
-      (when (pair? (cdr args))
-        (set! input-file (cadr args)))]
-
-     ;; First argument doesn't match a command, treat it as a file (backward compatibility)
-     [(pair? args)
-      (set! input-file (car args))
-      (if parse-only?
-          (set! command 'parse)
-          (set! command 'evaluate))]
-
-     ;; Should not reach here
-     [else
-      (show-usage)
-      (exit 1)])
-   ;; Set default command if not specified
-   (unless command
-     (set! command (if parse-only? 'parse 'evaluate)))
-   ;; Ensure we have an input file for commands that need it
-   (when (and (member command '(parse evaluate run validate)) (not input-file))
+    ;; Ensure we have an input file for commands that need it
+    [(and (member command '(parse evaluate run validate)) (not input-file))
      (displayln "Error: Input file is required for this command")
-     (exit 1))
-   ;; Process the command
-   (with-error-handling
-    (λ ()
-      (case command
-        [(parse) (parse-and-print-llm-md input-file)]
-        [(evaluate run)
-         (process-llm-md input-file
-                         output-file
-                         (not no-append?)
-                         provider
-                         model
-                         #:splice-content splice-content-value)]
-        [(create)
-         ;; Check if it's "create context" subcommand
-         (if (and (>= (length args) 2) (equal? (cadr args) "context"))
-             (if (>= (length args) 3)
-                 ;; We have a directory path
-                 (handle-create-context-command (caddr args))
-                 ;; No directory path provided
-                 (begin
-                   (displayln "Error: Directory path required for 'create context' command")
-                   (exit 1)))
-             ;; Regular create command
-             (begin
-               (when model
-                 (printf "Using model: ~a\n" model))
-               (when template
-                 (printf "Using template: ~a\n" template))
-               (create-llm-md-file/interactive input-file #:template template)))]
+     (exit 1)])
 
-        [(apply)
-         (when use-fuzzy-patch?
-           (fuzzy-patch? #t))
-         (when input-file
-           (apply-changes-from-conversation input-file))]
-        [(revert)
-         (when use-fuzzy-patch?
-           (fuzzy-patch? #t))
-         (if (and (> (length args) 1) (file-exists? (cadr args)))
-             (revert-changes-from-conversation input-file (cadr args))
-             (revert-changes-from-conversation input-file))]
+  ;; Set default command if not specified
+  (unless command
+    (set! command (if parse-only? 'parse 'evaluate)))
 
-        [(validate)
-         (when (validate-llm-md input-file)
-           (exit 0))
-         (exit 1)]
-        [else (displayln (format "Unknown command: ~a" command))]))
-    debug-mode?)))
+  ;; Process the command
+  (with-error-handling
+   (λ ()
+     (case command
+       [(parse) (parse-and-print-llm-md input-file)]
+       [(evaluate run)
+        (process-llm-md input-file
+                        output-file
+                        (not no-append?)
+                        provider
+                        model
+                        #:splice-content splice-content-value)]
+       [(create)
+        ;; Check if it's "create context" subcommand
+        (if (and (pair? remaining-args) (equal? (car remaining-args) "context"))
+            (if (and (pair? (cdr remaining-args)) (not (string-prefix? (cadr remaining-args) "-")))
+                ;; We have a directory path
+                (handle-create-context-command (cadr remaining-args))
+                ;; No directory path provided
+                (begin
+                  (displayln "Error: Directory path required for 'create context' command")
+                  (exit 1)))
+            ;; Regular create command
+            (begin
+              (when model
+                (printf "Using model: ~a\n" model))
+              (when template
+                (printf "Using template: ~a\n" template))
+              (create-llm-md-file/interactive input-file #:template template)))]
+
+       [(apply)
+        (when use-fuzzy-patch?
+          (fuzzy-patch? #t))
+        (when input-file
+          (apply-changes-from-conversation input-file))]
+       [(revert)
+        (when use-fuzzy-patch?
+          (fuzzy-patch? #t))
+        (if (and (pair? remaining-args) (file-exists? (car remaining-args)))
+            (revert-changes-from-conversation input-file (car remaining-args))
+            (revert-changes-from-conversation input-file))]
+
+       [(validate)
+        (when (validate-llm-md input-file)
+          (exit 0))
+        (exit 1)]
+       [else (displayln (format "Unknown command: ~a" command))]))
+   debug-mode?))
 
 (module+ test
   (require rackunit)
+
+  ;; Test helper function that captures process-args behavior
+  ;; without relying on global variables from the main module
+  (define (test-process-args args)
+    ;; Define local variables for testing
+    (define command #f)
+    (define parse-only? #f)
+    (define input-file #f)
+    (define output-file #f)
+    (define no-append? #f)
+    (define provider 'anthropic)
+    (define model #f)
+    (define template #f)
+    (define splice-content-value #f)
+    (define use-fuzzy-patch? #f)
+
+    ;; Process arguments
+    (define remaining-args
+      (let loop ([remaining args])
+        (if (null? remaining)
+            '() ; Return empty list when done
+            (let ([arg (car remaining)]
+                  [rest (cdr remaining)])
+              (cond
+                ;; Always process options first, regardless of position
+                [(or (equal? arg "-o") (equal? arg "--output"))
+                 (when (null? rest)
+                   (error 'llm-md "Missing value for ~a option" arg))
+                 (set! output-file (car rest))
+                 (loop (cdr rest))]
+
+                [(or (equal? arg "--provider"))
+                 (when (null? rest)
+                   (error 'llm-md "Missing value for ~a option" arg))
+                 (set! provider (string->symbol (car rest)))
+                 (loop (cdr rest))]
+
+                [(or (equal? arg "--model"))
+                 (when (null? rest)
+                   (error 'llm-md "Missing value for ~a option" arg))
+                 (set! model (car rest))
+                 (loop (cdr rest))]
+
+                [(or (equal? arg "--template"))
+                 (when (null? rest)
+                   (error 'llm-md "Missing value for ~a option" arg))
+                 (set! template (car rest))
+                 (loop (cdr rest))]
+
+                [(or (equal? arg "--splice"))
+                 (when (null? rest)
+                   (error 'llm-md "Missing value for ~a option" arg))
+                 (set! splice-content-value (car rest))
+                 (loop (cdr rest))]
+
+                [(or (equal? arg "-i") (equal? arg "--input"))
+                 (when (null? rest)
+                   (error 'llm-md "Missing value for ~a option" arg))
+                 (set! input-file (car rest))
+                 (loop (cdr rest))]
+
+                ;; Handle flag options
+                [(equal? arg "--fuzzy-patch")
+                 (set! use-fuzzy-patch? #t)
+                 (loop rest)]
+
+                [(equal? arg "--no-append")
+                 (set! no-append? #t)
+                 (loop rest)]
+
+                [(or (equal? arg "-p") (equal? arg "--parse"))
+                 (set! parse-only? #t)
+                 (loop rest)]
+
+                ;; Handle command and input file after processing all options
+                [(and (not (string-prefix? arg "-"))
+                      (not command)
+                      (member arg
+                              '("parse" "evaluate"
+                                        "run"
+                                        "validate"
+                                        "help"
+                                        "create"
+                                        "apply"
+                                        "revert"
+                                        "version"
+                                        "update")))
+                 (set! command (string->symbol arg))
+                 (loop rest)]
+
+                [(and (not (string-prefix? arg "-")) command (not input-file))
+                 (set! input-file arg)
+                 (loop rest)]
+
+                [(and (not (string-prefix? arg "-")) (not command) (not input-file))
+                 (set! input-file arg)
+                 (if parse-only?
+                     (set! command 'parse)
+                     (set! command 'evaluate))
+                 (loop rest)]
+
+                ;; Other arguments
+                [else (cons arg (loop rest))])))))
+
+    ;; Return a hash of the results for testing
+    (hash 'command
+          command
+          'parse-only?
+          parse-only?
+          'input-file
+          input-file
+          'output-file
+          output-file
+          'no-append?
+          no-append?
+          'provider
+          provider
+          'model
+          model
+          'template
+          template
+          'splice-content-value
+          splice-content-value
+          'use-fuzzy-patch?
+          use-fuzzy-patch?
+          'remaining-args
+          remaining-args))
+
+  ;; Unit tests for command-line argument processing
+
+  (test-case "process-args with -o after input file"
+    (define result (test-process-args '("run" "my-file.md" "-o" "another-file.txt")))
+    (check-equal? (hash-ref result 'command) 'run)
+    (check-equal? (hash-ref result 'input-file) "my-file.md")
+    (check-equal? (hash-ref result 'output-file) "another-file.txt"))
+
+  (test-case "process-args with -o before input file"
+    (define result (test-process-args '("run" "-o" "another-file.txt" "my-file.md")))
+    (check-equal? (hash-ref result 'command) 'run)
+    (check-equal? (hash-ref result 'input-file) "my-file.md")
+    (check-equal? (hash-ref result 'output-file) "another-file.txt"))
+
+  (test-case "process-args with -o before command"
+    (define result (test-process-args '("-o" "output.txt" "run" "input.md")))
+    (check-equal? (hash-ref result 'command) 'run)
+    (check-equal? (hash-ref result 'input-file) "input.md")
+    (check-equal? (hash-ref result 'output-file) "output.txt"))
+
+  (test-case "process-args with input file first (no explicit command)"
+    (define result (test-process-args '("input.md" "-o" "output.txt")))
+    (check-equal? (hash-ref result 'command) 'evaluate) ; Default command
+    (check-equal? (hash-ref result 'input-file) "input.md")
+    (check-equal? (hash-ref result 'output-file) "output.txt"))
+
+  (test-case "process-args with multiple options in mixed order"
+    (define result
+      (test-process-args
+       '("run" "--model" "gpt-4" "input.md" "-o" "output.txt" "--provider" "openai")))
+    (check-equal? (hash-ref result 'command) 'run)
+    (check-equal? (hash-ref result 'input-file) "input.md")
+    (check-equal? (hash-ref result 'output-file) "output.txt")
+    (check-equal? (hash-ref result 'provider) 'openai)
+    (check-equal? (hash-ref result 'model) "gpt-4"))
+
+  (test-case "process-args with parse-only flag"
+    (define result (test-process-args '("-p" "input.md" "-o" "output.txt")))
+    (check-equal? (hash-ref result 'command) 'parse)
+    (check-equal? (hash-ref result 'input-file) "input.md")
+    (check-equal? (hash-ref result 'output-file) "output.txt")
+    (check-equal? (hash-ref result 'parse-only?) #t))
 
   ;; Mock conversation for testing
   (define (make-test-conversation)
