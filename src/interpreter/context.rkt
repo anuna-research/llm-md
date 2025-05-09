@@ -9,7 +9,7 @@
                         (->* (string?) ((or/c execution-context? #f)) execution-context?)]
                        [current-execution-context (parameter/c (or/c execution-context? #f))]
                        [with-new-context (-> string? (-> any) any)]
-                       [handle-create-context-command (-> path-string? void?)]))
+                       [handle-create-context-command (-> path-string? string?)]))
 
 ;; Parameter for Current Execution Context
 (define current-execution-context (make-parameter #f))
@@ -50,23 +50,29 @@
     (exit 1))
 
   (log-info "Creating context from directory: ~a" dir-path)
-  
+
   ;; Get the directory name to use as the top-level section
   (define dir-name (path->string (file-name-from-path (simplify-path (string->path dir-path)))))
-  
+
   (define structure (scan-directory dir-path))
   (define context-content (format-context-as-toml structure dir-name))
 
   ;; Display the generated context
-  (displayln "### context >>>")
-  (displayln context-content))
+  (format "### context >>> \n~a\n" context-content))
 
 ;; @function scan-directory
 ;; @description Recursively scans a directory and builds a nested structure
 ;; @param path Directory path to scan
+;; @param rel-path-prefix Prefix for relative paths
 ;; @return Nested hash table representing the directory structure
-(define (scan-directory path)
+(define (scan-directory path [rel-path-prefix #f])
   (define result (make-hash))
+
+  ;; Initialize rel-path-prefix for the first call
+  (define current-prefix
+    (if rel-path-prefix
+        rel-path-prefix
+        (path->string (file-name-from-path (simplify-path (string->path path))))))
 
   ;; First pass: Process directories
   (for ([item (directory-list path)])
@@ -76,8 +82,10 @@
     ;; Skip hidden files/directories (those starting with .)
     (unless (string-prefix? name ".")
       (when (directory-exists? full-path)
+        ;; Build the new path segment for the subdirectory
+        (define new-rel-path (path->string (build-path current-prefix name)))
         ;; Add directory entries first
-        (hash-set! result name (scan-directory full-path)))))
+        (hash-set! result name (scan-directory full-path new-rel-path)))))
 
   ;; Second pass: Process files, making sure we don't conflict with directories
   (for ([item (directory-list path)])
@@ -90,7 +98,7 @@
         ;; For files, extract base name and extension
         (define base-name (string-downcase (path->string (path-replace-extension name ""))))
         (define extension (string-downcase (bytes->string/utf-8 (path-get-extension name))))
-        
+
         ;; Try to use base name first, then fall back to base-name-ext if key exists
         (define key
           (if (hash-has-key? result base-name)
@@ -103,9 +111,12 @@
                         (loop (add1 i))
                         numbered-key)))
               base-name))
-        
-        ;; Add to the result hash
-        (hash-set! result key (file-name-from-path full-path)))))
+
+        ;; Build the relative path for this file
+        (define rel-path (path->string (build-path current-prefix name)))
+
+        ;; Add to the result hash with full relative path
+        (hash-set! result key rel-path))))
 
   result)
 
@@ -116,44 +127,44 @@
 ;; @return String containing the TOML formatted structure
 (define (format-context-as-toml structure dir-name)
   (define output "")
-  
+
   ;; Add the top-level section
   (set! output (string-append output (format "[~a]\n\n" dir-name)))
-  
+
   ;; First, separate directories and files
   (define directories '())
   (define files '())
-  
+
   (for ([(key value) (in-hash structure)])
     (if (hash? value)
         (set! directories (cons (cons key value) directories))
         (set! files (cons (cons key value) files))))
-  
+
   ;; Process files first
   (for ([file-pair (in-list files)])
     (define key (car file-pair))
     (define value (cdr file-pair))
     (set! output (string-append output (format "~a = \"~a\"\n" key value))))
-  
+
   ;; Add a newline if we output any files
   (when (not (null? files))
     (set! output (string-append output "\n")))
-  
+
   ;; Now process directories
   (for ([dir-pair (in-list directories)])
     (define key (car dir-pair))
     (define value (cdr dir-pair))
-    
+
     ;; Create a nested table using the directory name as prefix
     (set! output (string-append output (format "[~a.~a]\n" dir-name key)))
-    
+
     ;; Format the subdirectory contents
     (define subdir-content (format-nested-structure value (format "~a.~a" dir-name key)))
     (set! output (string-append output subdir-content))
-    
+
     ;; Add extra newline after each section
     (set! output (string-append output "\n")))
-  
+
   output)
 
 ;; @function format-nested-structure
@@ -163,33 +174,33 @@
 ;; @return Formatted TOML string
 (define (format-nested-structure structure prefix)
   (define output "")
-  
+
   ;; First, separate directories and files
   (define directories '())
   (define files '())
-  
+
   (for ([(key value) (in-hash structure)])
     (if (hash? value)
         (set! directories (cons (cons key value) directories))
         (set! files (cons (cons key value) files))))
-  
+
   ;; Process files first
   (for ([file-pair (in-list files)])
     (define key (car file-pair))
     (define value (cdr file-pair))
     (set! output (string-append output (format "~a = \"~a\"\n" key value))))
-  
+
   ;; Now process directories
   (for ([dir-pair (in-list directories)])
     (define key (car dir-pair))
     (define value (cdr dir-pair))
-    
+
     ;; Create a nested table
     (set! output (string-append output (format "\n[~a.~a]\n" prefix key)))
-    
+
     ;; Format subdirectory contents
     (set! output (string-append output (format-nested-structure value (format "~a.~a" prefix key)))))
-  
+
   output)
 
 (module+ test

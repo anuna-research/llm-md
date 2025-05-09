@@ -399,6 +399,7 @@
 
   ;; Initialize state variables
   (define command #f)
+  (define context-dirs #f)
   (define parse-only? #f)
   (define input-file #f)
   (define splice-content-value #f)
@@ -500,19 +501,18 @@
                (set! parse-only? #t)
                (loop rest)]
 
+              ;; Special handling for create context subcommand
+              [(and (equal? arg "create") (pair? rest) (equal? (car rest) "context"))
+               (set! command 'create-context) ; Special command for create context
+               (set! context-dirs (cdr rest))]
+
               ;; Handle command and input file after processing all options
-              [(and (not (string-prefix? arg "-"))
-                    (not command)
-                    (member arg
-                            '("parse" "evaluate"
-                                      "run"
-                                      "validate"
-                                      "help"
-                                      "create"
-                                      "apply"
-                                      "revert"
-                                      "version"
-                                      "update")))
+              [(and
+                (not (string-prefix? arg "-"))
+                (not command)
+                (member
+                 arg
+                 '("parse" "evaluate" "run" "validate" "help" "apply" "revert" "version" "update")))
                (set! command (string->symbol arg))
                (loop rest)]
 
@@ -593,22 +593,21 @@
                         model
                         #:splice-content splice-content-value)]
        [(create)
-        ;; Check if it's "create context" subcommand
-        (if (and (pair? remaining-args) (equal? (car remaining-args) "context"))
-            (if (and (pair? (cdr remaining-args)) (not (string-prefix? (cadr remaining-args) "-")))
-                ;; We have a directory path
-                (handle-create-context-command (cadr remaining-args))
-                ;; No directory path provided
-                (begin
-                  (displayln "Error: Directory path required for 'create context' command")
-                  (exit 1)))
-            ;; Regular create command
+        ;; Regular create command
+        (begin
+          (when model
+            (printf "Using model: ~a\n" model))
+          (when template
+            (printf "Using template: ~a\n" template))
+          (create-llm-md-file/interactive input-file #:template template))]
+
+       [(create-context)
+        ;; Handle create context subcommand
+        (if context-dirs
+            (display (string-append* (map handle-create-context-command context-dirs)))
             (begin
-              (when model
-                (printf "Using model: ~a\n" model))
-              (when template
-                (printf "Using template: ~a\n" template))
-              (create-llm-md-file/interactive input-file #:template template)))]
+              (displayln "Error: Directory path required for 'create context' command")
+              (exit 1)))]
 
        [(apply)
         (when use-fuzzy-patch?
