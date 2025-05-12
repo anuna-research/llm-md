@@ -9,7 +9,7 @@
          racket/contract
          (only-in "src/llms/api.rkt" conversation? conversation-messages)
          (only-in "src/parser/parser.rkt" parse-llm-md exn:fail:llm-md exn:fail:llm-md?)
-         (only-in "src/parser/ast.rkt" llm-md-file?)
+         "src/parser/ast.rkt" ;; Import all AST definitions
          (only-in "src/interpreter/evaluation.rkt" evaluate-llm-md conversation->json)
          (only-in "src/interpreter/environment.rkt" make-environment)
          (only-in "src/interpreter/types.rkt" environment?))
@@ -109,3 +109,124 @@
 ;; @param conv [conversation?] The conversation
 ;; @return [(listof hash?)] List of message hashes
 (provide conversation-messages)
+
+;; AST Structures from parser/ast.rkt
+;; @section AST Structs
+;; @description Core Abstract Syntax Tree structures for LLM-MD language
+
+;; Base message struct
+(provide message
+         message?)
+
+;; Message types
+(provide agent-message
+         agent-message?
+         agent-message-agent-chain
+         agent-message-content
+         context-message
+         context-message?
+         context-message-toml-data)
+
+;; Agent chain structures
+(provide agent-chain
+         agent-chain?
+         agent-chain-elements
+         agent-element
+         agent-element?
+         agent-element-agent
+         agent-element-operation
+         agent-element-label
+         agent
+         agent?
+         agent-identifier
+         terminator
+         terminator?
+         agent-id
+         agent-id?
+         agent-id-name
+         operation
+         operation?
+         operation-type
+         fan-out-chain
+         fan-out-chain?
+         fan-out-chain-source
+         fan-out-chain-targets
+         fan-in-chain
+         fan-in-chain?
+         fan-in-chain-sources
+         fan-in-chain-target
+         sequential-chain
+         sequential-chain?
+         sequential-chain-agents)
+
+;; Message content
+(provide text-content
+         text-content?
+         text-content-text
+         string-text
+         string-text?
+         string-text-text
+         link
+         link?
+         link-text
+         link-url
+         link-title
+         image
+         image?
+         image-alt-text
+         image-url
+         image-title
+         llm-md-command
+         llm-md-command?
+         llm-md-command-force-modifier?
+         llm-md-command-content
+         shell-command
+         shell-command?
+         shell-command-shell
+         shell-command-command
+         variable-operation
+         variable-operation?
+         variable-operation-name
+         variable-operation-value
+         pending-response
+         pending-response?
+         comment
+         comment?
+         comment-text
+         escaped-text
+         escaped-text?
+         escaped-text-text
+         newline-content
+         newline-content?)
+
+;; Node references and control structures
+(provide agent-label
+         agent-label?
+         agent-label-name
+         node-reference
+         node-reference?
+         node-reference-identifier
+         variable
+         variable?
+         variable-id
+         assignment
+         assignment?
+         assignment-variable
+         assignment-operator
+         assignment-value
+         return-statement
+         return-statement?
+         return-statement-expression
+         break-statement
+         break-statement?
+         continue-statement
+         continue-statement?
+         input-statement
+         input-statement?)
+
+;; Helper predicates
+(provide message-content-item?
+         agent-type?
+         command-content?
+         expression?
+         valid-toml-data?)

@@ -23,258 +23,262 @@ llm-md-module = "./llm-md.rkt"
 
 ### user >>>
 
-I want to refactor process-llm-md and break it into two functions,
+I want to provide all our AST structs from our main, module file. This is so when I use it as a package, I can access the relevant ststructs and their methods.
 
-the existing function
+Here is our main;
 
-and a new function called
+{{@main-app}}
 
-process-llm-md-ast
+Here is our AST file;
 
-which takes an ast llm-md-file? and an optional #:splice-content
-
-and returns a conversation?
-
-these two functions should, for the most part, share an implementation to keep our code DRY.
-
-Here is our cli.rkt;
-
-{{@cli}}
+{{@src.parser.ast}}
 
 follow this racket-guide;
 
 {{@racket-guide}}
+
+Add these exports to this main file. Do not create a new exports file.
 
 
 ### Assistant >>>
 
 ```thinking
 
-I'm being asked to refactor the `process-llm-md` function from the cli.rkt file, and extract a new function called `process-llm-md-ast`. The new function should:
+Let's analyze what needs to be done here. The user wants to expose all the AST structs from `src/parser/ast.rkt` in the main library file so they can be accessed when the package is used by others. Currently, the main file only provides a few specific predicates from the AST module, not the actual struct definitions.
 
-1. Take an AST (`llm-md-file?`) instead of a file path
-2. Accept an optional `#:splice-content` parameter
-3. Return a `conversation?` instead of producing side effects
-4. Share most of the implementation with the original function to keep the code DRY
+Looking at the `ast.rkt` file, it uses `(provide (all-defined-out))` to export all its definitions. We need to selectively import and re-export these from the main module.
 
-Let me analyze the existing code carefully to design this refactoring:
+First, I need to identify what specific structs and predicates we should export from the main file. From `ast.rkt`, these include:
 
-Current `process-llm-md` function:
-- Takes file path, output path, append flag, provider, model, and splice content
-- Reads file, parses it to get AST
-- Creates environment
-- Sets variables in environment
-- Evaluates AST to get conversation
-- Extracts provider and model info from context data
-- Sends conversation to LLM provider
-- Updates conversation with response
-- Outputs JSON
-- Optionally saves to output file
-- Optionally appends to input file
+1. Core structures:
+   - `llm-md-file`
+   - `message`
+   - `agent-message`
+   - `context-message`
+   - `agent-chain`
+   - `agent-element`
+   - `agent`
+   - `terminator`
+   - `agent-id`
+   - `operation`
+   - `fan-out-chain`
+   - `fan-in-chain`
+   - `sequential-chain`
+   - `text-content`
+   - `string-text`
+   - `link`
+   - `image`
+   - `llm-md-command`
+   - `shell-command`
+   - `variable-operation`
+   - `pending-response`
+   - `comment`
+   - `escaped-text`
+   - `newline-content`
+   - `agent-label`
+   - `node-reference`
+   - `variable`
+   - `assignment`
+   - `return-statement`
+   - `break-statement`
+   - `continue-statement`
+   - `input-statement`
 
-The new `process-llm-md-ast` function should:
-- Take an AST directly (skipping file reading and parsing)
-- Take an optional splice content
-- Set up environment
-- Set variables in environment
-- Evaluate AST to get conversation
-- Extract provider and model info
-- Send conversation to LLM provider
-- Update conversation with response
-- Return the updated conversation
+2. Predicates and helper functions:
+   - `message-content-item?`
+   - `agent-type?`
+   - `command-content?`
+   - `expression?`
+   - `valid-toml-data?`
+   - Plus all the auto-generated predicates for the above structs
 
-To refactor this properly, I should:
-1. Extract the core logic from `process-llm-md` into a helper function that both will use
-2. Keep all the file I/O operations in `process-llm-md`
-3. Create the new `process-llm-md-ast` that works directly with ASTs
-4. Ensure both functions use the shared implementation correctly
+My approach will be to:
+1. Update the `require` statement in the main file to import all these from the ast.rkt module
+2. Add a new `provide` section that re-exports these AST-related definitions
 
-Let me design the refactoring:
+Looking at the Racket style guide provided, we should also:
+- Use proper documentation comments
+- Use contracts where appropriate
+- Organize the code clearly
+
+Now let's update the main.rkt file:
+```
+
+Looking at your code, I need to modify the main.rkt file to expose all the AST structs from the parser/ast.rkt module. This will allow users of your package to access these structures directly.
+
+Here's how I'll update your main.rkt file:
 
 ```racket
-;; New function to process an LLM-MD AST
-(define/contract (process-llm-md-ast ast [provider 'anthropic] [model #f] #:splice-content [splice-content #f])
-  (->* (llm-md-file?) (symbol? (or/c #f string?) #:splice-content (or/c #f string?)) conversation?)
-  ;; Common implementation would go here
-  )
+#lang racket
 
-;; Modified existing function
-(define/contract (process-llm-md file-path [output-path #f] [append-to-input? #t] [provider 'anthropic] [model #f] #:splice-content [splice-content #f])
-  (->* (path-string?) ((or/c #f path-string?) boolean? symbol? (or/c #f string?) #:splice-content (or/c #f string?)) void?)
-  ;; Parse file to get AST
-  ;; Call common implementation
-  ;; Handle output and file operations
-  )
+;; @title LLM-MD Library
+;; @description Parser and evaluator for LLM-MD files as a reusable library
+;; @author Anuna Research
+;; @version 0.1.0-alpha.45
+
+(require "cli.rkt"
+         racket/contract
+         (only-in "src/llms/api.rkt" conversation? conversation-messages)
+         (only-in "src/parser/parser.rkt" parse-llm-md exn:fail:llm-md exn:fail:llm-md?)
+         "src/parser/ast.rkt"  ;; Import all AST definitions
+         (only-in "src/interpreter/evaluation.rkt" evaluate-llm-md conversation->json)
+         (only-in "src/interpreter/environment.rkt" make-environment)
+         (only-in "src/interpreter/types.rkt" environment?))
+
+;; High-level API: File-based operations
+(provide (contract-out
+          ;; @function parse-and-print-llm-md
+          ;; @description Parses an LLM-MD file and pretty-prints its AST
+          ;; @param file-path [path-string?] Path to the LLM-MD file to parse
+          [parse-and-print-llm-md (-> path-string? void?)]
+          ;; @function process-llm-md-ast
+          ;; @description Process an LLM-MD AST by evaluating and generating a response
+          ;; @param ast [llm-md-file?] The parsed LLM-MD AST
+          ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+          ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+          ;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
+          ;; @return [conversation?] The updated conversation with the response
+          [process-llm-md-ast
+           (->* (llm-md-file?)
+                (symbol? (or/c #f string?) #:splice-content (or/c #f string?))
+                conversation?)]
+          ;; @function process-llm-md
+          ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results
+          ;; @param file-path [path-string?] Path to the input LLM-MD file
+          ;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
+          ;; @param append-to-input? [boolean?] Whether to append assistant response to input file
+          ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+          ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+          ;; @param splice-content [(or/c #f string?)] Optional content to splice into {{@input}} tags
+          [process-llm-md
+           (->* (path-string?)
+                ((or/c #f path-string?) boolean?
+                                        symbol?
+                                        (or/c #f string?)
+                                        #:splice-content (or/c #f string?))
+                void?)]
+          ;; @function format-assistant-response
+          ;; @description Formats assistant messages from a conversation for appending to files
+          ;; @param conv [conversation?] The conversation containing messages
+          ;; @return [string?] Formatted assistant messages in LLM-MD format
+          [format-assistant-response (-> conversation? string?)]
+          ;; @function validate-llm-md
+          ;; @description Validates the syntax of an LLM-MD file without executing it
+          ;; @param file-path [path-string?] Path to the LLM-MD file to validate
+          ;; @return [boolean?] #t if syntax is valid, #f otherwise
+          [validate-llm-md (-> path-string? boolean?)]))
+
+;; Low-level API: Working with AST and environment
+(provide (contract-out
+          ;; @function parse-llm-md
+          ;; @description Parses an LLM-MD file from an input port
+          ;; @param input [input-port?] Input port to read from
+          ;; @return [values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?]
+          ;;         The parsed AST, start position, and end position
+          [parse-llm-md
+           (-> input-port?
+               (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]
+          ;; @function evaluate-llm-md
+          ;; @description Evaluates a parsed LLM-MD AST in the provided environment
+          ;; @param ast [llm-md-file?] A parsed LLM-MD file AST
+          ;; @param env [environment?] The interpreter environment
+          ;; @param input-content [(or/c string? #f)] Optional content to replace {{@input}} tags
+          ;; @return [conversation?] The resulting conversation
+          [evaluate-llm-md
+           (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
+          ;; @function conversation->json
+          ;; @description Converts a conversation to a JSON string
+          ;; @param conv [conversation?] The conversation to convert
+          ;; @return [string?] JSON representation of the conversation
+          [conversation->json (-> conversation? string?)]
+          ;; @function make-environment
+          ;; @description Creates a new environment with an optional parent
+          ;; @param parent [(or/c environment? #f)] Optional parent environment
+          ;; @return [environment?] A new environment instance
+          [make-environment (->* () ((or/c environment? #f)) environment?)]))
+
+;; Type predicates and exceptions
+;; @type conversation?
+;; @description Predicate for conversation structs
+(provide conversation?
+
+         ;; @type llm-md-file?
+         ;; @description Predicate for LLM-MD file AST structs
+         llm-md-file?
+
+         ;; @type exn:fail:llm-md
+         ;; @description Exception type for LLM-MD parsing errors
+         exn:fail:llm-md
+
+         ;; @function exn:fail:llm-md?
+         ;; @description Predicate for LLM-MD parsing exceptions
+         exn:fail:llm-md?)
+
+;; Optional: Add conversation message access
+;; @function conversation-messages
+;; @description Gets the messages from a conversation
+;; @param conv [conversation?] The conversation
+;; @return [(listof hash?)] List of message hashes
+(provide conversation-messages)
+
+;; AST Structures from parser/ast.rkt
+;; @section AST Structs
+;; @description Core Abstract Syntax Tree structures for LLM-MD language
+
+;; Base message struct
+(provide message message?)
+
+;; Message types
+(provide agent-message agent-message? agent-message-agent-chain agent-message-content
+         context-message context-message? context-message-toml-data)
+
+;; Agent chain structures
+(provide agent-chain agent-chain? agent-chain-elements
+         agent-element agent-element? agent-element-agent agent-element-operation agent-element-label
+         agent agent? agent-identifier
+         terminator terminator?
+         agent-id agent-id? agent-id-name
+         operation operation? operation-type
+         fan-out-chain fan-out-chain? fan-out-chain-source fan-out-chain-targets
+         fan-in-chain fan-in-chain? fan-in-chain-sources fan-in-chain-target
+         sequential-chain sequential-chain? sequential-chain-agents)
+
+;; Message content
+(provide text-content text-content? text-content-text
+         string-text string-text? string-text-text
+         link link? link-text link-url link-title
+         image image? image-alt-text image-url image-title
+         llm-md-command llm-md-command? llm-md-command-force-modifier? llm-md-command-content
+         shell-command shell-command? shell-command-shell shell-command-command
+         variable-operation variable-operation? variable-operation-name variable-operation-value
+         pending-response pending-response?
+         comment comment? comment-text
+         escaped-text escaped-text? escaped-text-text
+         newline-content newline-content?)
+
+;; Node references and control structures
+(provide agent-label agent-label? agent-label-name
+         node-reference node-reference? node-reference-identifier
+         variable variable? variable-id
+         assignment assignment? assignment-variable assignment-operator assignment-value
+         return-statement return-statement? return-statement-expression
+         break-statement break-statement?
+         continue-statement continue-statement?
+         input-statement input-statement?)
+
+;; Helper predicates
+(provide message-content-item? agent-type? command-content? expression? valid-toml-data?)
 ```
 
-The common implementation should handle:
-- Setting up environment
-- Processing the AST with evaluation
-- Getting the conversation from LLM
-- Updating the conversation with the response
+These changes will:
 
-Let me now implement this:
-```
+1. Import the entire ast.rkt module without the (only-in ...) restriction
+2. Provide all the AST structs, their accessors, and their predicates
+3. Group the exports logically by category
+4. Include descriptive comments to help users understand the structures
+5. Maintain the existing exports and their documentation
 
-# Refactoring `process-llm-md` Function
+This approach provides the entire AST API through your main module, allowing users to create, manipulate and work with LLM-MD structures programmatically when using your package.
 
-I'll refactor the code by extracting the core functionality into a new `process-llm-md-ast` function while maintaining DRY principles.
+### user >>>
 
-Here's my implementation:
-
-```racket
-;; @function process-llm-md-ast
-;; @description Process an LLM-MD AST by evaluating and generating a response
-;; @param ast [llm-md-file?] The parsed LLM-MD AST 
-;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
-;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
-;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
-;; @return [conversation?] The updated conversation with the response
-(define/contract (process-llm-md-ast ast
-                                    [provider 'anthropic]
-                                    [model #f]
-                                    #:splice-content [splice-content #f])
-  (->* (llm-md-file?)
-       (symbol? (or/c #f string?) #:splice-content (or/c #f string?))
-       conversation?)
-  
-  ;; Create environment and evaluate the AST
-  (define env (make-environment))
-  
-  ;; Set the splice content in the environment if provided
-  (when splice-content
-    (set-variable! "input" splice-content env))
-  
-  ;; Set the provider and model in the environment
-  (set-variable! "llm-provider" (symbol->string provider) env)
-  (when model
-    (set-variable! "llm-model" model env))
-  
-  ;; Evaluate the AST to get a conversation
-  (define conv (evaluate-llm-md ast env #:input-content splice-content))
-  
-  ;; Try to extract model from TOML context data
-  (define context-msg
-    (let ([contexts (filter context-message? (llm-md-file-messages ast))])
-      (and (pair? contexts) (first contexts))))
-  
-  (define context-model
-    (if context-msg
-        (get-hash-value (context-message-toml-data context-msg) "model" #f)
-        #f))
-  
-  ;; Parse URN if present and extract both provider and model
-  (define-values (extracted-provider extracted-model)
-    (if (and context-model (string? context-model) (string-prefix? context-model "urn:llm:"))
-        (let ([parsed-urn (parse-llm-urn context-model)])
-          ;; Return both provider and model from URN
-          (values (llm-urn-provider parsed-urn) (llm-urn-model parsed-urn)))
-        (values provider context-model)))
-  
-  ;; Command-line provider takes precedence over extracted provider
-  (define effective-provider
-    (if (not (eq? provider 'anthropic)) ; Only override if not default
-        provider
-        extracted-provider))
-  
-  ;; Command-line model takes precedence over context model
-  (define effective-model
-    (cond
-      [model model]
-      [extracted-model extracted-model]
-      [else (case provider
-              [(anthropic) "claude-3-7-sonnet-20250219"]
-              [(openai) "o3-mini-2025-01-31"]
-              [else #f])]))
-  
-  ;; Send the conversation to the LLM provider and get a response
-  (define response
-    (cond
-      [effective-model (send-prompt effective-provider conv #:model effective-model)]
-      [else (send-prompt provider conv)]))
-  
-  ;; Add the response to the conversation and return it
-  (make-conversation (append (conversation-messages conv)
-                            (list (hash 'role "assistant" 'content response)))
-                     (conversation-system-message conv)))
-
-;; @function process-llm-md
-;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
-;; @param file-path [path-string?] Path to the input LLM-MD file
-;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
-;; @param append-to-input? [boolean?] Whether to append assistant response to input file
-;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
-;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
-;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
-;; @return [void?]
-(define/contract (process-llm-md file-path
-                                [output-path #f]
-                                [append-to-input? #t]
-                                [provider 'anthropic]
-                                [model #f]
-                                #:splice-content [splice-content #f])
-  (->* (path-string?)
-       ((or/c #f path-string?) boolean? symbol? (or/c #f string?) #:splice-content (or/c #f string?))
-       void?)
-
-  (unless (file-exists? file-path)
-    (raise-user-error 'process-llm-md "File does not exist: ~a" file-path))
-
-  (displayln (format "Processing file: ~a" file-path))
-  (displayln (format "Using provider: ~a~a"
-                     provider
-                     (if model
-                         (format ", model: ~a" model)
-                         "")))
-
-  (with-handlers ([exn:fail? (λ (e)
-                               (eprintf "Error processing file: ~a\n" (exn-message e))
-                               (raise e))])
-    (with-input-from-file
-     file-path
-     (λ ()
-       (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
-         ;; Create environment and evaluate the AST
-         (when splice-content
-           (printf "Setting input variable for {{@input}} replacement: ~a\n" splice-content))
-         
-         ;; Use process-llm-md-ast to get the updated conversation
-         (define updated-conv 
-           (process-llm-md-ast ast provider model #:splice-content splice-content))
-
-         ;; Convert the updated conversation to JSON
-         (define json-response (conversation->json updated-conv))
-
-         ;; Print to stdout
-         (displayln json-response)
-
-         ;; Save to specified output file
-         (when output-path
-           (displayln (format "Saving response to: ~a" output-path))
-           (with-output-to-file output-path #:exists 'replace (λ () (displayln json-response))))
-
-         ;; Append to input file by default unless disabled
-         (when append-to-input?
-           (displayln (format "Appending assistant response to: ~a" file-path))
-           (with-output-to-file file-path
-                               #:exists 'append
-                               (λ () (display (format-assistant-response updated-conv))))))))))
-```
-
-## Key Changes:
-
-1. Created a new `process-llm-md-ast` function that:
-   - Takes an AST directly (instead of a file path)
-   - Performs the core LLM processing logic
-   - Returns a `conversation?` with the response
-
-2. Refactored `process-llm-md` to:
-   - Handle file I/O and parsing
-   - Call `process-llm-md-ast` with the parsed AST
-   - Handle the output operations (printing, saving to files)
-
-3. Added proper documentation for both functions following the Racket style guide.
-
-4. Made sure the contract for `process-llm-md-ast` properly specifies that it takes an `llm-md-file?` (the AST) and returns a `conversation?`.
-
-This refactoring maintains DRY principles by moving the core logic to `process-llm-md-ast` while keeping the file I/O operations in `process-llm-md`.
