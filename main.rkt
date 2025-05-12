@@ -114,117 +114,47 @@
 ;; @section AST Structs
 ;; @description Core Abstract Syntax Tree structures for LLM-MD language
 
-(provide llm-md-file)
-
-;; Base message struct
-(provide message
-         message?)
+;; Base structures
+(provide (struct-out llm-md-file)
+         (struct-out message))
 
 ;; Message types
-(provide agent-message
-         agent-message?
-         agent-message-agent-chain
-         agent-message-content
-         context-message
-         context-message?
-         context-message-toml-data)
+(provide (struct-out agent-message)
+         (struct-out context-message))
 
 ;; Agent chain structures
-(provide agent-chain
-         agent-chain?
-         agent-chain-elements
-         agent-element
-         agent-element?
-         agent-element-agent
-         agent-element-operation
-         agent-element-label
-         agent
-         agent?
-         agent-identifier
-         terminator
-         terminator?
-         agent-id
-         agent-id?
-         agent-id-name
-         operation
-         operation?
-         operation-type
-         fan-out-chain
-         fan-out-chain?
-         fan-out-chain-source
-         fan-out-chain-targets
-         fan-in-chain
-         fan-in-chain?
-         fan-in-chain-sources
-         fan-in-chain-target
-         sequential-chain
-         sequential-chain?
-         sequential-chain-agents)
+(provide (struct-out agent-chain)
+         (struct-out agent-element)
+         (struct-out agent)
+         (struct-out terminator)
+         (struct-out agent-id)
+         (struct-out operation)
+         (struct-out fan-out-chain)
+         (struct-out fan-in-chain)
+         (struct-out sequential-chain))
 
 ;; Message content
-(provide text-content
-         text-content?
-         text-content-text
-         string-text
-         string-text?
-         string-text-text
-         link
-         link?
-         link-text
-         link-url
-         link-title
-         image
-         image?
-         image-alt-text
-         image-url
-         image-title
-         llm-md-command
-         llm-md-command?
-         llm-md-command-force-modifier?
-         llm-md-command-content
-         shell-command
-         shell-command?
-         shell-command-shell
-         shell-command-command
-         variable-operation
-         variable-operation?
-         variable-operation-name
-         variable-operation-value
-         pending-response
-         pending-response?
-         comment
-         comment?
-         comment-text
-         escaped-text
-         escaped-text?
-         escaped-text-text
-         newline-content
-         newline-content?)
+(provide (struct-out text-content)
+         (struct-out string-text)
+         (struct-out link)
+         (struct-out image)
+         (struct-out llm-md-command)
+         (struct-out shell-command)
+         (struct-out variable-operation)
+         (struct-out pending-response)
+         (struct-out comment)
+         (struct-out escaped-text)
+         (struct-out newline-content))
 
 ;; Node references and control structures
-(provide agent-label
-         agent-label?
-         agent-label-name
-         node-reference
-         node-reference?
-         node-reference-identifier
-         variable
-         variable?
-         variable-id
-         assignment
-         assignment?
-         assignment-variable
-         assignment-operator
-         assignment-value
-         return-statement
-         return-statement?
-         return-statement-expression
-         break-statement
-         break-statement?
-         continue-statement
-         continue-statement?
-         input-statement
-         input-statement?)
+(provide (struct-out agent-label)
+         (struct-out node-reference)
+         (struct-out variable)
+         (struct-out assignment)
+         (struct-out return-statement)
+         (struct-out break-statement)
+         (struct-out continue-statement)
+         (struct-out input-statement))
 
 ;; Helper predicates
 (provide message-content-item?

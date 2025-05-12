@@ -282,3 +282,334 @@ This approach provides the entire AST API through your main module, allowing use
 
 ### user >>>
 
+We need to provide llm-md-file.
+
+We also should use struct-out
+
+See;
+
+[](https://docs.racket-lang.org/reference/require.html)
+
+
+### Assistant >>>
+
+```thinking
+
+Based on the problem statement and the provided code, the user wants to expose all the AST structs from the parser/ast.rkt module in the main.rkt file, so they can access these structures when using the package.
+
+Looking at the main.rkt file, they're already importing all definitions from ast.rkt with:
+```racket
+"src/parser/ast.rkt" ;; Import all AST definitions
+```
+
+They're also already providing some of the AST-related definitions, but not all of them.
+
+The user mentions wanting to use `struct-out` which is better for providing struct definitions as it not only provides the struct type but also its constructors, predicates, accessors, and mutators.
+
+Let's analyze what's already provided in the main.rkt file related to AST structs:
+
+```racket
+;; AST Structures from parser/ast.rkt
+;; @section AST Structs
+;; @description Core Abstract Syntax Tree structures for LLM-MD language
+
+(provide llm-md-file)
+
+;; Base message struct
+(provide message
+         message?)
+
+;; Message types
+(provide agent-message
+         agent-message?
+         agent-message-agent-chain
+         agent-message-content
+         context-message
+         context-message?
+         context-message-toml-data)
+
+;; Agent chain structures
+(provide agent-chain
+         agent-chain?
+         agent-chain-elements
+         agent-element
+         agent-element?
+         agent-element-agent
+         agent-element-operation
+         agent-element-label
+         agent
+         agent?
+         agent-identifier
+         terminator
+         terminator?
+         agent-id
+         agent-id?
+         agent-id-name
+         operation
+         operation?
+         operation-type
+         fan-out-chain
+         fan-out-chain?
+         fan-out-chain-source
+         fan-out-chain-targets
+         fan-in-chain
+         fan-in-chain?
+         fan-in-chain-sources
+         fan-in-chain-target
+         sequential-chain
+         sequential-chain?
+         sequential-chain-agents)
+
+;; Message content
+(provide text-content
+         text-content?
+         text-content-text
+         string-text
+         string-text?
+         string-text-text
+         link
+         link?
+         link-text
+         link-url
+         link-title
+         image
+         image?
+         image-alt-text
+         image-url
+         image-title
+         llm-md-command
+         llm-md-command?
+         llm-md-command-force-modifier?
+         llm-md-command-content
+         shell-command
+         shell-command?
+         shell-command-shell
+         shell-command-command
+         variable-operation
+         variable-operation?
+         variable-operation-name
+         variable-operation-value
+         pending-response
+         pending-response?
+         comment
+         comment?
+         comment-text
+         escaped-text
+         escaped-text?
+         escaped-text-text
+         newline-content
+         newline-content?)
+
+;; Node references and control structures
+(provide agent-label
+         agent-label?
+         agent-label-name
+         node-reference
+         node-reference?
+         node-reference-identifier
+         variable
+         variable?
+         variable-id
+         assignment
+         assignment?
+         assignment-variable
+         assignment-operator
+         assignment-value
+         return-statement
+         return-statement?
+         return-statement-expression
+         break-statement
+         break-statement?
+         continue-statement
+         continue-statement?
+         input-statement
+         input-statement?)
+
+;; Helper predicates
+(provide message-content-item?
+         agent-type?
+         command-content?
+         expression?
+         valid-toml-data?)
+```
+
+It looks like they're already providing most of the AST structs, but using individual `provide` statements rather than `struct-out`. The user wants to switch to using `struct-out` for better package usage.
+
+Now, looking at what's in ast.rkt, I see these structs:
+- llm-md-file
+- message
+- agent-message
+- context-message
+- agent-chain
+- agent-element
+- agent
+- terminator
+- agent-id
+- operation
+- fan-out-chain
+- fan-in-chain
+- sequential-chain
+- text-content
+- string-text
+- link
+- image
+- llm-md-command
+- shell-command
+- variable-operation
+- pending-response
+- comment
+- escaped-text
+- newline-content
+- agent-label
+- node-reference
+- variable
+- assignment
+- return-statement
+- break-statement
+- continue-statement
+- input-statement
+
+Now, let's update the main.rkt file to use `struct-out` for all these structs. According to the Racket documentation provided, `struct-out` is used to export the bindings associated with a structure type, which is exactly what the user wants.
+
+Let's update the relevant section in main.rkt:
+
+```racket
+;; AST Structures from parser/ast.rkt
+;; @section AST Structs
+;; @description Core Abstract Syntax Tree structures for LLM-MD language
+
+(provide (struct-out llm-md-file))
+
+;; Base message struct
+(provide (struct-out message))
+
+;; Message types
+(provide (struct-out agent-message)
+         (struct-out context-message))
+
+;; Agent chain structures
+(provide (struct-out agent-chain)
+         (struct-out agent-element)
+         (struct-out agent)
+         (struct-out terminator)
+         (struct-out agent-id)
+         (struct-out operation)
+         (struct-out fan-out-chain)
+         (struct-out fan-in-chain)
+         (struct-out sequential-chain))
+
+;; Message content
+(provide (struct-out text-content)
+         (struct-out string-text)
+         (struct-out link)
+         (struct-out image)
+         (struct-out llm-md-command)
+         (struct-out shell-command)
+         (struct-out variable-operation)
+         (struct-out pending-response)
+         (struct-out comment)
+         (struct-out escaped-text)
+         (struct-out newline-content))
+
+;; Node references and control structures
+(provide (struct-out agent-label)
+         (struct-out node-reference)
+         (struct-out variable)
+         (struct-out assignment)
+         (struct-out return-statement)
+         (struct-out break-statement)
+         (struct-out continue-statement)
+         (struct-out input-statement))
+
+;; Helper predicates
+(provide message-content-item?
+         agent-type?
+         command-content?
+         expression?
+         valid-toml-data?)
+```
+
+This should replace all individual `provide` statements for struct constructors, accessors, and predicates with more concise `struct-out` statements.
+
+Since the user mentioned specifically they need to provide `llm-md-file`, and they did provide it before (but as `llm-md-file` not as `(struct-out llm-md-file)`), let's make sure it's properly provided now.
+
+Actually I'm looking at the original file and `llm-md-file` is already provided, but not with `(struct-out llm-md-file)`. Let's fix that in the update.
+
+Let me do one last check to make sure I've addressed everything the user asked for:
+1. Expose all AST structs from ast.rkt - ✅ (using struct-out)
+2. Specifically provide llm-md-file - ✅ (included in the struct-out list)
+3. Use struct-out for better struct access - ✅
+
+I believe this update should address the user's requirements.
+```
+
+I'll update your main.rkt file to use `struct-out` for all the AST structs from the parser/ast.rkt module. This will make it easier for users of your package to access all the struct constructors, predicates, and field accessors.
+
+Here's the updated section in your main.rkt file:
+
+```racket
+;; AST Structures from parser/ast.rkt
+;; @section AST Structs
+;; @description Core Abstract Syntax Tree structures for LLM-MD language
+
+;; Base structures
+(provide (struct-out llm-md-file)
+         (struct-out message))
+
+;; Message types
+(provide (struct-out agent-message)
+         (struct-out context-message))
+
+;; Agent chain structures
+(provide (struct-out agent-chain)
+         (struct-out agent-element)
+         (struct-out agent)
+         (struct-out terminator)
+         (struct-out agent-id)
+         (struct-out operation)
+         (struct-out fan-out-chain)
+         (struct-out fan-in-chain)
+         (struct-out sequential-chain))
+
+;; Message content
+(provide (struct-out text-content)
+         (struct-out string-text)
+         (struct-out link)
+         (struct-out image)
+         (struct-out llm-md-command)
+         (struct-out shell-command)
+         (struct-out variable-operation)
+         (struct-out pending-response)
+         (struct-out comment)
+         (struct-out escaped-text)
+         (struct-out newline-content))
+
+;; Node references and control structures
+(provide (struct-out agent-label)
+         (struct-out node-reference)
+         (struct-out variable)
+         (struct-out assignment)
+         (struct-out return-statement)
+         (struct-out break-statement)
+         (struct-out continue-statement)
+         (struct-out input-statement))
+
+;; Helper predicates
+(provide message-content-item?
+         agent-type?
+         command-content?
+         expression?
+         valid-toml-data?)
+```
+
+This change replaces all the individual struct constructor, accessor, and predicate provides with more concise `struct-out` provides. Using `struct-out` will automatically provide:
+
+1. The struct constructor (e.g., `llm-md-file`)
+2. The struct predicate (e.g., `llm-md-file?`)
+3. All field accessors (e.g., `llm-md-file-messages`)
+4. Any mutators for mutable fields (e.g., `set-llm-md-file-messages!`)
+
+This makes your package much more ergonomic for users who need to work with your AST structures.
+
+### user >>>
+
