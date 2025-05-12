@@ -114,6 +114,8 @@
 ;; @section AST Structs
 ;; @description Core Abstract Syntax Tree structures for LLM-MD language
 
+(provide llm-md-file)
+
 ;; Base message struct
 (provide message
          message?)
