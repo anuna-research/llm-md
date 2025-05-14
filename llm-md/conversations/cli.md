@@ -44,7 +44,6 @@ Here is the implementation;
 
 {{@cli}}
 
-
 and
 
 {{@context-command}}

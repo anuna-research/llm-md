@@ -54,11 +54,11 @@
      (let* ([shell (shell-command-shell sc)]
             [command-text (shell-command-command sc)]
             [command (if (and (string? command-text)
-                              (regexp-match? #rx"^\\s*@([A-Za-z0-9_-]+)" command-text))
+                              (regexp-match? #rx"^\\s*@([A-Za-z0-9_.-]+)" command-text))
                          ;; If command references a variable, substitute its value
-                         (let* ([matches (regexp-match #rx"^\\s*@([A-Za-z0-9_-]+)" command-text)]
-                                [var-name (cadr matches)])
-                           (define value (lookup-variable var-name env))
+                         (let* ([matches (regexp-match #rx"^\\s*@([A-Za-z0-9_.-]+)" command-text)]
+                                [var-name (cadr matches)]
+                                [value (lookup-variable var-name env)])
                            (if value
                                (if (string? value)
                                    value

@@ -30,3 +30,7 @@ utils = "src/llms/utils.rkt"
 providers = "src/llms/providers.rkt"
 api = "src/llms/api.rkt"
 custom-providers = "src/llms/custom-providers.rkt"
+
+[bash]
+
+hello = "echo 'hello'"
