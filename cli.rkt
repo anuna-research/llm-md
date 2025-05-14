@@ -338,10 +338,16 @@
 
          ;; Save to specified output file
          (when output-path
-           (displayln (format "Saving response to: ~a" output-path))
-           (with-output-to-file output-path
-                                #:exists 'replace
-                                (λ () (displayln (format-output-file-response updated-conv)))))
+           (if (equal? output-path "-")
+               ;; If output path is "-", pipe to STDOUT
+               (display (format-output-file-response updated-conv))
+               ;; Otherwise, save to file as usual
+               (begin
+                 (displayln (format "Saving response to: ~a" output-path))
+                 (with-output-to-file output-path
+                                      #:exists 'replace
+                                      (λ ()
+                                        (displayln (format-output-file-response updated-conv)))))))
 
          ;; Append to input file by default unless disabled
          (when (and append-to-input? (not output-path))
@@ -369,7 +375,7 @@
   (displayln "")
   (displayln "Options:")
   (displayln "  -i, --input FILE       Input LLM-MD file to process")
-  (displayln "  -o, --output FILE      Save output to specified file")
+  (displayln "  -o, --output FILE      Save output to specified file or '-' to pipe to STDOUT")
   (displayln "  --no-append            Don't append response to input file")
   (displayln "  -d, --debug            Show detailed error information")
   (displayln "  --provider PROVIDER    LLM provider to use (anthropic, openai)")
@@ -383,6 +389,8 @@
   (displayln "  llm-md run file.md -o out.json   Evaluate and save to JSON")
   (displayln "  llm-md validate file.md          Check syntax without executing")
   (displayln "  llm-md file.md                   Same as 'evaluate file.md' (for compatibility)")
+  (displayln
+   "  llm-md file.md -o -              Process file and output last assistant message to STDOUT")
   (displayln "  echo 'hello world' | llm-md input.md   Splice 'hello world' into {{@input}}")
   (displayln "  llm-md input.md --splice hello-world.txt   Splice 'hello world' into {{@input}}")
   (displayln "  llm-md apply file.md              Apply changes from the conversation")
