@@ -120,14 +120,36 @@ echo "Installed ${TOOL_NAME} to ${BIN_DIR}/${TOOL_NAME}"
 # Check if directory is in PATH
 if [[ ":$PATH:" != *":${BIN_DIR}:"* ]]; then
     echo "Warning: ${BIN_DIR} is not in your PATH."
-    if [ "$OS" = "darwin" ]; then
+    
+    # Determine appropriate RC file based on OS and shell
+    if [ -n "$ZSH_VERSION" ]; then
         RC_FILE="$HOME/.zshrc"
-        echo "You can add it with:"
-        echo "  echo 'export PATH=\"\$PATH:${BIN_DIR}\"' >> ${RC_FILE}"
-        echo "  source ${RC_FILE}"
-    else
+    elif [ -n "$BASH_VERSION" ]; then
         RC_FILE="$HOME/.bashrc"
-        echo "You can add it with:"
+    elif [ "$OS" = "darwin" ]; then
+        RC_FILE="$HOME/.zshrc"  # Default to zsh on macOS
+    else
+        RC_FILE="$HOME/.bashrc"  # Default to bash on Linux
+    fi
+    
+    # Ask user if they want to add to PATH automatically
+    echo "Would you like to automatically add ${BIN_DIR} to your PATH in ${RC_FILE}? (y/n)"
+    read -r RESPONSE
+    if [[ "$RESPONSE" =~ ^([yY][eE][sS]|[yY])$ ]]; then
+        # Check if the entry already exists to avoid duplication
+        if ! grep -q "export PATH=\"\$PATH:${BIN_DIR}\"" "$RC_FILE"; then
+            echo "Adding ${BIN_DIR} to PATH in ${RC_FILE}..."
+            echo "" >> "$RC_FILE"
+            echo "# Added by llm-md installer" >> "$RC_FILE"
+            echo "export PATH=\"\$PATH:${BIN_DIR}\"" >> "$RC_FILE"
+            echo "PATH has been updated in ${RC_FILE}"
+            echo "To use llm-md in the current session, run: source ${RC_FILE}"
+        else
+            echo "PATH entry already exists in ${RC_FILE}, but isn't active in current session."
+            echo "To use llm-md in the current session, run: source ${RC_FILE}"
+        fi
+    else
+        echo "You can manually add it with:"
         echo "  echo 'export PATH=\"\$PATH:${BIN_DIR}\"' >> ${RC_FILE}"
         echo "  source ${RC_FILE}"
     fi

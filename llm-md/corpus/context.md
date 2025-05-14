@@ -1,5 +1,6 @@
 ### context >>>
 some-file = "llm-md/corpus/test.txt"
+
 [src]
 
 readme = "src/README.md"
@@ -34,3 +35,12 @@ custom-providers = "src/llms/custom-providers.rkt"
 [bash]
 
 hello = "echo 'hello'"
+
+[scripts]
+
+install = "scripts/install.sh"
+pre-commit = "scripts/pre-commit.sh"
+make-docs = "scripts/make-docs.sh"
+release = "scripts/release.sh"
+
+
