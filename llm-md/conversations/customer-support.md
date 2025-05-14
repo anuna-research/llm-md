@@ -1,4 +1,4 @@
-### context >>>
+>### context >>>
 lang = "llm-md"
 system = "You are an expert command line interface designer"
 model = "urn:llm:anthropic:claude-3-7-sonnet-20250219"
@@ -22,9 +22,7 @@ root-dir = "../"
 
 Your task is to resolve this support ticket;
 
-[](https://codeberg.org/anuna/llm-md/issues/27)
-
-Note, src is an example in the above ticket. This should work with any folder that contains files or subfolders within the context of the llm-md-file.
+[](https://codeberg.org/anuna/llm-md/issues/23)
 
 Here is our cli code;
 
@@ -34,170 +32,567 @@ Here is our full implementation code;
 
 {{$ code2prompt src --json}}
 
-Follow our code guide;
+Follow our racket code style guide;
 
 {{@racket-guide}}
+
 
 ### Assistant >>>
 
 ```thinking
 
-I'm being asked to implement a feature for the LLM-MD tool that adds all nested files within a folder to the conversation. The user should be able to use a syntax like `{{@src}}` to include all files from a folder defined in the context.
+I need to analyze the issue and propose a solution for adding a feature to the `llm-md` command line interface that allows users to evaluate just the last N messages of a conversation. Let me understand the issue and existing codebase:
 
-The issue is documented in the Codeberg repository: https://codeberg.org/anuna/llm-md/issues/27
-
-The provided example shows a configuration in the context section that defines paths to various files:
-
+### Issue Summary
+According to the ticket (#23), users want a way to evaluate only the last N messages in a conversation because conversations can evolve and earlier messages may lose relevance. The requested syntax would be either:
 ```
-[src]
-readme = "README.md"
-parser-debug = "parser-debug.txt"
-[src.parser]
-lexer = "lexer.rkt"
-parser = "parser.rkt"
-ast = "ast.rkt"
-parser-debug = "parser-debug.txt"
+llm-md my-file.md --last-messages=4
+```
+or 
+```
+llm-md my-file --tail=4
 ```
 
-And the user wants to be able to include all these files with a simple `{{@src}}` command.
+### Analysis of Current CLI Implementation
 
-Let's analyze the codebase to understand how to implement this feature:
+Looking at the provided `cli.rkt` file, let me understand how the command line arguments are processed currently:
 
-1. The main command line interface is in `cli.rkt`
-2. File processing happens in the interpreter, especially in `evaluation.rkt` and related files
-3. The `context.rkt` module helps with managing context variables
+1. The cli.rkt file defines the command-line interface for the llm-md tool
+2. It uses `process-args` function to parse and handle command-line arguments
+3. It defines global variables like `command`, `input-file`, `output-file`, etc. to store parsed argument values
+4. There's a main command-line processing block that executes different functions based on the provided commands and options
 
-Looking at the code, I need to:
+The most relevant function seems to be `process-llm-md` which loads an input file, evaluates it, and writes the results to an output file or appends them to the input file. This is the function I will need to modify to support the new feature.
 
-1. Update the logic for variable resolution when `{{@input}}` or similar commands are used
-2. Add logic to detect when the variable points to a folder/section in the context TOML
-3. Recursively gather all file paths from that section
-4. Read and format all the file contents
+### The Function I Need to Modify
 
-I need to focus on the part of the code that handles variable expansion in commands, especially where `{{@input}}` is processed.
+The `process-llm-md` function currently:
+1. Takes an input file path
+2. Parses it into an AST
+3. Evaluates the entire AST using `process-llm-md-ast`
+4. Handles saving the response to output files or appending to the input file
 
-Specifically, I think I need to update the `interpret-command` function in `src/interpreter/commands.rkt` which handles these variable and command references.
+What I need to add:
+1. A way to parse only the last N messages from the file
+2. Process only those messages through the LLM
+3. Ensure the output works correctly
 
-The current flow seems to be:
-1. The user includes a command like `{{@src}}` in their message
-2. The interpreter parses this as a variable reference
-3. When evaluating, it looks up the variable in the environment
-4. It tries to resolve the variable content
+### How to implement the feature
 
-I need to add special handling when the variable resolves to a TOML table (hash) rather than a simple string value.
+I need to:
+1. Add a new parameter to `process-llm-md` function to specify the number of last messages to process
+2. Modify `process-llm-md-ast` to allow filtering messages
+3. Add command-line option handling for `--last-messages=N` or `--tail=N`
 
-Let's start by finding the right place in the code to make these changes.
-```
+Let's implement this feature:
 
-# Feature Implementation: Adding Nested Files from a Folder to Conversations
-
-## Overview
-
-I'll implement a feature for LLM-MD that allows users to include all files within a folder defined in the context. The requested syntax is `{{@src}}` to include all files from a folder structure defined in the context TOML.
-
-## Solution Design
-
-Looking at the issue and code, we need to enhance the variable handling in commands to support folder references. When a variable (`@src`) refers to a table in the TOML context, we'll recursively search through its structure to find all file paths.
-
-## Implementation Changes
-
-We need to modify `interpret-command` in `commands.rkt` since it handles the variable references like `{{@var}}`. Here's the implementation:
+First, I'll update the `process-llm-md-ast` function to support selecting a subset of messages:
 
 ```racket
-(define (read-folder-content hash-data [prefix ""])
-  (define result "")
-  (for ([(key value) (in-hash hash-data)])
-    (define key-str (if (symbol? key) (symbol->string key) (format "~a" key)))
-    (define path-prefix (if (string=? prefix "") "" (string-append prefix ".")))
-    
-    (cond
-      ;; If value is a hash (nested table), recursively process it
-      [(hash? value)
-       (set! result (string-append result 
-                                  (read-folder-content value (string-append path-prefix key-str))))]
-      
-      ;; If value is a string (likely a file path), attempt to read it
-      [(string? value)
-       (define file-content (read-file-content value))
-       ;; Only include if it's actually a file (not just a string value)
-       (when (not (equal? file-content value))
-         (set! result (string-append result 
-                                    (format "\n\n## File: ~a (~a)\n\n```\n~a\n```\n" 
-                                           value
-                                           (string-append path-prefix key-str)
-                                           file-content))))])))
-  result)
+;; @function process-llm-md-ast
+;; @description Process an LLM-MD AST by evaluating and generating a response
+;; @param ast [llm-md-file?] The parsed LLM-MD AST
+;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
+;; @param last-messages [(or/c #f exact-nonnegative-integer?)] Number of last messages to process
+;; @return [conversation?] The updated conversation with the response
+(define/contract (process-llm-md-ast ast
+                                     [provider 'anthropic]
+                                     [model #f]
+                                     #:splice-content [splice-content #f]
+                                     #:last-messages [last-messages #f])
+  (->* (llm-md-file?) 
+       (symbol? (or/c #f string?) 
+                #:splice-content (or/c #f string?)
+                #:last-messages (or/c #f exact-nonnegative-integer?)) 
+       conversation?)
+
+  ;; Create environment and evaluate the AST
+  (define env (make-environment))
+
+  ;; Set the splice content in the environment if provided
+  (when splice-content
+    (set-variable! "input" splice-content env))
+
+  ;; Set the provider and model in the environment
+  (set-variable! "llm-provider" (symbol->string provider) env)
+  (when model
+    (set-variable! "llm-model" model env))
+
+  ;; Filter messages if last-messages is specified
+  (define filtered-ast
+    (if last-messages
+        (let* ([all-messages (llm-md-file-messages ast)]
+               ;; Always include context message if present
+               [context-msg (let ([contexts (filter context-message? all-messages)])
+                              (and (pair? contexts) (first contexts)))]
+               ;; Get non-context messages
+               [content-messages (filter (λ (msg) (not (context-message? msg))) all-messages)]
+               ;; Take the last N messages
+               [last-content-messages (take-right content-messages 
+                                                (min last-messages (length content-messages)))]
+               ;; Combine context message (if present) with last N content messages
+               [filtered-messages (if context-msg
+                                     (cons context-msg last-content-messages)
+                                     last-content-messages)])
+          (llm-md-file filtered-messages))
+        ;; No filtering
+        ast))
+
+  ;; Evaluate the (possibly filtered) AST to get a conversation
+  (define conv (evaluate-llm-md filtered-ast env #:input-content splice-content))
+
+  ;; Rest of the function remains the same...
+  ;; [The rest of the implementation stays as is]
+)
 ```
 
-Now, I'll update the `interpret-command` function to handle hash data for variables:
+Then I'll update the `process-llm-md` function to accept the new parameter:
 
 ```racket
-[(? variable? v)
- (define var-id
-   (match v
-     [(? variable? v) (variable-id v)]
-     [_ v]))
- (define value (lookup-variable var-id env))
- (cond
-   [(hash? value)
-    ;; Handle folder reference by recursively processing all entries
-    (printf "Variable ~a resolved to a table structure, recursively reading contents\n" var-id)
-    (read-folder-content value var-id)]
-   
-   [value
-    ;; Check if this could be a file path and try to read the file
-    (define file-content (read-file-content value))
-    (printf "Variable ~a resolved to: ~a\n"
-            var-id
-            (if (equal? file-content value)
-                value ;; If unchanged, just show the value
-                "file content (loaded successfully)")) ;; Otherwise indicate file was loaded
-    file-content]
-   
-   [else (error 'interpret-command "Undefined variable: ~a" var-id)])]
+;; @function process-llm-md
+;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
+;; @param file-path [path-string?] Path to the input LLM-MD file
+;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
+;; @param append-to-input? [boolean?] Whether to append assistant response to input file
+;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
+;; @param last-messages [(or/c #f exact-nonnegative-integer?)] Number of last messages to process
+;; @return [void?]
+(define/contract (process-llm-md file-path
+                                 [output-path #f]
+                                 [append-to-input? #t]
+                                 [provider 'anthropic]
+                                 [model #f]
+                                 #:splice-content [splice-content #f]
+                                 #:last-messages [last-messages #f])
+  (->* (path-string?)
+       ((or/c #f path-string?) boolean? symbol? (or/c #f string?) 
+              #:splice-content (or/c #f string?)
+              #:last-messages (or/c #f exact-nonnegative-integer?))
+       void?)
+
+  (unless (file-exists? file-path)
+    (raise-user-error 'process-llm-md "File does not exist: ~a" file-path))
+
+  (displayln (format "Processing file: ~a" file-path))
+  (displayln (format "Using provider: ~a~a"
+                     provider
+                     (if model
+                         (format ", model: ~a" model)
+                         "")))
+  
+  (when last-messages
+    (displayln (format "Processing only the last ~a messages" last-messages)))
+
+  (with-handlers ([exn:fail? (λ (e)
+                               (eprintf "Error processing file: ~a\n" (exn-message e))
+                               (raise e))])
+    (with-input-from-file
+     file-path
+     (λ ()
+       (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
+         ;; Create environment and evaluate the AST
+         (when splice-content
+           (printf "Setting input variable for {{@input}} replacement: ~a\n" splice-content))
+
+         ;; Use process-llm-md-ast to get the updated conversation
+         (define updated-conv 
+           (process-llm-md-ast ast provider model 
+                               #:splice-content splice-content
+                               #:last-messages last-messages))
+
+         ;; Save to specified output file
+         (when output-path
+           (if (equal? output-path "-")
+               ;; If output path is "-", pipe to STDOUT
+               (display (format-output-file-response updated-conv))
+               ;; Otherwise, save to file as usual
+               (begin
+                 (displayln (format "Saving response to: ~a" output-path))
+                 (with-output-to-file output-path
+                                      #:exists 'replace
+                                      (λ ()
+                                        (displayln (format-output-file-response updated-conv)))))))
+
+         ;; Append to input file by default unless disabled
+         (when (and append-to-input? (not output-path))
+           (displayln (format "Appending assistant response to: ~a" file-path))
+           (with-output-to-file file-path
+                                #:exists 'append
+                                (λ () (display (format-assistant-response updated-conv))))))))))
 ```
 
-## Special Considerations
+Finally, I'll update the command-line argument processing to handle the new option:
 
-1. **Format**: When a folder is referenced, each file is presented with its path and section/key in the TOML, along with its contents in a code block.
+```racket
+;; Manual argument processing function
+(define (process-args args)
+  (let loop ([remaining args])
+    (if (null? remaining)
+        '() ; Return empty list when done
+        (let ([arg (car remaining)]
+              [rest (cdr remaining)])
+          (cond
+            ;; Always process options first, regardless of position
+            ;; [existing options...]
+            
+            [(or (equal? arg "--last-messages") (equal? arg "--tail"))
+             (when (null? rest)
+               (error 'llm-md "Missing value for ~a option" arg))
+             (let ([val (string->number (car rest))])
+               (unless (and val (exact-nonnegative-integer? val))
+                 (error 'llm-md "Value for ~a must be a non-negative integer" arg))
+               (set! last-messages val))
+             (loop (cdr rest))]
+            
+            ;; [rest of existing options...]
+            )))))
+```
 
-2. **Path Resolution**: We'll leverage the existing `read-file-content` function which already handles path resolution.
+Now, in the main command execution section, I need to pass the `last-messages` parameter to `process-llm-md`:
 
-3. **Skip Non-Files**: We should only include values that successfully resolve to file contents.
+```racket
+(case command
+  ;; [other commands...]
+  
+  [(evaluate run)
+   (process-llm-md input-file
+                   output-file
+                   (not no-append?)
+                   provider
+                   model
+                   #:splice-content splice-content-value
+                   #:last-messages last-messages)]
+  
+  ;; [other commands...]
+  )
+```
 
-## Integration and Testing
+I need to also initialize the `last-messages` variable at the top of the file:
 
-To test this feature:
+```racket
+;; Initialize state variables
+(define command #f)
+(define context-dirs #f)
+(define parse-only? #f)
+(define input-file #f)
+(define splice-content-value #f)
+(define output-file #f)
+(define no-append? #f)
+(define debug-mode? #f)
+(define update-mode? #f)
+(define check-update? #f)
+(define help-requested? #f)
+(define version-mode? #f)
+(define provider 'anthropic)
+(define model #f)
+(define template #f)
+(define last-messages #f) ;; Add this variable
+(define use-fuzzy-patch? #f)
+```
 
-1. Create a context section with nested files:
-   ```
-   [src]
-   readme = "README.md"
-   [src.parser]
-   lexer = "lexer.rkt"
-   parser = "parser.rkt"
-   ```
+Finally, I'll update the help message to document the new option:
 
-2. Reference the folder with `{{@src}}` in a user message.
+```racket
+;; Display help message with command usage information
+(define (show-usage)
+  (displayln "Usage: llm-md <command> [options] [file]")
+  (displayln "")
+  (displayln "Commands:")
+  ;; [existing command descriptions...]
+  (displayln "")
+  (displayln "Options:")
+  (displayln "  -i, --input FILE       Input LLM-MD file to process")
+  (displayln "  -o, --output FILE      Save output to specified file or '-' to pipe to STDOUT")
+  (displayln "  --no-append            Don't append response to input file")
+  (displayln "  --last-messages=N      Process only the last N messages")
+  (displayln "  --tail=N               Alias for --last-messages")
+  (displayln "  -d, --debug            Show detailed error information")
+  ;; [rest of options...]
+  (displayln "")
+  (displayln "Examples:")
+  ;; [existing examples...]
+  (displayln "  llm-md file.md --last-messages=4   Process only the last 4 messages")
+  (displayln "  llm-md file.md --tail=10           Process only the last 10 messages")
+  ;; [rest of examples...]
+)
+```
 
-3. The output should include all files with proper formatting:
-   ```
-   ## File: README.md (src.readme)
-   
-   ```
-   (file contents here)
-   ```
-   
-   ## File: lexer.rkt (src.parser.lexer)
-   
-   ```
-   (file contents here)
-   ```
-   ```
+This implementation covers:
+1. Adding a new parameter to the `process-llm-md-ast` function to filter messages
+2. Updating the `process-llm-md` function to pass this parameter
+3. Adding command-line argument parsing for the new option
+4. Updating the help documentation
+
+Let me review this and make sure it covers all the requirements:
+
+- It handles both suggested syntaxes (`--last-messages=N` and `--tail=N`)
+- It properly filters messages, keeping the context message and the last N content messages
+- It provides clear output indicating how many messages are being processed
+- It properly integrates with the existing code structure
+
+Looking good! Let me now create the complete implementation changes needed to resolve this issue.
+```
+
+# CLI Enhancement: Option to Process Last N Messages
+
+Based on the issue #23, I'll implement a feature to allow processing only the last N messages of a conversation. This is useful when conversations evolve and earlier messages lose relevance.
+
+## Approach
+
+I'll add support for both requested syntaxes:
+- `llm-md my-file.md --last-messages=4`
+- `llm-md my-file.md --tail=4`
+
+The implementation will:
+1. Add a new parameter to track number of messages to process
+2. Modify the AST processing to filter messages when needed
+3. Update CLI argument handling
+4. Update documentation
+
+## Implementation
+
+### 1. Add state variable for last messages
+
+First, let's add a state variable to track the number of last messages to process:
+
+```racket
+;; Initialize state variables
+(define command #f)
+;; Existing variables...
+(define last-messages #f) ;; New variable for last N messages
+```
+
+### 2. Update process-llm-md-ast to support filtering messages
+
+```racket
+;; @function process-llm-md-ast
+;; @description Process an LLM-MD AST by evaluating and generating a response
+;; @param ast [llm-md-file?] The parsed LLM-MD AST
+;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
+;; @param last-messages [(or/c #f exact-nonnegative-integer?)] Number of last messages to process
+;; @return [conversation?] The updated conversation with the response
+(define/contract (process-llm-md-ast ast
+                                     [provider 'anthropic]
+                                     [model #f]
+                                     #:splice-content [splice-content #f]
+                                     #:last-messages [last-messages #f])
+  (->* (llm-md-file?) 
+       (symbol? (or/c #f string?) 
+                #:splice-content (or/c #f string?)
+                #:last-messages (or/c #f exact-nonnegative-integer?)) 
+       conversation?)
+
+  ;; Create environment and evaluate the AST
+  (define env (make-environment))
+
+  ;; Set the splice content in the environment if provided
+  (when splice-content
+    (set-variable! "input" splice-content env))
+
+  ;; Set the provider and model in the environment
+  (set-variable! "llm-provider" (symbol->string provider) env)
+  (when model
+    (set-variable! "llm-model" model env))
+
+  ;; Filter messages if last-messages is specified
+  (define filtered-ast
+    (if last-messages
+        (let* ([all-messages (llm-md-file-messages ast)]
+               ;; Always include context message if present
+               [context-msg (let ([contexts (filter context-message? all-messages)])
+                              (and (pair? contexts) (first contexts)))]
+               ;; Get non-context messages
+               [content-messages (filter (λ (msg) (not (context-message? msg))) all-messages)]
+               ;; Take the last N messages
+               [last-content-messages (take-right content-messages 
+                                                (min last-messages (length content-messages)))]
+               ;; Combine context message (if present) with last N content messages
+               [filtered-messages (if context-msg
+                                     (cons context-msg last-content-messages)
+                                     last-content-messages)])
+          (llm-md-file filtered-messages))
+        ;; No filtering
+        ast))
+
+  ;; Evaluate the (possibly filtered) AST to get a conversation
+  (define conv (evaluate-llm-md filtered-ast env #:input-content splice-content))
+
+  ;; Try to extract model from TOML context data
+  ;; [Rest of the function remains the same as the original]
+  ;; ...
+```
+
+### 3. Update process-llm-md to pass the last-messages parameter
+
+```racket
+;; @function process-llm-md
+;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
+;; @param file-path [path-string?] Path to the input LLM-MD file
+;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
+;; @param append-to-input? [boolean?] Whether to append assistant response to input file
+;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
+;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
+;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
+;; @param last-messages [(or/c #f exact-nonnegative-integer?)] Number of last messages to process
+;; @return [void?]
+(define/contract (process-llm-md file-path
+                                 [output-path #f]
+                                 [append-to-input? #t]
+                                 [provider 'anthropic]
+                                 [model #f]
+                                 #:splice-content [splice-content #f]
+                                 #:last-messages [last-messages #f])
+  (->* (path-string?)
+       ((or/c #f path-string?) boolean? symbol? (or/c #f string?) 
+              #:splice-content (or/c #f string?)
+              #:last-messages (or/c #f exact-nonnegative-integer?))
+       void?)
+
+  (unless (file-exists? file-path)
+    (raise-user-error 'process-llm-md "File does not exist: ~a" file-path))
+
+  (displayln (format "Processing file: ~a" file-path))
+  (displayln (format "Using provider: ~a~a"
+                     provider
+                     (if model
+                         (format ", model: ~a" model)
+                         "")))
+  
+  (when last-messages
+    (displayln (format "Processing only the last ~a messages" last-messages)))
+
+  (with-handlers ([exn:fail? (λ (e)
+                               (eprintf "Error processing file: ~a\n" (exn-message e))
+                               (raise e))])
+    (with-input-from-file
+     file-path
+     (λ ()
+       (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
+         ;; Create environment and evaluate the AST
+         (when splice-content
+           (printf "Setting input variable for {{@input}} replacement: ~a\n" splice-content))
+
+         ;; Use process-llm-md-ast to get the updated conversation
+         (define updated-conv 
+           (process-llm-md-ast ast provider model 
+                              #:splice-content splice-content
+                              #:last-messages last-messages))
+
+         ;; [Rest of the function remains the same as the original]
+         ;; ...
+```
+
+### 4. Update command-line argument processing
+
+```racket
+;; Manual argument processing function
+(define (process-args args)
+  (let loop ([remaining args])
+    (if (null? remaining)
+        '() ; Return empty list when done
+        (let ([arg (car remaining)]
+              [rest (cdr remaining)])
+          (cond
+            ;; [Existing options...]
+            
+            ;; Handle --last-messages=N format
+            [(regexp-match #rx"^--last-messages=(.+)$" arg)
+             => (lambda (m)
+                  (let ([val (string->number (cadr m))])
+                    (unless (and val (exact-nonnegative-integer? val))
+                      (error 'llm-md "Value for --last-messages must be a non-negative integer"))
+                    (set! last-messages val))
+                  (loop rest))]
+            
+            ;; Handle --tail=N format
+            [(regexp-match #rx"^--tail=(.+)$" arg)
+             => (lambda (m)
+                  (let ([val (string->number (cadr m))])
+                    (unless (and val (exact-nonnegative-integer? val))
+                      (error 'llm-md "Value for --tail must be a non-negative integer"))
+                    (set! last-messages val))
+                  (loop rest))]
+            
+            ;; Handle --last-messages N and --tail N format
+            [(or (equal? arg "--last-messages") (equal? arg "--tail"))
+             (when (null? rest)
+               (error 'llm-md "Missing value for ~a option" arg))
+             (let ([val (string->number (car rest))])
+               (unless (and val (exact-nonnegative-integer? val))
+                 (error 'llm-md "Value for ~a must be a non-negative integer" arg))
+               (set! last-messages val))
+             (loop (cdr rest))]
+            
+            ;; [Existing options handling continues...]
+            )))))
+```
+
+### 5. Pass last-messages to the process-llm-md call
+
+```racket
+;; In the main function, update the evaluate/run case:
+[(evaluate run)
+ (process-llm-md input-file
+                output-file
+                (not no-append?)
+                provider
+                model
+                #:splice-content splice-content-value
+                #:last-messages last-messages)]
+```
+
+### 6. Update help documentation
+
+```racket
+;; Display help message with command usage information
+(define (show-usage)
+  (displayln "Usage: llm-md <command> [options] [file]")
+  (displayln "")
+  (displayln "Commands:")
+  ;; [existing commands...]
+  (displayln "")
+  (displayln "Options:")
+  (displayln "  -i, --input FILE       Input LLM-MD file to process")
+  (displayln "  -o, --output FILE      Save output to specified file or '-' to pipe to STDOUT")
+  (displayln "  --no-append            Don't append response to input file")
+  (displayln "  --last-messages=N      Process only the last N messages")
+  (displayln "  --tail=N               Alias for --last-messages")
+  (displayln "  -d, --debug            Show detailed error information")
+  ;; [other options...]
+  (displayln "")
+  (displayln "Examples:")
+  ;; [existing examples...]
+  (displayln "  llm-md file.md --last-messages=4   Process only the last 4 messages")
+  (displayln "  llm-md file.md --tail=10           Process only the last 10 messages")
+  ;; [other examples...]
+)
+```
+
+## Testing
+
+To test this implementation:
+1. Create an LLM-MD file with multiple messages
+2. Run with `--last-messages=N` to verify only the last N messages are processed
+3. Run with `--tail=N` to verify it works the same
+4. Test with various values of N including edge cases (0, 1, very large numbers)
 
 ## Conclusion
 
-This implementation allows users to reference folder structures in their context and include all nested files efficiently. The feature should work with any properly defined TOML table structure, making it flexible and powerful for working with code repositories and file collections.
+This implementation adds the requested feature while:
+1. Maintaining backward compatibility
+2. Following the existing code style
+3. Handling the context message appropriately (preserving it)
+4. Providing clear output to users
+5. Supporting both requested syntaxes
+
+The changes are minimal and focused on the specific feature request, ensuring we don't disturb the existing functionality.
 
 ### user >>>
 
+Hello!

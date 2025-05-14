@@ -51,11 +51,11 @@
                                (displayln (format "Error: ~a" (exn-message e)))
                                #f)])
     (with-input-from-file
-     file-path
-     (λ ()
-       (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
-         (displayln "Syntax is valid.")
-         #t)))))
+      file-path
+      (λ ()
+        (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
+          (displayln "Syntax is valid.")
+          #t)))))
 
 ;; Helper function to safely get a value from a hash with either string or symbol keys
 (define (get-hash-value hash key default)
@@ -186,10 +186,10 @@
                                (eprintf "Error parsing file: ~a\n" (exn-message e))
                                (raise e))])
     (with-input-from-file
-     file-path
-     (λ ()
-       (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
-         (pretty-print ast))))))
+      file-path
+      (λ ()
+        (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
+          (pretty-print ast))))))
 
 ;; @function format-assistant-response
 ;; @description Formats assistant messages from a conversation for appending to files.
@@ -225,12 +225,18 @@
 ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
 ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
 ;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
+;; @param last-messages [(or/c #f exact-nonnegative-integer?)] Number of last messages to process
 ;; @return [conversation?] The updated conversation with the response
 (define/contract (process-llm-md-ast ast
                                      [provider 'anthropic]
                                      [model #f]
-                                     #:splice-content [splice-content #f])
-  (->* (llm-md-file?) (symbol? (or/c #f string?) #:splice-content (or/c #f string?)) conversation?)
+                                     #:splice-content [splice-content #f]
+                                     #:last-messages [last-messages #f])
+  (->* (llm-md-file?) 
+       (symbol? (or/c #f string?) 
+                #:splice-content (or/c #f string?)
+                #:last-messages (or/c #f exact-nonnegative-integer?)) 
+       conversation?)
 
   ;; Create environment and evaluate the AST
   (define env (make-environment))
@@ -244,8 +250,29 @@
   (when model
     (set-variable! "llm-model" model env))
 
-  ;; Evaluate the AST to get a conversation
-  (define conv (evaluate-llm-md ast env #:input-content splice-content))
+  ;; Filter messages if last-messages is specified
+  (define filtered-ast
+    (if last-messages
+        (let* ([all-messages (llm-md-file-messages ast)]
+               ;; Always include context message if present
+               [context-msg (let ([contexts (filter context-message? all-messages)])
+                              (and (pair? contexts) (first contexts)))]
+               ;; Get non-context messages
+               [content-messages (filter (λ (msg) (not (context-message? msg))) all-messages)]
+               ;; Take the last N messages
+               [last-content-messages (take-right content-messages 
+                                                  (min last-messages (length content-messages)))]
+               ;; Combine context message (if present) with last N content messages
+               [filtered-messages (if context-msg
+                                      (cons context-msg last-content-messages)
+                                      last-content-messages)])
+          (llm-md-file filtered-messages))
+        ;; No filtering
+        ast))
+
+  ;; Evaluate the (possibly filtered) AST to get a conversation
+  (define conv (evaluate-llm-md filtered-ast env #:input-content splice-content))
+
 
   ;; Try to extract model from TOML context data
   (define context-msg
@@ -301,15 +328,19 @@
 ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
 ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
 ;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
+;; @param last-messages [(or/c #f exact-nonnegative-integer?)] Number of last messages to process
 ;; @return [void?]
 (define/contract (process-llm-md file-path
                                  [output-path #f]
                                  [append-to-input? #t]
                                  [provider 'anthropic]
                                  [model #f]
-                                 #:splice-content [splice-content #f])
+                                 #:splice-content [splice-content #f]
+                                 #:last-messages [last-messages #f])
   (->* (path-string?)
-       ((or/c #f path-string?) boolean? symbol? (or/c #f string?) #:splice-content (or/c #f string?))
+       ((or/c #f path-string?) boolean? symbol? (or/c #f string?) 
+                               #:splice-content (or/c #f string?)
+                               #:last-messages (or/c #f exact-nonnegative-integer?))
        void?)
 
   (unless (file-exists? file-path)
@@ -321,40 +352,46 @@
                      (if model
                          (format ", model: ~a" model)
                          "")))
+  
+  (when last-messages
+    (displayln (format "Processing only the last ~a messages" last-messages)))
 
   (with-handlers ([exn:fail? (λ (e)
                                (eprintf "Error processing file: ~a\n" (exn-message e))
                                (raise e))])
     (with-input-from-file
-     file-path
-     (λ ()
-       (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
-         ;; Create environment and evaluate the AST
-         (when splice-content
-           (printf "Setting input variable for {{@input}} replacement: ~a\n" splice-content))
+      file-path
+      (λ ()
+        (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
+          ;; Create environment and evaluate the AST
+          (when splice-content
+            (printf "Setting input variable for {{@input}} replacement: ~a\n" splice-content))
 
-         ;; Use process-llm-md-ast to get the updated conversation
-         (define updated-conv (process-llm-md-ast ast provider model #:splice-content splice-content))
+          ;; Use process-llm-md-ast to get the updated conversation
+          (define updated-conv 
+            (process-llm-md-ast ast provider model 
+                                #:splice-content splice-content
+                                #:last-messages last-messages))
 
-         ;; Save to specified output file
-         (when output-path
-           (if (equal? output-path "-")
-               ;; If output path is "-", pipe to STDOUT
-               (display (format-output-file-response updated-conv))
-               ;; Otherwise, save to file as usual
-               (begin
-                 (displayln (format "Saving response to: ~a" output-path))
-                 (with-output-to-file output-path
-                                      #:exists 'replace
-                                      (λ ()
-                                        (displayln (format-output-file-response updated-conv)))))))
+          ;; Save to specified output file
+          (when output-path
+            (if (equal? output-path "-")
+                ;; If output path is "-", pipe to STDOUT
+                (display (format-output-file-response updated-conv))
+                ;; Otherwise, save to file as usual
+                (begin
+                  (displayln (format "Saving response to: ~a" output-path))
+                  (with-output-to-file output-path
+                    #:exists 'replace
+                    (λ ()
+                      (displayln (format-output-file-response updated-conv)))))))
 
-         ;; Append to input file by default unless disabled
-         (when (and append-to-input? (not output-path))
-           (displayln (format "Appending assistant response to: ~a" file-path))
-           (with-output-to-file file-path
-                                #:exists 'append
-                                (λ () (display (format-assistant-response updated-conv))))))))))
+          ;; Append to input file by default unless disabled
+          (when (and append-to-input? (not output-path))
+            (displayln (format "Appending assistant response to: ~a" file-path))
+            (with-output-to-file file-path
+              #:exists 'append
+              (λ () (display (format-assistant-response updated-conv))))))))))
 
 ;; Display help message with command usage information
 (define (show-usage)
@@ -397,6 +434,8 @@
   (displayln "  llm-md revert file.md             Revert all changes from the conversation")
   (displayln "  llm-md revert file.md file.txt    Revert changes to a specific file")
   (displayln "  llm-md create context ./src/files   Generate context from directory structure")
+  (displayln "  llm-md file.md --last-messages=4   Process only the last 4 messages")
+  (displayln "  llm-md file.md --tail=10           Process only the last 10 messages")
   (displayln "")
   (displayln "For backward compatibility, flags like -p/--parse are still supported:")
   (displayln "  llm-md -p file.md                Same as 'parse file.md'"))
@@ -422,6 +461,7 @@
   (define model #f)
   (define template #f)
   (define use-fuzzy-patch? #f)
+  (define last-messages #f)
 
   ;; Pre-process arguments to check for help requests
   (when (and (pair? all-args)
@@ -535,6 +575,34 @@
                    (set! command 'evaluate))
                (loop rest)]
 
+              ;; Handle --last-messages=N format
+              [(regexp-match #rx"^--last-messages=(.+)$" arg)
+               => (lambda (m)
+                    (let ([val (string->number (cadr m))])
+                      (unless (and val (exact-nonnegative-integer? val))
+                        (error 'llm-md "Value for --last-messages must be a non-negative integer"))
+                      (set! last-messages val))
+                    (loop rest))]
+              
+              ;; Handle --tail=N format
+              [(regexp-match #rx"^--tail=(.+)$" arg)
+               => (lambda (m)
+                    (let ([val (string->number (cadr m))])
+                      (unless (and val (exact-nonnegative-integer? val))
+                        (error 'llm-md "Value for --tail must be a non-negative integer"))
+                      (set! last-messages val))
+                    (loop rest))]
+              
+              ;; Handle --last-messages N and --tail N format
+              [(or (equal? arg "--last-messages") (equal? arg "--tail"))
+               (when (null? rest)
+                 (error 'llm-md "Missing value for ~a option" arg))
+               (let ([val (string->number (car rest))])
+                 (unless (and val (exact-nonnegative-integer? val))
+                   (error 'llm-md "Value for ~a must be a non-negative integer" arg))
+                 (set! last-messages val))
+               (loop (cdr rest))]
+              
               ;; Other arguments
               [else (cons arg (loop rest))])))))
 
@@ -590,51 +658,52 @@
 
   ;; Process the command
   (with-error-handling
-   (λ ()
-     (case command
-       [(parse) (parse-and-print-llm-md input-file)]
-       [(evaluate run)
-        (process-llm-md input-file
-                        output-file
-                        (not no-append?)
-                        provider
-                        model
-                        #:splice-content splice-content-value)]
-       [(create)
-        ;; Regular create command
-        (begin
-          (when model
-            (printf "Using model: ~a\n" model))
-          (when template
-            (printf "Using template: ~a\n" template))
-          (create-llm-md-file/interactive input-file #:template template))]
+    (λ ()
+      (case command
+        [(parse) (parse-and-print-llm-md input-file)]
+        [(evaluate run)
+         (process-llm-md input-file
+                         output-file
+                         (not no-append?)
+                         provider
+                         model
+                         #:splice-content splice-content-value
+                         #:last-messages last-messages)]
+        [(create)
+         ;; Regular create command
+         (begin
+           (when model
+             (printf "Using model: ~a\n" model))
+           (when template
+             (printf "Using template: ~a\n" template))
+           (create-llm-md-file/interactive input-file #:template template))]
 
-       [(create-context)
-        ;; Handle create context subcommand
-        (if context-dirs
-            (display (string-append* (map handle-create-context-command context-dirs)))
-            (begin
-              (displayln "Error: Directory path required for 'create context' command")
-              (exit 1)))]
+        [(create-context)
+         ;; Handle create context subcommand
+         (if context-dirs
+             (display (string-append* (map handle-create-context-command context-dirs)))
+             (begin
+               (displayln "Error: Directory path required for 'create context' command")
+               (exit 1)))]
 
-       [(apply)
-        (when use-fuzzy-patch?
-          (fuzzy-patch? #t))
-        (when input-file
-          (apply-changes-from-conversation input-file))]
-       [(revert)
-        (when use-fuzzy-patch?
-          (fuzzy-patch? #t))
-        (if (and (pair? remaining-args) (file-exists? (car remaining-args)))
-            (revert-changes-from-conversation input-file (car remaining-args))
-            (revert-changes-from-conversation input-file))]
+        [(apply)
+         (when use-fuzzy-patch?
+           (fuzzy-patch? #t))
+         (when input-file
+           (apply-changes-from-conversation input-file))]
+        [(revert)
+         (when use-fuzzy-patch?
+           (fuzzy-patch? #t))
+         (if (and (pair? remaining-args) (file-exists? (car remaining-args)))
+             (revert-changes-from-conversation input-file (car remaining-args))
+             (revert-changes-from-conversation input-file))]
 
-       [(validate)
-        (when (validate-llm-md input-file)
-          (exit 0))
-        (exit 1)]
-       [else (displayln (format "Unknown command: ~a" command))]))
-   debug-mode?))
+        [(validate)
+         (when (validate-llm-md input-file)
+           (exit 0))
+         (exit 1)]
+        [else (displayln (format "Unknown command: ~a" command))]))
+    debug-mode?))
 
 (module+ test
   (require rackunit)
