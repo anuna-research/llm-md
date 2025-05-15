@@ -3,6 +3,7 @@
 (require racket/contract
          racket/match
          racket/future ;; For concurrent execution
+         "../logging.rkt"
          "types.rkt"
          "environment.rkt"
          "context.rkt"
@@ -439,13 +440,13 @@
     ;; Create a chain with fan-out to two agents, then fan-in to one agent
     (define chain
       (agent-chain ;; First a fan-out from Coordinator to Worker1 and Worker2
-                   (list (agent-element (agent (agent-id "Coordinator")) (operation 'fan-out) #f)
-                         (agent-element (agent (agent-id "Worker1")) #f #f)
-                         (agent-element (agent (agent-id "Worker2")) #f #f)
-                         ;; Then fan-in from Worker1 and Worker2 to Aggregator
-                         (agent-element (agent (agent-id "Worker1")) (operation 'fan-in) #f)
-                         (agent-element (agent (agent-id "Worker2")) #f #f)
-                         (agent-element (agent (agent-id "Aggregator")) #f #f))))
+       (list (agent-element (agent (agent-id "Coordinator")) (operation 'fan-out) #f)
+             (agent-element (agent (agent-id "Worker1")) #f #f)
+             (agent-element (agent (agent-id "Worker2")) #f #f)
+             ;; Then fan-in from Worker1 and Worker2 to Aggregator
+             (agent-element (agent (agent-id "Worker1")) (operation 'fan-in) #f)
+             (agent-element (agent (agent-id "Worker2")) #f #f)
+             (agent-element (agent (agent-id "Aggregator")) #f #f))))
 
     ;; Add some context to workers
     (update-agent-context! "Worker1" "share:data" "worker1-result")

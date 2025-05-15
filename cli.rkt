@@ -14,6 +14,7 @@
          racket/string
          json
          net/url
+         "./src/logging.rkt"
          "./src/parser/parser.rkt"
          "./src/parser/ast.rkt"
          "./src/llms/api.rkt"
@@ -45,16 +46,15 @@
   (unless (file-exists? file-path)
     (raise-user-error 'validate-llm-md "File does not exist: ~a" file-path))
 
-  (displayln (format "Validating syntax of file: ~a" file-path))
+  (log-info (format "Validating syntax of file: ~a" file-path))
   (with-handlers ([exn:fail? (λ (e)
-                               (displayln "Syntax validation failed.")
-                               (displayln (format "Error: ~a" (exn-message e)))
+                               (log-error "Syntax validation failed. Error: ~a" (exn-message e))
                                #f)])
     (with-input-from-file
      file-path
      (λ ()
        (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
-         (displayln "Syntax is valid.")
+         (log-info "Syntax is valid.")
          #t)))))
 
 ;; Helper function to safely get a value from a hash with either string or symbol keys
@@ -74,7 +74,7 @@
 
   (with-handlers ([exn:fail? (λ (e)
                                (unless silent?
-                                 (printf "Failed to check for updates: ~a\n" (exn-message e)))
+                                 (log-error "Failed to check for updates: ~a\n" (exn-message e)))
                                #f)])
     (define version-json
       (string->jsexpr (port->string (get-pure-port (string->url version-check-url)))))
@@ -84,12 +84,12 @@
     (if (and latest-version (version<? current-version latest-version))
         (begin
           (unless silent?
-            (printf "Update available: v~a (you have v~a)\n" latest-version current-version)
-            (printf "Run: llm-md update\n"))
+            (log-info "Update available: v~a (you have v~a)\n" latest-version current-version)
+            (log-info "Run: llm-md update\n"))
           #t)
         (begin
           (unless silent?
-            (printf "You're using the latest version (v~a)\n" current-version))
+            (log-info "You're using the latest version (v~a)\n" current-version))
           #f))))
 
 ;; Version comparison that handles alpha/beta/rc versions
@@ -133,42 +133,42 @@
 ;; @description Updates llm-md by running the official install script
 ;; @return [void?] Exits the program after update attempt
 (define (perform-update)
-  (displayln "Checking for updates...")
+  (log-info "Checking for updates...")
   (define update-available (check-for-updates #f)) ; Display version messages
 
   (unless update-available
     (exit 0)) ; No update needed, already informed by check-for-updates
 
-  (displayln "Do you want to proceed with the update? (y/n)")
+  (log-info "Do you want to proceed with the update? (y/n)")
   (define proceed (read-line))
   (unless (or (string=? proceed "y") (string=? proceed "Y"))
-    (displayln "Update cancelled.")
+    (log-info "Update cancelled.")
     (exit 0))
 
-  (displayln "Proceeding with update...")
+  (log-info "Proceeding with update...")
   (with-handlers ([exn:fail? (lambda (e)
-                               (displayln (format "Update failed: ~a" (exn-message e)))
-                               (displayln "You can manually update using:")
-                               (displayln "   curl -fsSL https://llm.md/install.sh | bash")
+                               (log-error (format "Update failed: ~a" (exn-message e)))
+                               (log-info "You can manually update using:")
+                               (log-info "   curl -fsSL https://llm.md/install.sh | bash")
                                (exit 1))])
     (define update-command "curl -fsSL https://llm.md/install.sh | bash")
-    (displayln (format "Running: ~a" update-command))
+    (log-info (format "Running: ~a" update-command))
 
     ;; Run the update command
     (define success (system update-command))
 
     (if success
-        (displayln "Update completed successfully!")
+        (log-info "Update completed successfully!")
         (begin
-          (displayln "Update command failed. This might be due to permissions.")
-          (displayln "Do you want to try again with sudo? (y/n)")
+          (log-error "Update command failed. This might be due to permissions.")
+          (log-info "Do you want to try again with sudo? (y/n)")
           (let ([response (read-line)])
             (when (or (string=? response "y") (string=? response "Y"))
-              (displayln "Running: curl -fsSL https://llm.md/install.sh | sudo bash")
+              (log-info "Running: curl -fsSL https://llm.md/install.sh | sudo bash")
               (let ([sudo-success (system "curl -fsSL https://llm.md/install.sh | sudo bash")])
                 (if sudo-success
-                    (displayln "Update with sudo completed successfully!")
-                    (displayln
+                    (log-info "Update with sudo completed successfully!")
+                    (log-info
                      "Update command with sudo also failed. You may need to update manually.")))))))
     (exit 0)))
 
@@ -181,9 +181,9 @@
   (unless (file-exists? file-path)
     (raise-user-error 'parse-and-print-llm-md "File does not exist: ~a" file-path))
 
-  (displayln (format "Parsing file: ~a" file-path))
+  (log-info (format "Parsing file: ~a" file-path))
   (with-handlers ([exn:fail? (λ (e)
-                               (eprintf "Error parsing file: ~a\n" (exn-message e))
+                               (log-error "Error parsing file: ~a\n" (exn-message e))
                                (raise e))])
     (with-input-from-file
      file-path
@@ -315,15 +315,15 @@
   (unless (file-exists? file-path)
     (raise-user-error 'process-llm-md "File does not exist: ~a" file-path))
 
-  (displayln (format "Processing file: ~a" file-path))
-  (displayln (format "Using provider: ~a~a"
-                     provider
-                     (if model
-                         (format ", model: ~a" model)
-                         "")))
+  (log-info "Processing file: ~a" file-path)
+  (log-info "Using provider: ~a~a"
+            provider
+            (if model
+                (format ", model: ~a" model)
+                ""))
 
   (with-handlers ([exn:fail? (λ (e)
-                               (eprintf "Error processing file: ~a\n" (exn-message e))
+                               (log-error "Error processing file: ~a\n" (exn-message e))
                                (raise e))])
     (with-input-from-file
      file-path
@@ -331,7 +331,7 @@
        (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
          ;; Create environment and evaluate the AST
          (when splice-content
-           (printf "Setting input variable for {{@input}} replacement: ~a\n" splice-content))
+           (log-debug "Setting input variable for {{@input}} replacement: ~a\n" splice-content))
 
          ;; Use process-llm-md-ast to get the updated conversation
          (define updated-conv (process-llm-md-ast ast provider model #:splice-content splice-content))
@@ -340,10 +340,10 @@
          (when output-path
            (if (equal? output-path "-")
                ;; If output path is "-", pipe to STDOUT
-               (display (format-output-file-response updated-conv))
+               (displayln (format-output-file-response updated-conv))
                ;; Otherwise, save to file as usual
                (begin
-                 (displayln (format "Saving response to: ~a" output-path))
+                 (log-info "Saving response to: ~a" output-path)
                  (with-output-to-file output-path
                                       #:exists 'replace
                                       (λ ()
@@ -351,7 +351,7 @@
 
          ;; Append to input file by default unless disabled
          (when (and append-to-input? (not output-path))
-           (displayln (format "Appending assistant response to: ~a" file-path))
+           (log-info "Appending assistant response to: ~a" file-path)
            (with-output-to-file file-path
                                 #:exists 'append
                                 (λ () (display (format-assistant-response updated-conv))))))))))
@@ -377,7 +377,7 @@
   (displayln "  -i, --input FILE       Input LLM-MD file to process")
   (displayln "  -o, --output FILE      Save output to specified file or '-' to pipe to STDOUT")
   (displayln "  --no-append            Don't append response to input file")
-  (displayln "  -d, --debug            Show detailed error information")
+  (displayln "  -d, --verbose            Show detailed error information")
   (displayln "  --provider PROVIDER    LLM provider to use (anthropic, openai)")
   (displayln "  --model MODEL          Model to use (defaults to provider's default)")
   (displayln "  -v, --version          Display the current version")
@@ -399,9 +399,13 @@
   (displayln "  llm-md create context ./src/files   Generate context from directory structure")
   (displayln "")
   (displayln "For backward compatibility, flags like -p/--parse are still supported:")
-  (displayln "  llm-md -p file.md                Same as 'parse file.md'"))
+  (displayln "  llm-md -p file.md                Same as 'parse file.md'")
+  (displayln " Visit https://llm.md for further documentation"))
 
 (module+ main
+  ;; Setup logging;
+  (setup-logging! #:verbose #f)
+
   ;; Convert command line arguments to a list for easier processing
   (define all-args (vector->list (current-command-line-arguments)))
 
@@ -489,8 +493,9 @@
                (set! no-append? #t)
                (loop rest)]
 
-              [(or (equal? arg "-d") (equal? arg "--debug"))
+              [(or (equal? arg "-d") (equal? arg "--verbose"))
                (set! debug-mode? #t)
+               (setup-logging! #:verbose #t)
                (loop rest)]
 
               [(or (equal? arg "-u") (equal? arg "--update"))
@@ -581,7 +586,7 @@
 
     ;; Ensure we have an input file for commands that need it
     [(and (member command '(parse evaluate run validate)) (not input-file))
-     (displayln "Error: Input file is required for this command")
+     (log-error "Error: Input file is required for this command")
      (exit 1)])
 
   ;; Set default command if not specified
@@ -604,9 +609,9 @@
         ;; Regular create command
         (begin
           (when model
-            (printf "Using model: ~a\n" model))
+            (log-info "Using model: ~a\n" model))
           (when template
-            (printf "Using template: ~a\n" template))
+            (log-info "Using template: ~a\n" template))
           (create-llm-md-file/interactive input-file #:template template))]
 
        [(create-context)
@@ -614,7 +619,7 @@
         (if context-dirs
             (display (string-append* (map handle-create-context-command context-dirs)))
             (begin
-              (displayln "Error: Directory path required for 'create context' command")
+              (log-error "Error: Directory path required for 'create context' command")
               (exit 1)))]
 
        [(apply)
@@ -633,7 +638,7 @@
         (when (validate-llm-md input-file)
           (exit 0))
         (exit 1)]
-       [else (displayln (format "Unknown command: ~a" command))]))
+       [else (log-error "Unknown command: ~a" command)]))
    debug-mode?))
 
 (module+ test

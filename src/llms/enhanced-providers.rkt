@@ -4,6 +4,7 @@
 ;; @description Bridges built-in and custom providers, applying model parameters
 
 (require racket/contract
+         "../logging.rkt"
          "providers.rkt"
          "custom-providers.rkt"
          "types.rkt")

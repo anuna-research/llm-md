@@ -1,6 +1,7 @@
 #lang racket
 
 (require racket/contract
+         "../logging.rkt"
          "types.rkt")
 
 (provide (contract-out [make-environment (->* () ((or/c environment? #f)) environment?)]
@@ -144,7 +145,7 @@
 ;; @return The variable's value or #f if not found
 ;; Update the lookup-variable function to handle dot notation
 (define (lookup-variable name env)
-  (printf "lookup-variable called with name: ~a\n" name)
+  (log-debug "lookup-variable called with name: ~a\n" name)
 
   ;; Skip metadata keys
   (when (or (equal? name ENV-NAME-KEY) (equal? name ENV-ID-KEY) (equal? name ENV-TIMESTAMP-KEY))
@@ -152,13 +153,13 @@
         (lookup-variable name (environment-parent env))
         #f))
 
-  (printf "Current environment: ~a\n" (get-env-metadata env ENV-NAME-KEY "unnamed"))
-  (printf "Current environment bindings: ~a\n"
-          (filter (lambda (pair)
-                    (not (or (equal? (car pair) ENV-NAME-KEY)
-                             (equal? (car pair) ENV-ID-KEY)
-                             (equal? (car pair) ENV-TIMESTAMP-KEY))))
-                  (hash->list (environment-bindings env))))
+  (log-debug "Current environment: ~a\n" (get-env-metadata env ENV-NAME-KEY "unnamed"))
+  (log-debug "Current environment bindings: ~a\n"
+             (filter (lambda (pair)
+                       (not (or (equal? (car pair) ENV-NAME-KEY)
+                                (equal? (car pair) ENV-ID-KEY)
+                                (equal? (car pair) ENV-TIMESTAMP-KEY))))
+                     (hash->list (environment-bindings env))))
 
   ;; Check if we have a dot notation access
   (define dot-match (regexp-match-positions "\\." name))
@@ -181,7 +182,7 @@
           [(environment-parent env) (lookup-variable name (environment-parent env))]
           [else #f])))
 
-  (printf "lookup-variable result for ~a: ~a\n" name result)
+  (log-debug "lookup-variable result for ~a: ~a\n" name result)
   result)
 
 ;; @function lookup-variable/default

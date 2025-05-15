@@ -10,6 +10,7 @@
          "agents.rkt"
          "commands.rkt"
          "utils.rkt"
+         "../logging.rkt"
          "../parser/ast.rkt"
          "../parser/parser.rkt"
          racket/contract
@@ -55,33 +56,33 @@
   (match msg
     [(agent-message chain content)
      (log-debug "Interpreting agent message")
-     (printf "Agent chain: ~a\n" chain)
-     (printf "Content: ~a\n" content)
+     (log-debug "Agent chain: ~a\n" chain)
+     (log-debug "Content: ~a\n" content)
 
      (define agent-result
        (begin
-         (printf "Interpreting agent chain...\n")
+         (log-debug "Interpreting agent chain...\n")
          (let ([result (interpret-agent-chain chain env)])
-           (printf "Agent chain result: ~a\n" result)
+           (log-debug "Agent chain result: ~a\n" result)
            result)))
 
      (define content-result
        (begin
-         (printf "Interpreting content items...\n")
+         (log-debug "Interpreting content items...\n")
          (for/list ([item content])
-           (printf "Interpreting item: ~a\n" item)
+           (log-debug "Interpreting item: ~a\n" item)
            (let ([result (interpret-content-item item env)])
-             (printf "Item result: ~a\n" result)
+             (log-debug "Item result: ~a\n" result)
              result))))
 
-     (printf "Completed message interpretation\n")
+     (log-debug "Completed message interpretation\n")
      (list agent-result content-result)]
 
     [(context-message data)
      (log-debug "Interpreting context message with TOML data")
-     (printf "Setting variables from TOML data: ~a\n" data)
+     (log-debug "Setting variables from TOML data: ~a\n" data)
      (for ([(key value) (in-hash data)])
-       (printf "Setting ~a = ~a\n" key value)
+       (log-debug "Setting ~a = ~a\n" key value)
        (set-variable! (if (symbol? key)
                           (symbol->string key)
                           key)
@@ -130,9 +131,9 @@
                                '())))]
 
     [(llm-md-command force? content)
-     (printf "Interpreting command: ~a, ~a, ~a \n" content force? env)
+     (log-debug "Interpreting command: ~a, ~a, ~a \n" content force? env)
      (define result (interpret-command content force? env))
-     (printf "Command result: ~a\n" result)
+     (log-debug "Command result: ~a\n" result)
      result]
 
     [(comment text) (void)] ; Comments are ignored
@@ -140,7 +141,7 @@
     [(newline-content) "\n"]
 
     [(newline-content)
-     (printf "Newline\n")
+     (log-debug "Newline\n")
      "\n"]
 
     [(? pair?) (map (λ (x) (interpret-content-item x env)) item)]
@@ -236,7 +237,7 @@
 (define (process-link text url title env)
   (define fetch-urls-value (lookup-variable/default "fetch-urls" env #t))
 
-  (printf "fetch-urls value: ~a\n" fetch-urls-value)
+  (log-debug "fetch-urls value: ~a\n" fetch-urls-value)
 
   ;; Only include URL content if fetching is explicitly enabled
   (if (and fetch-urls-value
@@ -248,7 +249,7 @@
 
       ;; Fetching is enabled - try to get content
       (let ([url-content (fetch-url-content url)])
-        (printf "URL content fetched: ~a\n" url-content)
+        (log-debug "URL content fetched: ~a\n" url-content)
         `(link (@ (text ,text)
                   (url ,url)
                   ,@(if title
@@ -260,7 +261,7 @@
 
       ;; Fetching is disabled - skip content entirely
       (begin
-        (printf "URL fetching disabled or invalid URL\n")
+        (log-debug "URL fetching disabled or invalid URL\n")
         `(link (@ (text ,text)
                   (url ,url)
                   ,@(if title

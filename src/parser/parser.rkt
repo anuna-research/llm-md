@@ -9,6 +9,7 @@
          racket/contract
          "ast.rkt"
          "lexer.rkt"
+         "../logging.rkt"
          toml)
 
 (provide (contract-out
@@ -160,7 +161,7 @@
 ;; Parse a context message (TOML parser)
 (define (parse-context-message content)
   (with-handlers ([exn:fail? (λ (e)
-                               (printf "TOML parse error: ~a\n" (exn-message e))
+                               (log-error "TOML parse error: ~a\n" (exn-message e))
                                (context-message (hash)))])
     (define toml-string
       (string-join (map (λ (line) (string-trim line)) (string-split content "\n")) "\n"))
@@ -237,37 +238,45 @@
           (right SEQUENTIAL-FLOW)
           (right FAN-OUT))
    (src-pos)
-   (error
-    (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
-      (define line-number (position-line start-pos))
-      (define column-number (position-col start-pos))
-      (define error-msg
-        (format
-         "Agent-chain parse error at line ~a, column ~a:
-              Token: '~a'
-              Type: ~a
-              Position: ~a
-              Stack: ~a"
-         line-number
-         column-number
-         tok-value
-         tok-name
-         start-pos
-         (format-stack stack)))
-      (define stx
-        (datum->syntax #f
-                       tok-value
-                       (list 'llm-md
-                             line-number
-                             column-number
-                             (position-offset start-pos)
-                             (- (position-offset end-pos) (position-offset start-pos)))))
-      (raise (make-exn:fail:llm-md error-msg
-                                   (current-continuation-marks)
-                                   (list stx)
-                                   tok-value
-                                   start-pos
-                                   end-pos))))
+   (error (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
+            (define line-number (position-line start-pos))
+            (define column-number (position-col start-pos))
+
+            ;; Log the error through our logging system
+            (log-error "Parse error at line ~a, column ~a: Unexpected ~a '~a'"
+                       line-number
+                       column-number
+                       tok-name
+                       tok-value)
+
+            ;; Add suggestion based on token type
+            (log-info "Suggestion: ~a"
+                      (case tok-name
+                        [(EOF) "Check for unclosed delimiters or missing content"]
+                        [(RIGHT-PAREN LEFT-PAREN) "Check for mismatched parentheses"]
+                        [(COMMAND-START COMMAND-END) "Check for mismatched {{ }} delimiters"]
+                        [(LINK-END) "Check for incomplete link format [text](url)"]
+                        [else "Verify syntax near this position"]))
+
+            ;; Create the standard syntax error
+            (define stx
+              (datum->syntax #f
+                             tok-value
+                             (list 'llm-md
+                                   line-number
+                                   column-number
+                                   (position-offset start-pos)
+                                   (- (position-offset end-pos) (position-offset start-pos)))))
+
+            (raise (make-exn:fail:llm-md (format "Parse error at line ~a, column ~a: Unexpected ~a"
+                                                 line-number
+                                                 column-number
+                                                 tok-name)
+                                         (current-continuation-marks)
+                                         (list stx)
+                                         tok-value
+                                         start-pos
+                                         end-pos))))
    ;; Grammar rules.
    (grammar
     (agent-chain [(agent-elements) (agent-chain $1)]

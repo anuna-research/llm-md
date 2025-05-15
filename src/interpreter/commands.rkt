@@ -4,6 +4,7 @@
          racket/match
          racket/system
          racket/port
+         "../logging.rkt"
          "types.rkt"
          "environment.rkt"
          "context.rkt"
@@ -28,7 +29,6 @@
 ;; @param env The current environment
 ;; @return The result of command execution
 (define (interpret-command cmd force? env)
-  (printf "interpret-command received: ~a\n" cmd)
   (match cmd
 
     [(? variable? v)
@@ -41,11 +41,11 @@
        [value
         ;; Check if this could be a file path and try to read the file
         (define file-content (read-file-content value))
-        (printf "Variable ~a resolved to: ~a\n"
-                var-id
-                (if (equal? file-content value)
-                    value ;; If unchanged, just show the value
-                    "file content (loaded successfully)")) ;; Otherwise indicate file was loaded
+        (log-debug "Variable ~a resolved to: ~a\n"
+                   var-id
+                   (if (equal? file-content value)
+                       value ;; If unchanged, just show the value
+                       "file content (loaded successfully)")) ;; Otherwise indicate file was loaded
         file-content]
        [else (error 'interpret-command "Undefined variable: ~a" var-id)])]
 
@@ -106,7 +106,7 @@
     [(? input-statement?)
      ;; Look for the input value in the environment
      (define input-value (lookup-variable "input" env))
-     (printf "input-value ~a \n\n" input-value)
+     (log-debug "input-value ~a \n\n" input-value)
      (if input-value
          ;; Got an input value, check if it's a file path and read it if so
          (read-file-content input-value)
@@ -132,7 +132,7 @@
        (match v
          [(? variable? v) (variable-id v)]
          [_ v]))
-     (printf "Variable reference: ~a\n" name)
+     (log-debug "Variable reference: ~a\n" name)
      (or (lookup-variable name env) (error 'interpret-expression "Undefined variable: ~a" name))]
 
     [(? text-content? tc)
@@ -188,24 +188,24 @@
     [(not (string? value)) value] ;; Return non-string values unchanged
 
     [else
-     (printf "read-file-content: Attempting to read file: ~a\n" value)
+     (log-debug "read-file-content: Attempting to read file: ~a\n" value)
 
      ;; Try to resolve the file path
      (define file-path (resolve-file-path value))
 
      (if file-path
          (with-handlers ([exn:fail? (λ (e)
-                                      (printf "read-file-content: Error reading file: ~a\n"
-                                              (exn-message e))
+                                      (log-error "read-file-content: Error reading file: ~a\n"
+                                                 (exn-message e))
                                       #f)])
            (define content (file->string file-path))
-           (printf "read-file-content: Successfully read ~a characters from ~a\n"
-                   (string-length content)
-                   file-path)
+           (log-debug "read-file-content: Successfully read ~a characters from ~a\n"
+                      (string-length content)
+                      file-path)
            ;; Add file metadata as prefix to content
            (string-append (format "From ~a:\n" file-path) content))
          (begin
-           (printf "read-file-content: No file found, returning original value\n")
+           (log-debug "read-file-content: No file found, returning original value\n")
            value))]))
 
 ;; Unit Tests for Shell Command Execution

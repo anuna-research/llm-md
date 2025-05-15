@@ -1308,8 +1308,6 @@
       (define provider-config (hash-ref (car (hash-ref mock-context 'providers)) "name"))
       (check-equal? provider-config "custom-test-provider")
 
-      (printf "test-model-ref ~a \n\n" (lookup-model-by-reference 'test-model-ref))
-
       ;; Verify the references were registered
       (check-equal? (lookup-provider-by-reference 'test-provider-ref) 'custom-test-provider)
       (check-equal? (lookup-model-by-reference 'test-model-ref) "test-model")

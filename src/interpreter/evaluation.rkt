@@ -18,6 +18,7 @@
          racket/list
          rackunit
          toml
+         "../logging.rkt"
          "../parser/ast.rkt" ; Defines llm-md-file? and other AST predicates
          "../parser/parser.rkt" ; For parse-llm-md
          "context.rkt" ; Provides with-new-context and current-context parameter
@@ -44,8 +45,9 @@
 (define (parse-toml-file path)
   (if (file-exists? path)
       (with-handlers ([exn:fail? (lambda (e)
-                                   (log-error "Error parsing TOML file ~a: ~a" path (exn-message e))
-                                   (make-hash))])
+                                   (log-error "TOML parse error in context message: ~a"
+                                              (exn-message e))
+                                   (context-message (hash)))])
         (define content (file->string path))
         (log-debug "Reading TOML content from ~a" path)
         (with-input-from-string content (λ () (parse-toml (current-input-port)))))

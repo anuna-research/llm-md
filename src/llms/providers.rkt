@@ -8,6 +8,7 @@
 (require "types.rkt"
          "models.rkt"
          "../interpreter/utils.rkt"
+         "../logging.rkt"
          racket/pretty
          racket/contract)
 

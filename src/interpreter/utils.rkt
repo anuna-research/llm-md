@@ -4,6 +4,7 @@
          racket/match
          racket/exn
          net/base64
+         "../logging.rkt"
          "types.rkt"
          "environment.rkt"
          "../parser/ast.rkt")
@@ -19,9 +20,6 @@
                        [colored-text (-> string? symbol? string?)]
                        ;; Logging functions
                        [debug-print (-> string? any/c ... void?)]
-                       [log-debug (-> string? any/c ... void?)]
-                       [log-info (-> string? any/c ... void?)]
-                       [log-error (-> string? any/c ... void?)]
                        [pretty-print-ast (-> llm-md-file? void?)]
                        [print-profile-report (-> void?)]
                        ;; Debug and profile parameters
@@ -262,16 +260,6 @@
 (define enable-debug-output? (make-parameter #f))
 (define enable-profiling? (make-parameter #f))
 
-;; Logging functions
-(define (log-debug fmt . args)
-  (log-message interpreter-logger 'debug (apply format fmt args) #f))
-
-(define (log-info fmt . args)
-  (log-message interpreter-logger 'info (apply format fmt args) #f))
-
-(define (log-error fmt . args)
-  (log-message interpreter-logger 'error (apply format fmt args) #f))
-
 ;; Debug print function
 (define (debug-print fmt . args)
   (when (enable-debug-output?)
@@ -281,9 +269,10 @@
 ;; Error handling wrapper
 (define (with-error-handling thunk debug-mode?)
   (with-handlers ([exn:fail? (λ (e)
-                               (log-error "Interpretation error: ~a" (exn-message e))
-                               (display-error e debug-mode?) ;; Display error with debug info
-                               (raise e))]
+                               (log-error "~a" (exn-message e))
+                               (when debug-mode?
+                                 (log-debug "Stack trace: ~a" (exn->string e)))
+                               (exit 1))]
                   [exn:break? (λ (e)
                                 (log-info "Interpretation interrupted")
                                 (raise e))])
@@ -319,11 +308,11 @@
         (if (empty? times-list)
             0
             (apply min times-list)))
-      (printf "~a:\n" name)
-      (printf "  Calls: ~a\n" (length times-list))
-      (printf "  Average: ~ams\n" (real->decimal-string avg 2))
-      (printf "  Maximum: ~ams\n" (real->decimal-string maxval 2))
-      (printf "  Minimum: ~ams\n" (real->decimal-string minval 2)))))
+      (log-info "~a:\n" name)
+      (log-info "  Calls: ~a\n" (length times-list))
+      (log-info "  Average: ~ams\n" (real->decimal-string avg 2))
+      (log-info "  Maximum: ~ams\n" (real->decimal-string maxval 2))
+      (log-info "  Minimum: ~ams\n" (real->decimal-string minval 2)))))
 
 ;; @function pretty-print-ast
 ;; @description Pretty prints an LLM-MD AST for debugging
@@ -331,10 +320,10 @@
 (define (pretty-print-ast ast)
   (match ast
     [(? llm-md-file? f)
-     (printf "LLM-MD File:\n")
+     (log-debug "LLM-MD File:\n")
      (for ([msg (llm-md-file-messages f)])
        (pretty-print-message msg 2))]
-    [_ (printf "Invalid AST\n")]))
+    [_ (log-error "Invalid AST\n")]))
 
 ;; @function pretty-print-message
 ;; @description Pretty prints a message node
@@ -344,14 +333,14 @@
   (define indent-str (make-string indent #\space))
   (match msg
     [(? agent-message? m)
-     (printf "~aAgent Message:\n" indent-str)
-     (printf "~a  Chain:\n" indent-str)
+     (log-info "~aAgent Message:\n" indent-str)
+     (log-info "~a  Chain:\n" indent-str)
      (pretty-print-chain (agent-message-agent-chain m) (+ indent 4))
-     (printf "~a  Content:\n" indent-str)
+     (log-info "~a  Content:\n" indent-str)
      (for ([item (agent-message-content m)])
        (pretty-print-content item (+ indent 4)))]
     [(? context-message? m)
-     (printf "~aContext Message:\n" indent-str)
+     (log-info "~aContext Message:\n" indent-str)
      (pretty-print-hash (context-message-toml-data m) (+ indent 2))]))
 
 ;; @function pretty-print-chain
@@ -366,7 +355,7 @@
        (let ([agent (agent-element-agent e)]
              [op (agent-element-operation e)]
              [label (agent-element-label e)])
-         (printf
+         (log-info
           "~aAgent: ~a\n"
           indent-str
           (match agent
@@ -374,9 +363,9 @@
             [(? node-reference? r) (format "@~a" (agent-id-name (node-reference-identifier r)))]
             [_ "Unknown agent type"]))
          (when op
-           (printf "~a  Operation: ~a\n" indent-str (operation-type op)))
+           (log-info "~a  Operation: ~a\n" indent-str (operation-type op)))
          (when label
-           (printf "~a  Label: ~a\n" indent-str (agent-label-name label))))])))
+           (log-info "~a  Label: ~a\n" indent-str (agent-label-name label))))])))
 
 ;; @function pretty-print-content
 ;; @description Pretty prints a content item
@@ -385,31 +374,31 @@
 (define (pretty-print-content item indent)
   (define indent-str (make-string indent #\space))
   (match item
-    [(? text-content? t) (printf "~aText: ~a\n" indent-str (text-content-text t))]
-    [(? string-text? t) (printf "~aString: \"~a\"\n" indent-str (string-text-text t))]
+    [(? text-content? t) (log-info "~aText: ~a\n" indent-str (text-content-text t))]
+    [(? string-text? t) (log-info "~aString: \"~a\"\n" indent-str (string-text-text t))]
     [(? link? l)
-     (printf "~aLink: [~a](~a)~a\n"
-             indent-str
-             (link-text l)
-             (link-url l)
-             (if (link-title l)
-                 (format " \"~a\"" (link-title l))
-                 ""))]
+     (log-info "~aLink: [~a](~a)~a\n"
+               indent-str
+               (link-text l)
+               (link-url l)
+               (if (link-title l)
+                   (format " \"~a\"" (link-title l))
+                   ""))]
     [(? image? i)
-     (printf "~aImage: ![~a](~a)~a\n"
-             indent-str
-             (image-alt-text i)
-             (image-url i)
-             (if (image-title i)
-                 (format " \"~a\"" (image-title i))
-                 ""))]
+     (log-info "~aImage: ![~a](~a)~a\n"
+               indent-str
+               (image-alt-text i)
+               (image-url i)
+               (if (image-title i)
+                   (format " \"~a\"" (image-title i))
+                   ""))]
     [(? llm-md-command? c)
-     (printf "~aCommand~a:\n" indent-str (if (llm-md-command-force-modifier? c) " (forced)" ""))
+     (log-info "~aCommand~a:\n" indent-str (if (llm-md-command-force-modifier? c) " (forced)" ""))
      (pretty-print-command (llm-md-command-content c) (+ indent 2))]
-    [(? comment? c) (printf "~aComment: ;; ~a\n" indent-str (comment-text c))]
-    [(? escaped-text? e) (printf "~aEscaped: ```~a```\n" indent-str (escaped-text-text e))]
-    [(? newline-content?) (printf "~a<newline>\n" indent-str)]
-    [_ (printf "~aUnknown content type: ~a\n" indent-str item)]))
+    [(? comment? c) (log-info "~aComment: ;; ~a\n" indent-str (comment-text c))]
+    [(? escaped-text? e) (log-info "~aEscaped: ```~a```\n" indent-str (escaped-text-text e))]
+    [(? newline-content?) ("~a<newline>\n" indent-str)]
+    [_ (log-info "~aUnknown content type: ~a\n" indent-str item)]))
 
 ;; @function pretty-print-command
 ;; @description Pretty prints a command
@@ -419,30 +408,30 @@
   (define indent-str (make-string indent #\space))
   (match cmd
     [(? shell-command? s)
-     (printf "~aShell~a: ~a\n"
-             indent-str
-             (if (shell-command-shell s)
-                 (format " (~a)" (shell-command-shell s))
-                 "")
-             (shell-command-command s))]
+     (log-info "~aShell~a: ~a\n"
+               indent-str
+               (if (shell-command-shell s)
+                   (format " (~a)" (shell-command-shell s))
+                   "")
+               (shell-command-command s))]
     [(? variable-operation? v)
-     (printf "~aVariable Operation: ~a = ~a\n"
-             indent-str
-             (variable-operation-name v)
-             (variable-operation-value v))]
+     (log-info "~aVariable Operation: ~a = ~a\n"
+               indent-str
+               (variable-operation-name v)
+               (variable-operation-value v))]
     [(? assignment? a)
-     (printf "~aAssignment: ~a ~a ~a\n"
-             indent-str
-             (variable-id (assignment-variable a))
-             (assignment-operator a)
-             (assignment-value a))]
-    [(? return-statement? r) (printf "~aReturn: ~a\n" indent-str (return-statement-expression r))]
-    [(? break-statement?) (printf "~aBreak\n" indent-str)]
-    [(? continue-statement?) (printf "~aContinue\n" indent-str)]
-    [(? pending-response?) (printf "~aPending Response\n" indent-str)]
-    [(? variable? v) (printf "~aVariable Reference: ~a\n" indent-str (variable-id v))]
-    [(? text-content? t) (printf "~aText: ~a\n" indent-str (text-content-text t))]
-    [_ (printf "~aUnknown command type: ~a\n" indent-str cmd)]))
+     (log-info "~aAssignment: ~a ~a ~a\n"
+               indent-str
+               (variable-id (assignment-variable a))
+               (assignment-operator a)
+               (assignment-value a))]
+    [(? return-statement? r) (log-info "~aReturn: ~a\n" indent-str (return-statement-expression r))]
+    [(? break-statement?) (log-info "~aBreak\n" indent-str)]
+    [(? continue-statement?) (log-info "~aContinue\n" indent-str)]
+    [(? pending-response?) (log-info "~aPending Response\n" indent-str)]
+    [(? variable? v) (log-info "~aVariable Reference: ~a\n" indent-str (variable-id v))]
+    [(? text-content? t) (log-info "~aText: ~a\n" indent-str (text-content-text t))]
+    [_ (log-info "~aUnknown command type: ~a\n" indent-str cmd)]))
 
 ;; @function pretty-print-hash
 ;; @description Pretty prints a hash table
@@ -451,16 +440,16 @@
 (define (pretty-print-hash hash indent)
   (define indent-str (make-string indent #\space))
   (for ([(key value) (in-hash hash)])
-    (printf "~a~a: " indent-str key)
+    (log-info "~a~a: " indent-str key)
     (match value
       [(? hash?)
-       (printf "\n")
+       (log-info "\n")
        (pretty-print-hash value (+ indent 2))]
       [(? list?)
-       (printf "\n")
+       (log-info "\n")
        (for ([item value])
-         (printf "~a  - ~a\n" indent-str item))]
-      [_ (printf "~a\n" value)])))
+         (log-info "~a  - ~a\n" indent-str item))]
+      [_ (log-info "~a\n" value)])))
 
 ;; Cache management
 (define variable-cache (make-hash))

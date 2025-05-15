@@ -4,6 +4,7 @@ some-file = "llm-md/corpus/test.txt"
 [src]
 
 readme = "src/README.md"
+logger = "src/logging.rkt"
 
 [src.parser]
 lexer = "src/parser/lexer.rkt"

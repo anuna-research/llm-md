@@ -15,6 +15,7 @@
          racket/pretty
          racket/exn
          racket/async-channel
+         "../logging.rkt"
          "providers.rkt"
          "enhanced-providers.rkt"
          "types.rkt"
@@ -203,11 +204,10 @@
   (with-handlers ([exn:fail? (λ (e)
                                (define error-message
                                  (format "~a\n\nError details:\n~a"
-                                         (exn-message e)
+                                         (exn->string e)
                                          (pretty-format (continuation-mark-set->context
                                                          (exn-continuation-marks e)))))
-                               (displayln error-message)
-                               (format "#ERROR - send prompt error\n ~a" error-message))])
+                               (log-error "#ERROR - send prompt error\n ~a" error-message))])
 
     ;; Get provider info
     (define-values (provider model-name)
@@ -222,7 +222,7 @@
     ;; Get the provider config, passing the model so parameters can be included
     (define config (get-enhanced-provider-config provider-or-urn effective-model))
 
-    (displayln (format "send-prompt received model: ~a" model-name))
+    (log-debug "send-prompt received model: ~a" model-name)
 
     ;; Check if streaming is requested but not supported
     (when (and streaming? (not (provider-config-supports-streaming? config)))
@@ -248,7 +248,7 @@
     ;; Get the original request data with custom parameters
     (define original-request-data (request-fn messages system-message (or model-name "")))
 
-    (displayln (format "Model after request formatting: ~a" (hash-ref original-request-data 'model)))
+    (log-debug "Model after request formatting: ~a" (hash-ref original-request-data 'model))
 
     ;; Ensure we have a mutable hash to work with
     (define request-data (make-hash (hash->list original-request-data)))
@@ -260,15 +260,15 @@
     ;; Prefer custom temperature if it exists
     (if (and has-custom-temperature? (not (false? temperature)))
         (begin
-          (displayln (format "Setting temperature in send-prompt to: ~a" temperature))
+          (log-debug "Setting temperature in send-prompt to: ~a" temperature)
           (hash-set! request-data 'temperature temperature))
-        (println "temperature not set"))
+        (log-debug "temperature not set"))
 
     ;; Prefer custom max_tokens if it exists, otherwise use provided value if any
     (if has-custom-max-tokens?
-        (displayln (format "Using custom max_tokens: ~a" (hash-ref request-data 'max_tokens)))
+        (log-debug "Using custom max_tokens: ~a" (hash-ref request-data 'max_tokens))
         (when max-tokens
-          (displayln (format "Setting max_tokens to: ~a" max-tokens))
+          (log-debug "Setting max_tokens to: ~a" max-tokens)
           (hash-set! request-data 'max_tokens max-tokens)))
 
     ;; Add streaming flag if supported and requested
@@ -278,21 +278,20 @@
     ; For Anthropic: validate the model against known models
     (when (eq? provider 'anthropic)
       (define valid-models (get-available-models 'anthropic))
-      (displayln (format "Checking model '~a' against valid models: ~a"
+      (log-debug (format "Checking model '~a' against valid models: ~a"
                          (hash-ref request-data 'model)
                          valid-models))
       (unless (member (hash-ref request-data 'model) valid-models)
-        (displayln (format "Warning: Model '~a' is not in the list of known Anthropic models."
+        (log-debug (format "Warning: Model '~a' is not in the list of known Anthropic models."
                            (hash-ref request-data 'model)))
         ;; If model is invalid, fall back to a known model
         (hash-set! request-data 'model "claude-3-7-sonnet-20250219")))
 
-    (displayln request-data) ;; Debug output to verify final parameters
+    (log-debug "Request data: ~a \n" request-data) ;; Debug output to verify final parameters
     (define request-body (jsexpr->string request-data))
 
     ;; Debug output for troubleshooting
-    (displayln
-     (format "Sending request to ~a API with model: ~a\n" provider (hash-ref request-data 'model)))
+    (log-debug "Sending request to ~a API with model: ~a\n" provider (hash-ref request-data 'model))
 
     ;; Make HTTP request
     (define endpoint-url (string->url (provider-config-endpoint config)))
@@ -300,8 +299,8 @@
     (define path-string
       (string-join (map path/param-path (url-path endpoint-url)) "/" #:before-first "/"))
 
-    (printf "Endpoint: ~a \n" endpoint-url)
-    (printf "Request body: ~a \n" request-body)
+    (log-debug "Endpoint: ~a \n" endpoint-url)
+    (log-debug "Request body: ~a \n" request-body)
 
     (define-values (status headers in)
       (http-sendrecv host
@@ -316,11 +315,14 @@
 
     ;; Try to parse the response as JSON
     (define response-data
-      (with-handlers ([exn:fail? (λ (e) #f)])
+      (with-handlers ([exn:fail? (λ (e)
+                                   (log-error "Failed to parse response body as JSON: ~a\n"
+                                              (exn->string e))
+                                   #f)])
         (string->jsexpr response-body)))
 
     ;; Print the response for debugging
-    (displayln response-data)
+    (log-debug "Response data: ~a \n\n" (pretty-format response-data))
 
     ;; Get the response parser from the provider config
     (define parse-response-fn (provider-config-parse-response-fn config))
@@ -333,22 +335,21 @@
          (define channel (make-async-channel))
          (define in-port (open-input-string response-body))
          (thread (λ () (parse-streaming-response in-port provider channel)))
-         (displayln "Stream response initiated")
+         (log-debug "Stream response initiated")
          channel]
 
         ;; Use the provider's response parser for non-streaming responses
         [(hash? response-data)
-         (with-handlers ([exn:fail? (λ (e)
-                                      (displayln "Failed to parse response with provider parser")
-                                      (displayln (exn-message e))
-                                      (displayln response-body)
-                                      "Error: Unable to parse provider response")])
+         (with-handlers ([exn:fail?
+                          (λ (e)
+                            (log-error
+                             "Failed to parse response with provider parser: ~a \n Response-body: ~a"
+                             (exn-message e)
+                             (pretty-format response-body)))])
            (parse-response-fn response-data))]
 
         ;; If we can't parse it as JSON, handle as error
-        [else
-         (displayln (format "Error response: ~a" response-body))
-         (format "API request failed: ~a" response-body)]))
+        [else (log-error "API request failed, response body: ~a \n" (pretty-format response-body))]))
 
     ;; Make sure we return something that matches the contract
     (if result result "Error: No response from provider")))
