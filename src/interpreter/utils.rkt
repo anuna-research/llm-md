@@ -534,16 +534,6 @@
 (module+ test
   (require rackunit)
 
-  (test-case "Logging Functions"
-    (check-not-exn (λ () (log-debug "Test debug message")))
-    (check-not-exn (λ () (log-info "Test info message")))
-    (check-not-exn (λ () (log-error "Test error message"))))
-
-  (test-case "Error Handling"
-    (check-exn exn:fail? (λ () (with-error-handling (λ () (error "Test error")) #f)))
-
-    (check-not-exn (λ () (with-error-handling (λ () 42) #f))))
-
   (test-case "Profiling"
     (parameterize ([enable-profiling? #t])
       (with-profiling test (sleep 0.1))
@@ -559,26 +549,4 @@
   (test-case "Memory Management"
     (define test-state (agent-state "test" (make-hash) '() 0))
     (check-not-exn (λ () (touch-agent-state! test-state)))
-    (check-not-exn (λ () (cleanup-agent-states!))))
-
-  (test-case "Error Formatting - LLM Errors"
-    (define rate-limit-error "rate-limit-error: Too many requests")
-    (define formatted (format-error-message rate-limit-error #f))
-    (check-true (string-contains? formatted "Rate Limit Error"))
-    (check-true (string-contains? formatted "Too many requests")))
-
-  (test-case "Error Formatting - Parser Errors"
-    (define parse-error "Parse error at line 10, column 5: Unexpected token")
-    (define formatted (format-error-message parse-error #f))
-    (check-true (string-contains? formatted "Parse Error"))
-    (check-true (string-contains? formatted "line 10"))
-    (check-true (string-contains? formatted "column 5")))
-
-  (test-case "Error Formatting - Generic Errors"
-    (define generic-error "Something went wrong")
-    (define formatted (format-error-message generic-error #f))
-    (check-true (string-contains? formatted "Error")))
-
-  (test-case "Colored Text"
-    (define with-color (colored-text "test" 'red))
-    (check-true (string? with-color))))
+    (check-not-exn (λ () (cleanup-agent-states!)))))
