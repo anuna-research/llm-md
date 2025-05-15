@@ -1,6 +1,6 @@
 % LLM-MD(1) llm-md 0.1.0-alpha | User Commands
 % Anuna Research
-% March 2025
+% May 2025
 
 # NAME
 
@@ -54,7 +54,7 @@ llm-md - parser and evaluator for LLM-MD files
 **--no-append**
 : Don't append response to input file (responses are appended by default)
 
-**-d**, **--debug**
+**-d**, **--verbose**
 : Show detailed error information including stack traces
 
 **--provider**=*PROVIDER*
@@ -68,6 +68,9 @@ llm-md - parser and evaluator for LLM-MD files
 
 **--check-update**
 : Check if a new version is available
+
+**--tail**=*MESSAGES*, **--last-messages**=*MESSAGES*
+: Evaluate tail of conversation, of n last messages.
 
 **--splice**=*FILE-OR-TEXT*
 : Content to splice into {{@input}} tags in the LLM-MD file
@@ -98,6 +101,9 @@ Process a file without appending the response:
 Process a file, save output to JSON, and append to input (default):
 : **llm-md evaluate input.md -o output.json**
 
+Process a file, pipe output to STDOUT:
+: **llm-md evaluate input.md -o -**
+
 Validate an LLM-MD file without executing it:
 : **llm-md validate input.md**
 
@@ -115,6 +121,9 @@ Splice content from a file into an LLM-MD file with {{@input}} tags:
 
 Use content from stdin to splice into an LLM-MD file:
 : **echo 'hello world' | llm-md evaluate input.md**
+
+Process only the last 4 messages
+: **llm-md file.md --tail=10**
 
 # SEE ALSO
 
