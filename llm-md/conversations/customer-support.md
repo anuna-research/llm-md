@@ -1,4 +1,4 @@
-### context >>>
+>### context >>>
 lang = "llm-md"
 system = "You are an expert command line interface designer"
 model = "urn:llm:anthropic:claude-3-7-sonnet-20250219"
@@ -13,7 +13,7 @@ man-page = "man/llm-md.1.md"
 readme = "README.md"
 user-docs = "pollen/user-docs.html.pm"
 tech-docs =  "scribblings/index.scrbl"
-main-docs = "docs/llm-md.md"
+main-docs = "docs/tech-docs.md"
 make-docs = "scripts/make-docs.sh"
 install-script = "scripts/install.sh"
 root-dir = "../"
@@ -28,6 +28,7 @@ Use the racket/logging library to create loggers that output to STDERR;
 
 [racket logging docs](https://docs.racket-lang.org/reference/logging.html)
 
+
 Here is our cli code;
 
 {{@cli}}
@@ -36,7 +37,7 @@ Here is our full implementation code;
 
 {{$ code2prompt src --json}}
 
-Follow our code guide;
+Follow our racket code style guide;
 
 {{@racket-guide}}
 
@@ -44,7 +45,6 @@ Follow our code guide;
 ### Assistant >>>
 
 ```thinking
-
 The support ticket requests improvements to parse error readability in the LLM-MD project. The specific issues mentioned:
 
 1. Make parse errors useful by referring to line and column of error, and suggesting fixes
@@ -2694,6 +2694,3 @@ Your questions were thoughtful and helped ensure we covered both the specific ch
 The Precision Dosimetry Integration Into Radiopharmaceutical Therapy Advances - or PANDORA - project is an effort to improve precision dosimetry in nuclear medicine.
 
 AI Agent: I'd like to learn more about this project. Could you tell me what specific areas of nuclear medicine dosimetry PANDORA is focusing on?
-
-### user >>>
-

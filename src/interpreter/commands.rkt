@@ -38,6 +38,11 @@
          [_ v]))
      (define value (lookup-variable var-id env))
      (cond
+       [(hash? value)
+        ;; Handle folder reference by recursively processing all entries
+        (printf "Variable ~a resolved to a table structure, recursively reading contents\n" var-id)
+        (read-folder-content value var-id)]
+
        [value
         ;; Check if this could be a file path and try to read the file
         (define file-content (read-file-content value))
@@ -47,6 +52,7 @@
                        value ;; If unchanged, just show the value
                        "file content (loaded successfully)")) ;; Otherwise indicate file was loaded
         file-content]
+
        [else (error 'interpret-command "Undefined variable: ~a" var-id)])]
 
     [(? shell-command? sc)
@@ -71,12 +77,12 @@
            ;; If shell is specified, check if it exists first
            (if (and (file-exists? shell) (file-exists? (string->path shell)))
                ;; Shell exists, use it
-               (with-handlers ([exn:fail? (λ (e) (format "Error: ~a" (exn-message e)))])
+               (with-handlers ([exn:fail? (λ (e) (log-error "Error: ~a" (exn-message e)))])
                  (string-trim (exec-shell (format "~a -c \"~a\"" shell command))))
                ;; Shell doesn't exist
                (format "Error: Shell not found: ~a" shell))
            ;; No shell specified, use default
-           (with-handlers ([exn:fail? (λ (e) (format "Error: ~a" (exn-message e)))])
+           (with-handlers ([exn:fail? (λ (e) (log-error "Error: ~a" (exn-message e)))])
              (string-trim (exec-shell command)))))]
 
     ;; Rest of your code remains the same
@@ -207,6 +213,32 @@
          (begin
            (log-debug "read-file-content: No file found, returning original value\n")
            value))]))
+
+(define (read-folder-content hash-data [prefix ""])
+  (define result "")
+  (for ([(key value) (in-hash hash-data)])
+    (define key-str
+      (if (symbol? key)
+          (symbol->string key)
+          (format "~a" key)))
+    (define path-prefix
+      (if (string=? prefix "")
+          ""
+          (string-append prefix ".")))
+
+    (cond
+      ;; If value is a hash (nested table), recursively process it
+      [(hash? value)
+       (set! result
+             (string-append result (read-folder-content value (string-append path-prefix key-str))))]
+
+      ;; If value is a string (likely a file path), attempt to read it
+      [(string? value)
+       (define file-content (read-file-content value))
+       ;; Only include if it's actually a file (not just a string value)
+       (when (not (equal? file-content value))
+         (set! result (string-append result (format "\n~a\n" file-content))))]))
+  result)
 
 ;; Unit Tests for Shell Command Execution
 (module+ test

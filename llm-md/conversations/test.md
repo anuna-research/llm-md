@@ -39,6 +39,3 @@ So the appropriate response here is simply "boop" as requested, which acknowledg
 ```
 
 boop
-
-### user >>>
-
