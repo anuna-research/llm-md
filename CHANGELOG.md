@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.1.0-alpha.47 - 2023-09-20
+
+### Fixed
+- Improve parse error readability (#10)
+- Add option to send part of the conversation for evaluation (#23)
+- Parse nested values through dot notation in shell variables (#22)
+- Add all nested files within a folder to the conversation (#27)
+- Implement `--output`/`-o` flag to pipe last message to STDOUT (#33)
+- Ensure install script adds bin to PATH (#16)
+- Provide llm-md-file struct and related utilities
+
+### Changed
+- Use struct-out to provide predicates, accessors and mutators
+
+### Added
+- Update man documentation
+- Add call-agent implementation plan
+
+## 0.1.0-alpha.46 - 2023-09-15
+
+### Fixed
+- Export AST structs for use in llm-md package
+- Print context variables for directories up from current directory
+- Enable creation of context and passing multiple directories
+- Improve CLI argument parsing for handling multiple flags and arguments
+- Refactor process-llm-md into simpler functions
+- Update Dockerfile
+- Fix collection type in info.rkt
+- Fix path to index.scrbl in info.rkt
+- Fix environment requirements
+- Ensure next user message header is appended to conversation
+
+### Changed
+- Package as a single file package
+- Remove name from info.rkt
+- Refactor codebase to provide as a Racket package
+
+### Added
+- Add CHANGELOG with earlier release notes
+
 ## 0.1.0-alpha.45
 
 ### Added
