@@ -1,5 +1,6 @@
 ### context >>>
 some-file = "llm-md/corpus/test.txt"
+local-agent = "spec/local-agent.md"
 
 [src]
 

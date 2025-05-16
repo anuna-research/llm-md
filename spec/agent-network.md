@@ -1,4 +1,4 @@
-# LLM-MD Decentralized Agent Network Module: Architecture and Design
+\# LLM-MD Decentralized Agent Network Module: Architecture and Design
 
 ## 1. Introduction and Purpose
 
