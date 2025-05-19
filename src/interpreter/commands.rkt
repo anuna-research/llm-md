@@ -40,7 +40,7 @@
      (cond
        [(hash? value)
         ;; Handle folder reference by recursively processing all entries
-        (printf "Variable ~a resolved to a table structure, recursively reading contents\n" var-id)
+        (log-debug "Variable ~a resolved to a table structure, recursively reading contents\n" var-id)
         (read-folder-content value var-id)]
 
        [value

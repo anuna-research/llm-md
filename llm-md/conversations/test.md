@@ -23,5 +23,3 @@ list-files = "ls -la"
 ### user >>>
 
 Give a short progress update on llm-md from these commits;
-
-{{@non-existent}
