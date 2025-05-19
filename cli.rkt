@@ -655,74 +655,73 @@
     (exit 0))
 
   ;; Process command and file arguments
-  (define process-command-and-file-args
-    (cond
-      ;; No arguments provided
-      [(and (not command) (not input-file))
-       (show-usage)
-       (exit 1)]
+  (cond
+    ;; No arguments provided
+    [(and (not command) (not input-file))
+     (show-usage)
+     (exit 1)]
 
-      ;; Help command
-      [(eq? command 'help)
-       (show-usage)
-       (exit 0)]
+    ;; Help command
+    [(eq? command 'help)
+     (show-usage)
+     (exit 0)]
 
-      ;; Ensure we have an input file for commands that need it
-      [(and (member command '(parse evaluate run validate)) (not input-file))
-       (log-error "Error: Input file is required for this command")
-       (exit 1)]))
+    ;; Ensure we have an input file for commands that need it
+    [(and (member command '(parse evaluate run validate)) (not input-file))
+     (log-error "Error: Input file is required for this command")
+     (exit 1)])
 
   ;; Set default command if not specified
   (unless command
     (set! command (if parse-only? 'parse 'evaluate)))
 
   ;; Process the command
-  (void (with-error-handling
-         (λ ()
-           (case command
-             [(parse) (parse-and-print-llm-md input-file)]
-             [(evaluate run)
-              (process-llm-md input-file
-                              output-file
-                              (not no-append?)
-                              provider
-                              model
-                              #:splice-content splice-content-value
-                              #:last-messages last-messages)]
-             [(create)
-              ;; Regular create command
-              (begin
-                (when model
-                  (log-info "Using model: ~a\n" model))
-                (when template
-                  (log-info "Using template: ~a\n" template))
-                (create-llm-md-file/interactive input-file #:template template))]
+  (with-error-handling (λ ()
+                         (case command
+                           [(parse) (parse-and-print-llm-md input-file)]
+                           [(evaluate run)
+                            (process-llm-md input-file
+                                            output-file
+                                            (not no-append?)
+                                            provider
+                                            model
+                                            #:splice-content splice-content-value
+                                            #:last-messages last-messages)]
+                           [(create)
+                            ;; Regular create command
+                            (begin
+                              (when model
+                                (log-info "Using model: ~a\n" model))
+                              (when template
+                                (log-info "Using template: ~a\n" template))
+                              (create-llm-md-file/interactive input-file #:template template))]
 
-             [(create-context)
-              ;; Handle create context subcommand
-              (if context-dirs
-                  (displayln (string-append* (map handle-create-context-command context-dirs)))
-                  (begin
-                    (log-error "Directory path required for 'create context' command")
-                    (exit 1)))]
+                           [(create-context)
+                            ;; Handle create context subcommand
+                            (if context-dirs
+                                (displayln (string-append* (map handle-create-context-command
+                                                                context-dirs)))
+                                (begin
+                                  (log-error "Directory path required for 'create context' command")
+                                  (exit 1)))]
 
-             [(apply)
-              (when use-fuzzy-patch?
-                (fuzzy-patch? #t))
-              (when input-file
-                (apply-changes-from-conversation input-file))]
-             [(revert)
-              (when use-fuzzy-patch?
-                (fuzzy-patch? #t))
-              (if (and (pair? remaining-args) (file-exists? (car remaining-args)))
-                  (revert-changes-from-conversation input-file (car remaining-args))
-                  (revert-changes-from-conversation input-file))]
-             [(validate)
-              (when (validate-llm-md input-file)
-                (exit 0))
-              (exit 1)]
-             [else (log-error "Unknown command: ~a" command)]))
-         debug-mode?)))
+                           [(apply)
+                            (when use-fuzzy-patch?
+                              (fuzzy-patch? #t))
+                            (when input-file
+                              (apply-changes-from-conversation input-file))]
+                           [(revert)
+                            (when use-fuzzy-patch?
+                              (fuzzy-patch? #t))
+                            (if (and (pair? remaining-args) (file-exists? (car remaining-args)))
+                                (revert-changes-from-conversation input-file (car remaining-args))
+                                (revert-changes-from-conversation input-file))]
+                           [(validate)
+                            (when (validate-llm-md input-file)
+                              (exit 0))
+                            (exit 1)]
+                           [else (log-error "Unknown command: ~a" command)]))
+                       debug-mode?))
 
 (module+ test
   (require rackunit)

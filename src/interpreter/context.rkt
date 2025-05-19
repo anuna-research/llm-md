@@ -1,9 +1,11 @@
 #lang racket
 
 (require racket/contract
+         racket/exn
          "types.rkt"
          "environment.rkt"
-         "utils.rkt")
+         "utils.rkt"
+         "../logging.rkt") ;; Added logging module
 
 (provide (contract-out [make-execution-context
                         (->* (string?) ((or/c execution-context? #f)) execution-context?)]
@@ -20,12 +22,21 @@
 ;; @param parent Optional parent context
 ;; @return A new execution context
 (define (make-execution-context agent-id [parent #f])
-  (unless (string? agent-id)
-    (error 'make-execution-context "Agent ID must be a string: ~v" agent-id))
-  (execution-context agent-id
-                     'sequential
-                     parent
-                     (make-environment (and parent (execution-context-variables parent)))))
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "Failed to create execution context: ~a" (exn-message e))
+                               (raise e))])
+    (unless (string? agent-id)
+      (log-error "Invalid agent ID type: ~v" agent-id)
+      (error 'make-execution-context "Agent ID must be a string: ~v" agent-id))
+
+    (log-debug "Creating execution context for agent: ~a" agent-id)
+    (when parent
+      (log-debug "With parent context from agent: ~a" (execution-context-current-agent parent)))
+
+    (execution-context agent-id
+                       'sequential
+                       parent
+                       (make-environment (and parent (execution-context-variables parent))))))
 
 ;; @function with-new-context
 ;; @description Executes a thunk with a new execution context
@@ -33,39 +44,64 @@
 ;; @param thunk The function to execute in the new context
 ;; @return The result of the thunk
 (define (with-new-context agent-id thunk)
-  (unless (string? agent-id)
-    (error 'with-new-context "Agent ID must be a string: ~v" agent-id))
-  (parameterize ([current-execution-context (make-execution-context agent-id
-                                                                    (current-execution-context))])
-    (thunk)))
+  (with-handlers ([exn:fail?
+                   (λ (e)
+                     (log-error "Error in execution context for ~a: ~a" agent-id (exn-message e))
+                     (raise e))])
+    (unless (string? agent-id)
+      (log-error "Invalid agent ID type: ~v" agent-id)
+      (error 'with-new-context "Agent ID must be a string: ~v" agent-id))
+
+    (log-debug "Creating new execution context for agent: ~a" agent-id)
+    (define parent-context (current-execution-context))
+    (when parent-context
+      (log-debug "Nesting under parent context: ~a" (execution-context-current-agent parent-context)))
+
+    (parameterize ([current-execution-context (make-execution-context agent-id parent-context)])
+      (log-debug "Executing in context of agent: ~a" agent-id)
+      (define result (thunk))
+      (log-debug "Completed execution in context: ~a" agent-id)
+      result)))
 
 ;; @function handle-create-context-command
 ;; @description Creates a context message from a directory structure
 ;; @param dir-path Directory path to scan and convert to context variables
 ;; @return string - context message content
 (define (handle-create-context-command dir-path)
-  ;; Convert dir-path to an absolute path to properly handle relative paths
-  (define absolute-path (simplify-path (path->complete-path (string->path dir-path)) #f))
+  (with-handlers
+      ([exn:fail?
+        (λ (e)
+          (log-error "Failed to create context from directory ~a: ~a" dir-path (exn->string e))
+          (format "### error >>> \nFailed to create context: ~a\n" (exn->string e)))])
+    ;; Convert dir-path to an absolute path to properly handle relative paths
+    (define absolute-path (simplify-path (path->complete-path (string->path dir-path)) #f))
 
-  (unless (directory-exists? absolute-path)
-    (log-error "Directory does not exist: ~a" dir-path)
-    (display-error (format "Directory does not exist: ~a" dir-path) #f)
-    (exit 1))
+    (log-info "Processing directory for context: ~a" dir-path)
+    (log-debug "Absolute path: ~a" (path->string absolute-path))
 
-  (log-info "Creating context from directory: ~a" dir-path)
+    (unless (directory-exists? absolute-path)
+      (log-error "Directory does not exist: ~a" dir-path)
+      (display-error (format "Directory does not exist: ~a" dir-path) #f)
+      (exit 1))
 
-  ;; Get the directory name to use as the top-level section using the absolute path
-  (define dir-name (path->string (file-name-from-path absolute-path)))
+    (log-info "Creating context from directory: ~a" dir-path)
 
-  ;; Get current directory for creating relative paths
-  (define current-dir (simplify-path (current-directory) #f))
+    ;; Get the directory name to use as the top-level section using the absolute path
+    (define dir-name (path->string (file-name-from-path absolute-path)))
+    (log-debug "Using directory name as top-level section: ~a" dir-name)
 
-  ;; Scan the directory structure using absolute path but creating relative paths
-  (define structure (scan-directory absolute-path current-dir))
-  (define context-content (format-context-as-toml structure dir-name))
+    ;; Get current directory for creating relative paths
+    (define current-dir (simplify-path (current-directory) #f))
 
-  ;; Display the generated context
-  (format "### context >>> \n~a\n" context-content))
+    ;; Scan the directory structure using absolute path but creating relative paths
+    (log-debug "Scanning directory structure...")
+    (define structure (scan-directory absolute-path current-dir))
+    (log-debug "Formatting context as TOML...")
+    (define context-content (format-context-as-toml structure dir-name))
+    (log-info "Context generation completed successfully")
+
+    ;; Display the generated context
+    (format "### context >>> \n~a\n" context-content)))
 
 ;; @function scan-directory
 ;; @description Recursively scans a directory and builds a nested structure
@@ -74,74 +110,93 @@
 ;; @param rel-path-prefix Prefix for relative paths
 ;; @return Nested hash table representing the directory structure
 (define (scan-directory path base-dir [rel-path-prefix #f])
-  (define result (make-hash))
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "Error scanning directory ~a: ~a"
+                                          (if (path? path)
+                                              (path->string path)
+                                              path)
+                                          (exn-message e))
+                               (raise e))])
+    (define result (make-hash))
 
-  ;; Ensure paths are absolute and simple
-  (define abs-path
-    (simplify-path (if (path? path)
-                       path
-                       (path->complete-path (string->path path)))
-                   #f))
-  (define abs-base-dir
-    (simplify-path (if (path? base-dir)
-                       base-dir
-                       (path->complete-path (string->path base-dir)))
-                   #f))
+    ;; Ensure paths are absolute and simple
+    (define abs-path
+      (simplify-path (if (path? path)
+                         path
+                         (path->complete-path (string->path path)))
+                     #f))
+    (define abs-base-dir
+      (simplify-path (if (path? base-dir)
+                         base-dir
+                         (path->complete-path (string->path base-dir)))
+                     #f))
 
-  ;; Initialize rel-path-prefix for the first call
-  (define current-prefix
-    (if rel-path-prefix
-        rel-path-prefix
-        (path->string (file-name-from-path abs-path))))
+    (log-debug "Scanning directory: ~a" (path->string abs-path))
 
-  ;; First pass: Process directories
-  (for ([item (directory-list abs-path)])
-    (define full-path (build-path abs-path item))
-    (define name (path->string item))
+    ;; Initialize rel-path-prefix for the first call
+    (define current-prefix
+      (if rel-path-prefix
+          rel-path-prefix
+          (path->string (file-name-from-path abs-path))))
 
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (when (directory-exists? full-path)
-        ;; Build the new path segment for the subdirectory
-        (define new-rel-path (path->string (build-path current-prefix name)))
-        ;; Add directory entries first
-        (hash-set! result name (scan-directory full-path abs-base-dir new-rel-path)))))
+    ;; First pass: Process directories
+    (for ([item (directory-list abs-path)])
+      (define full-path (build-path abs-path item))
+      (define name (path->string item))
 
-  ;; Second pass: Process files, making sure we don't conflict with directories
-  (for ([item (directory-list abs-path)])
-    (define full-path (build-path abs-path item))
-    (define name (path->string item))
+      ;; Skip hidden files/directories (those starting with .)
+      (unless (string-prefix? name ".")
+        (when (directory-exists? full-path)
+          (log-debug "Found subdirectory: ~a" name)
+          ;; Build the new path segment for the subdirectory
+          (define new-rel-path (path->string (build-path current-prefix name)))
+          ;; Add directory entries first
+          (hash-set! result name (scan-directory full-path abs-base-dir new-rel-path)))))
 
-    ;; Skip hidden files/directories (those starting with .)
-    (unless (string-prefix? name ".")
-      (when (file-exists? full-path)
-        ;; For files, extract base name and extension
-        (define base-name (string-downcase (path->string (path-replace-extension name ""))))
-        (define extension (string-downcase (bytes->string/utf-8 (path-get-extension name))))
+    ;; Second pass: Process files, making sure we don't conflict with directories
+    (for ([item (directory-list abs-path)])
+      (define full-path (build-path abs-path item))
+      (define name (path->string item))
 
-        ;; Try to use base name first, then fall back to base-name-ext if key exists
-        (define key
-          (if (hash-has-key? result base-name)
-              (if (and extension (> (string-length extension) 0))
-                  (string-append base-name "-" (substring extension 1))
-                  ;; If no extension, append a number
-                  (let loop ([i 1])
-                    (define numbered-key (format "~a-~a" base-name i))
-                    (if (hash-has-key? result numbered-key)
-                        (loop (add1 i))
-                        numbered-key)))
-              base-name))
+      ;; Skip hidden files/directories (those starting with .)
+      (unless (string-prefix? name ".")
+        (when (file-exists? full-path)
+          (log-debug "Processing file: ~a" name)
+          ;; For files, extract base name and extension
+          (define base-name (string-downcase (path->string (path-replace-extension name ""))))
 
-        ;; Make sure full_path is simplified
-        (define simple-full-path (simplify-path full-path #f))
+          ;; FIX: Safely handle files without extensions
+          (define extension
+            (let ([ext (path-get-extension name)])
+              (if ext
+                  (string-downcase (bytes->string/utf-8 ext))
+                  ""))) ;; Return empty string when there's no extension
 
-        ;; Create a path relative to the base directory
-        (define rel-path (path->string (find-relative-path abs-base-dir simple-full-path)))
+          ;; Try to use base name first, then fall back to base-name-ext if key exists
+          (define key
+            (if (hash-has-key? result base-name)
+                (if (and extension (> (string-length extension) 0))
+                    (string-append base-name "-" (substring extension 1))
+                    ;; If no extension, append a number
+                    (let loop ([i 1])
+                      (define numbered-key (format "~a-~a" base-name i))
+                      (if (hash-has-key? result numbered-key)
+                          (loop (add1 i))
+                          numbered-key)))
+                base-name))
 
-        ;; Add to the result hash with the relative path
-        (hash-set! result key rel-path))))
+          ;; Make sure full_path is simplified
+          (define simple-full-path (simplify-path full-path #f))
 
-  result)
+          ;; Create a path relative to the base directory
+          (define rel-path (path->string (find-relative-path abs-base-dir simple-full-path)))
+          (log-debug "Using key '~a' for path: ~a" key rel-path)
+
+          ;; Add to the result hash with the relative path
+          (hash-set! result key rel-path))))
+
+    (log-debug "Completed scanning directory: ~a" (path->string abs-path))
+    result))
 
 ;; @function format-context-as-toml
 ;; @description Formats the directory structure as TOML for context
@@ -149,46 +204,53 @@
 ;; @param dir-name The directory name to use as the top-level section
 ;; @return String containing the TOML formatted structure
 (define (format-context-as-toml structure dir-name)
-  (define output "")
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "Error formatting context as TOML: ~a" (exn-message e))
+                               (raise e))])
+    (log-debug "Formatting directory structure as TOML with top section: ~a" dir-name)
+    (define output "")
 
-  ;; Add the top-level section
-  (set! output (string-append output (format "[~a]\n\n" dir-name)))
+    ;; Add the top-level section
+    (set! output (string-append output (format "[~a]\n\n" dir-name)))
 
-  ;; First, separate directories and files
-  (define directories '())
-  (define files '())
+    ;; First, separate directories and files
+    (define directories '())
+    (define files '())
 
-  (for ([(key value) (in-hash structure)])
-    (if (hash? value)
-        (set! directories (cons (cons key value) directories))
-        (set! files (cons (cons key value) files))))
+    (for ([(key value) (in-hash structure)])
+      (if (hash? value)
+          (set! directories (cons (cons key value) directories))
+          (set! files (cons (cons key value) files))))
 
-  ;; Process files first
-  (for ([file-pair (in-list files)])
-    (define key (car file-pair))
-    (define value (cdr file-pair))
-    (set! output (string-append output (format "~a = \"~a\"\n" key value))))
+    (log-debug "Processing ~a files and ~a directories" (length files) (length directories))
 
-  ;; Add a newline if we output any files
-  (when (not (null? files))
-    (set! output (string-append output "\n")))
+    ;; Process files first
+    (for ([file-pair (in-list files)])
+      (define key (car file-pair))
+      (define value (cdr file-pair))
+      (set! output (string-append output (format "~a = \"~a\"\n" key value))))
 
-  ;; Now process directories
-  (for ([dir-pair (in-list directories)])
-    (define key (car dir-pair))
-    (define value (cdr dir-pair))
+    ;; Add a newline if we output any files
+    (when (not (null? files))
+      (set! output (string-append output "\n")))
 
-    ;; Create a nested table using the directory name as prefix
-    (set! output (string-append output (format "[~a.~a]\n" dir-name key)))
+    ;; Now process directories
+    (for ([dir-pair (in-list directories)])
+      (define key (car dir-pair))
+      (define value (cdr dir-pair))
 
-    ;; Format the subdirectory contents
-    (define subdir-content (format-nested-structure value (format "~a.~a" dir-name key)))
-    (set! output (string-append output subdir-content))
+      (log-debug "Processing directory section: ~a" key)
+      ;; Create a nested table using the directory name as prefix
+      (set! output (string-append output (format "[~a.~a]\n" dir-name key)))
 
-    ;; Add extra newline after each section
-    (set! output (string-append output "\n")))
+      ;; Format the subdirectory contents
+      (define subdir-content (format-nested-structure value (format "~a.~a" dir-name key)))
+      (set! output (string-append output subdir-content))
 
-  output)
+      ;; Add extra newline after each section
+      (set! output (string-append output "\n")))
+
+    output))
 
 ;; @function format-nested-structure
 ;; @description Formats nested structure with proper TOML dotted notation
@@ -196,35 +258,42 @@
 ;; @param prefix Prefix for nested keys
 ;; @return Formatted TOML string
 (define (format-nested-structure structure prefix)
-  (define output "")
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "Error formatting nested TOML structure with prefix ~a: ~a"
+                                          prefix
+                                          (exn-message e))
+                               (raise e))])
+    (log-debug "Formatting nested structure with prefix: ~a" prefix)
+    (define output "")
 
-  ;; First, separate directories and files
-  (define directories '())
-  (define files '())
+    ;; First, separate directories and files
+    (define directories '())
+    (define files '())
 
-  (for ([(key value) (in-hash structure)])
-    (if (hash? value)
-        (set! directories (cons (cons key value) directories))
-        (set! files (cons (cons key value) files))))
+    (for ([(key value) (in-hash structure)])
+      (if (hash? value)
+          (set! directories (cons (cons key value) directories))
+          (set! files (cons (cons key value) files))))
 
-  ;; Process files first
-  (for ([file-pair (in-list files)])
-    (define key (car file-pair))
-    (define value (cdr file-pair))
-    (set! output (string-append output (format "~a = \"~a\"\n" key value))))
+    ;; Process files first
+    (for ([file-pair (in-list files)])
+      (define key (car file-pair))
+      (define value (cdr file-pair))
+      (set! output (string-append output (format "~a = \"~a\"\n" key value))))
 
-  ;; Now process directories
-  (for ([dir-pair (in-list directories)])
-    (define key (car dir-pair))
-    (define value (cdr dir-pair))
+    ;; Now process directories
+    (for ([dir-pair (in-list directories)])
+      (define key (car dir-pair))
+      (define value (cdr dir-pair))
 
-    ;; Create a nested table
-    (set! output (string-append output (format "\n[~a.~a]\n" prefix key)))
+      ;; Create a nested table
+      (set! output (string-append output (format "\n[~a.~a]\n" prefix key)))
 
-    ;; Format subdirectory contents
-    (set! output (string-append output (format-nested-structure value (format "~a.~a" prefix key)))))
+      ;; Format subdirectory contents
+      (set! output
+            (string-append output (format-nested-structure value (format "~a.~a" prefix key)))))
 
-  output)
+    output))
 
 (module+ test
   (require rackunit)
