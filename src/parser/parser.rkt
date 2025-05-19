@@ -15,7 +15,10 @@
 (provide (contract-out
           [parse-llm-md
            (-> input-port?
-               (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))])
+               (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]
+          [file->ast (-> path-string? llm-md-file?)]
+          [string->ast (-> string? llm-md-file?)]
+          [port->ast (-> input-port? llm-md-file?)])
          exn:fail:llm-md
          exn:fail:llm-md?)
 
@@ -179,6 +182,28 @@
                                   (format "~a:~a" (car item) (cdr item)))))
                     stack)
                " "))
+
+;; @function{file->ast}
+;; @description{Parses an LLM-MD file into an AST}
+;; @param{file-path} The path to the LLM-MD file
+;; @returns{llm-md-file?} The parsed AST
+(define (file->ast file-path)
+  (define content (file->string file-path))
+  (string->ast content))
+
+;; @function{string->ast}
+;; @description{Parses an LLM-MD string into an AST}
+;; @param{str} The LLM-MD string to parse
+;; @returns{llm-md-file?} The parsed AST
+(define (string->ast str)
+  (port->ast (open-input-string str)))
+
+;; @function{port->ast}
+;; @description{Parses an LLM-MD input port into an AST}
+;; @param{port} The input port to parse
+;; @returns{llm-md-file?} The parsed AST
+(define (port->ast port)
+  (parse-llm-md port))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Agent Chain Parser

@@ -59,13 +59,6 @@
      (log-debug "Agent chain: ~a\n" chain)
      (log-debug "Content: ~a\n" content)
 
-     (define agent-result
-       (begin
-         (log-debug "Interpreting agent chain...\n")
-         (let ([result (interpret-agent-chain chain env)])
-           (log-debug "Agent chain result: ~a\n" result)
-           result)))
-
      (define content-result
        (begin
          (log-debug "Interpreting content items...\n")
@@ -76,7 +69,7 @@
              result))))
 
      (log-debug "Completed message interpretation\n")
-     (list agent-result content-result)]
+     (list chain content-result)]
 
     [(context-message data)
      (log-debug "Interpreting context message with TOML data")

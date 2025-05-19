@@ -23,6 +23,7 @@
 
 (provide (contract-out (struct conversation ([messages (listof hash?)] [system-message string?]))
                        [make-conversation (-> (listof hash?) string? conversation?)]
+                       [conversation->response (-> conversation? string?)]
                        [send-prompt
                         (->* ((or/c symbol? llm-urn?) conversation?)
                              (#:model string?
@@ -60,6 +61,20 @@
       (raise-argument-error 'make-conversation "message hash with 'role and 'content keys" msg)))
 
   (conversation messages system-message))
+
+;; @function{conversation->response}
+;; @description{Extracts the response from a conversation}
+;; @param{conv} The conversation struct
+;; @returns{string?} The response string
+(define (conversation->response conv)
+  (define messages (conversation-messages conv))
+  (cond
+    [(null? messages) ""]
+    [else
+     (define last-msg (last messages))
+     (cond
+       [(hash-has-key? last-msg 'content) (hash-ref last-msg 'content)]
+       [else (error 'conversation->response "Unexpected message format")])]))
 
 ;; @function format-provider-error
 ;; @description Formats provider-specific error responses to standard error objects

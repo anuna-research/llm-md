@@ -23,27 +23,13 @@
          "./src/llms/wizard.rkt"
          "./src/llms/custom-providers.rkt"
          "./src/interpreter/utils.rkt"
+         "./src/interpreter/content.rkt"
          "./src/interpreter/evaluation.rkt"
          "./src/interpreter/context.rkt"
          "./src/interpreter/environment.rkt"
          "./src/interpreter/patch.rkt")
 
 (provide (contract-out [parse-and-print-llm-md (-> path-string? void?)]
-                       [process-llm-md
-                        (->* (path-string?)
-                             ((or/c #f path-string?) boolean?
-                                                     symbol?
-                                                     (or/c #f string?)
-                                                     #:splice-content (or/c #f string?)
-                                                     #:last-messages
-                                                     (or/c #f exact-nonnegative-integer?))
-                             void?)]
-                       [process-llm-md-ast
-                        (->* (llm-md-file?)
-                             (symbol? (or/c #f string?)
-                                      #:splice-content (or/c #f string?)
-                                      #:last-messages (or/c #f exact-nonnegative-integer?))
-                             conversation?)]
                        [format-assistant-response (-> conversation? string?)]
                        [validate-llm-md (-> path-string? boolean?)]))
 
@@ -66,17 +52,6 @@
        (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
          (log-info "Syntax is valid.")
          #t)))))
-
-;; Helper function to safely get a value from a hash with either string or symbol keys
-(define (get-hash-value hash key default)
-  (cond
-    [(not hash) default]
-    [(hash-has-key? hash key) (hash-ref hash key)]
-    [(and (string? key) (hash-has-key? hash (string->symbol key)))
-     (hash-ref hash (string->symbol key))]
-    [(and (symbol? key) (hash-has-key? hash (symbol->string key)))
-     (hash-ref hash (symbol->string key))]
-    [else default]))
 
 ;; Function to check for updates
 (define (check-for-updates [silent? #f])
@@ -200,210 +175,6 @@
      (λ ()
        (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
          (pretty-print ast))))))
-
-;; @function format-assistant-response
-;; @description Formats assistant messages from a conversation for appending to files.
-;; @param conv [conversation?] The conversation containing messages
-;; @return [string?] Formatted assistant messages in LLM-MD format
-(define/contract (format-assistant-response conv)
-  (-> conversation? string?)
-  (string-join (for/list ([msg (conversation-messages conv)]
-                          #:when (equal? (hash-ref msg 'role) "assistant"))
-                 ;; Handle content which might be a list with images
-                 (define content (hash-ref msg 'content))
-                 (define formatted-content (format-mixed-content content))
-                 (format "\n\n### Assistant >>>\n\n~a\n\n### user >>>\n\n" formatted-content))
-               ""))
-
-;; @function format--output-file-response
-;; @description Formats assistant messages from a conversation for appending to files.
-;; @param conv [conversation?] The conversation containing messages
-;; @return [string?] Formatted assistant messages in LLM-MD format
-(define/contract (format-output-file-response conv)
-  (-> conversation? string?)
-  (string-join (for/list ([msg (conversation-messages conv)]
-                          #:when (equal? (hash-ref msg 'role) "assistant"))
-                 ;; Handle content which might be a list with images
-                 (define content (hash-ref msg 'content))
-                 (define formatted-content (format-mixed-content content))
-                 (format "~a" formatted-content))
-               ""))
-
-;; @function process-llm-md-ast
-;; @description Process an LLM-MD AST by evaluating and generating a response
-;; @param ast [llm-md-file?] The parsed LLM-MD AST
-;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
-;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
-;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
-;; @param last-messages [(or/c #f exact-nonnegative-integer?)] Number of last messages to process
-;; @return [conversation?] The updated conversation with the response
-(define/contract (process-llm-md-ast ast
-                                     [provider 'anthropic]
-                                     [model #f]
-                                     #:splice-content [splice-content #f]
-                                     #:last-messages [last-messages #f])
-  (->* (llm-md-file?)
-       (symbol? (or/c #f string?)
-                #:splice-content (or/c #f string?)
-                #:last-messages (or/c #f exact-nonnegative-integer?))
-       conversation?)
-
-  ;; Create environment and evaluate the AST
-  (define env (make-environment))
-
-  ;; Set the splice content in the environment if provided
-  (when splice-content
-    (set-variable! "input" splice-content env))
-
-  ;; Set the provider and model in the environment
-  (set-variable! "llm-provider" (symbol->string provider) env)
-  (when model
-    (set-variable! "llm-model" model env))
-
-  ;; Filter messages if last-messages is specified
-  (define filtered-ast
-    (if last-messages
-        (let* ([all-messages (llm-md-file-messages ast)]
-               ;; Always include context message if present
-               [context-msg (let ([contexts (filter context-message? all-messages)])
-                              (and (pair? contexts) (first contexts)))]
-               ;; Get non-context messages
-               [content-messages (filter (λ (msg) (not (context-message? msg))) all-messages)]
-               ;; Take the last N messages
-               [last-content-messages (take-right content-messages
-                                                  (min last-messages (length content-messages)))]
-               ;; Combine context message (if present) with last N content messages
-               [filtered-messages (if context-msg
-                                      (cons context-msg last-content-messages)
-                                      last-content-messages)])
-          (llm-md-file filtered-messages))
-        ;; No filtering
-        ast))
-
-  ;; Evaluate the (possibly filtered) AST to get a conversation
-  (define conv (evaluate-llm-md filtered-ast env #:input-content splice-content))
-
-  ;; Try to extract model from TOML context data
-  (define context-msg
-    (let ([contexts (filter context-message? (llm-md-file-messages ast))])
-      (and (pair? contexts) (first contexts))))
-
-  (define context-model
-    (if context-msg
-        (get-hash-value (context-message-toml-data context-msg) "model" #f)
-        #f))
-
-  ;; Parse URN if present and extract both provider and model
-  (define-values (extracted-provider extracted-model)
-    (if (and context-model (string? context-model) (string-prefix? context-model "urn:llm:"))
-        (let ([parsed-urn (parse-llm-urn context-model)])
-          ;; Return both provider and model from URN
-          (values (llm-urn-provider parsed-urn) (llm-urn-model parsed-urn)))
-        (values provider context-model)))
-
-  ;; Command-line provider takes precedence over extracted provider
-  (define effective-provider
-    (if (not (eq? provider 'anthropic)) ; Only override if not default
-        provider
-        extracted-provider))
-
-  ;; Command-line model takes precedence over context model
-  (define effective-model
-    (cond
-      [model model]
-      [extracted-model extracted-model]
-      [else
-       (case provider
-         [(anthropic) "claude-3-7-sonnet-20250219"]
-         [(openai) "o3-mini-2025-01-31"]
-         [else #f])]))
-
-  ;; Send the conversation to the LLM provider and get a response
-  (define response
-    (cond
-      [effective-model (send-prompt effective-provider conv #:model effective-model)]
-      [else (send-prompt provider conv)]))
-
-  ;; Add the response to the conversation and return it
-  (make-conversation (append (conversation-messages conv)
-                             (list (hash 'role "assistant" 'content response)))
-                     (conversation-system-message conv)))
-
-;; @function process-llm-md
-;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
-;; @param file-path [path-string?] Path to the input LLM-MD file
-;; @param output-path [(or/c #f path-string?)] Optional path for JSON output file
-;; @param append-to-input? [boolean?] Whether to append assistant response to input file
-;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
-;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
-;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
-;; @param last-messages [(or/c #f exact-nonnegative-integer?)] Number of last messages to process
-;; @return [void?]
-(define/contract (process-llm-md file-path
-                                 [output-path #f]
-                                 [append-to-input? #t]
-                                 [provider 'anthropic]
-                                 [model #f]
-                                 #:splice-content [splice-content #f]
-                                 #:last-messages [last-messages #f])
-  (->* (path-string?)
-       ((or/c #f path-string?) boolean?
-                               symbol?
-                               (or/c #f string?)
-                               #:splice-content (or/c #f string?)
-                               #:last-messages (or/c #f exact-nonnegative-integer?))
-       void?)
-
-  (unless (file-exists? file-path)
-    (raise-user-error 'process-llm-md "File does not exist: ~a" file-path))
-
-  (log-info "Processing file: ~a" file-path)
-  (log-info "Using provider: ~a~a"
-            provider
-            (if model
-                (format ", model: ~a" model)
-                ""))
-
-  (when last-messages
-    (log-info "Processing only the last ~a messages" last-messages))
-
-  (with-handlers ([exn:fail? (λ (e)
-                               (log-error "Error processing file: ~a\n" (exn-message e))
-                               (raise e))])
-    (with-input-from-file
-     file-path
-     (λ ()
-       (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
-         ;; Create environment and evaluate the AST
-         (when splice-content
-           (log-debug "Setting input variable for {{@input}} replacement: ~a\n" splice-content))
-
-         ;; Use process-llm-md-ast to get the updated conversation
-         (define updated-conv
-           (process-llm-md-ast ast
-                               provider
-                               model
-                               #:splice-content splice-content
-                               #:last-messages last-messages))
-         ;; Save to specified output file
-         (when output-path
-           (if (equal? output-path "-")
-               ;; If output path is "-", pipe to STDOUT
-               (displayln (format-output-file-response updated-conv))
-               ;; Otherwise, save to file as usual
-               (begin
-                 (log-info "Saving response to: ~a" output-path)
-                 (with-output-to-file output-path
-                                      #:exists 'replace
-                                      (λ ()
-                                        (displayln (format-output-file-response updated-conv)))))))
-
-         ;; Append to input file by default unless disabled
-         (when (and append-to-input? (not output-path))
-           (log-info "Appending assistant response to: ~a" file-path)
-           (with-output-to-file file-path
-                                #:exists 'append
-                                (λ () (display (format-assistant-response updated-conv))))))))))
 
 ;; Display help message with command usage information
 (define (show-usage)
@@ -720,8 +491,7 @@
                             (when (validate-llm-md input-file)
                               (exit 0))
                             (exit 1)]
-                           [else (log-error "Unknown command: ~a" command)]))
-                       debug-mode?))
+                           [else (log-error "Unknown command: ~a" command)]))))
 
 (module+ test
   (require rackunit)

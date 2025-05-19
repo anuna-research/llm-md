@@ -15,6 +15,7 @@ ast = "src/parser/ast.rkt"
 [src.interpreter]
 patch = "src/interpreter/patch.rkt"
 environment = "src/interpreter/environment.rkt"
+content = "src/interpreter/content.rkt"
 types = "src/interpreter/types.rkt"
 evaluation = "src/interpreter/evaluation.rkt"
 context = "src/interpreter/context.rkt"

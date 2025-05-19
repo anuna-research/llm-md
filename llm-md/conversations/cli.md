@@ -53,7 +53,8 @@ We need to consider the following;
 - sandboxed environment for evaluating an untrusted llm-md-file locally
 - resource management
 
-This implementation probably requires a change to process-llm-md-ast in cli.rkt. We are looking at the last message in the conversation to determine which agent to send the message to based on the agent chain of the last message. The previous messages will have already been processed.
+This implementation probably requires a change to process-llm-md-as
+t in cli.rkt. We are looking at the last message in the conversation to determine which agent to send the message to based on the agent chain of the last message. The previous messages will have already been processed.
 
 Here is the cli implementation;
 
@@ -819,4 +820,3 @@ This implementation focuses on local agents while setting the foundation for fut
 Please review this implementation to align with the grammar of the agent chain;
 
 {{@src.parser.parser}}
-

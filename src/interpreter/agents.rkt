@@ -2,15 +2,25 @@
 
 (require racket/contract
          racket/match
-         racket/future ;; For concurrent execution
+         racket/future
+         net/url
          "../logging.rkt"
          "types.rkt"
          "environment.rkt"
          "context.rkt"
          "utils.rkt"
-         "../parser/ast.rkt")
+         "../parser/ast.rkt"
+         "../parser/parser.rkt"
+         "../llms/api.rkt"
+         "../llms/types.rkt"
+         "../llms/utils.rkt"
+         "../llms/providers.rkt"
+         "../llms/enhanced-providers.rkt")
 
-(provide (contract-out [interpret-agent-chain (-> agent-chain? environment? any/c)]
+(provide (contract-out [resolve-agent (-> (or/c agent? node-reference?) execution-context? string?)]
+                       [agent-id->config
+                        (-> string? execution-context? (or/c provider-config? path-string? url?))]
+                       [interpret-agent-chain (-> agent-chain? environment? any/c)]
                        [interpret-agent (-> (or/c agent? node-reference?) environment? string?)]
                        [interpret-agent-element (-> agent-element? environment? any/c)]
                        [interpret-label (-> (or/c agent-label? #f) environment? (or/c string? #f))]
@@ -19,6 +29,51 @@
                        [get-agent-state (-> string? agent-state?)]
                        [update-agent-context! (-> string? any/c any/c void?)]
                        [add-to-agent-history! (-> string? any/c void?)]))
+
+;; @function resolve-agent
+;; @param agent An agent struct or agent reference
+;; @param context The current execution context
+;; @returns The resolved agent identifier or file path
+(define (resolve-agent agent context)
+  (match agent
+    [(? agent? a)
+     (define id (agent-id-name (agent-identifier a)))
+     (cond
+       [(string=? id "assistant") "default"]
+       [else id])]
+
+    [(? node-reference? ref)
+     (define var-name (agent-id-name (node-reference-identifier ref)))
+     (define var-value (lookup-variable var-name (execution-context-variables context)))
+     (cond
+       [(llm-urn? var-value) (format "~a:~a" (llm-urn-provider var-value) (llm-urn-model var-value))]
+       [(string? var-value) var-value] ; Assume file path or URL
+       [else (error 'resolve-agent "Invalid agent reference: ~a" var-name)])]))
+
+;; @function agent-id->config
+;; @description Converts a resolved agent identifier to the appropriate configuration
+;; @param agent-id The resolved agent identifier
+;; @param context The current execution context
+;; @return Provider config, file path, or URL
+;; @throws exn:fail? If an unrecognized agent ID is encountered
+(define (agent-id->config agent-id context)
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "Error in agent-id->config: ~a" (exn-message e))
+                               (raise e))])
+    (cond
+      [(string=? agent-id "default") (get-enhanced-provider-config 'anthropic)]
+
+      [(regexp-match? #rx"^([a-zA-Z0-9-]+):([a-zA-Z0-9-]+)$" agent-id)
+       (define parts (string-split agent-id ":"))
+       (define provider (string->symbol (first parts)))
+       (define model (second parts))
+       (get-enhanced-provider-config provider model)]
+
+      [(file-exists? agent-id) agent-id]
+
+      [(string->url agent-id) agent-id]
+
+      [else (error 'agent-id->config "Unrecognized agent ID: ~a" agent-id)])))
 
 ;; Agent states management
 (define agent-states (make-weak-hash))
