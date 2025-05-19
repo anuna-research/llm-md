@@ -190,55 +190,66 @@
 ;; @return [string?] File content or the original string
 ;; @desc Reads file content if value is a valid file path
 (define (read-file-content value)
-  (cond
-    [(not (string? value)) value] ;; Return non-string values unchanged
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "read-file-content: Error reading file: ~a\n"
+                                          (exn-message e))
+                               #f)])
+    (cond
+      [(not (string? value)) value] ;; Return non-string values unchanged
 
-    [else
-     (log-debug "read-file-content: Attempting to read file: ~a\n" value)
+      [else
+       (log-debug "read-file-content: Attempting to read file: ~a\n" value)
 
-     ;; Try to resolve the file path
-     (define file-path (resolve-file-path value))
+       ;; Try to resolve the file path
+       (define file-path (resolve-file-path value))
 
-     (if file-path
-         (with-handlers ([exn:fail? (λ (e)
-                                      (log-error "read-file-content: Error reading file: ~a\n"
-                                                 (exn-message e))
-                                      #f)])
-           (define content (file->string file-path))
-           (log-debug "read-file-content: Successfully read ~a characters from ~a\n"
-                      (string-length content)
-                      file-path)
-           ;; Add file metadata as prefix to content
-           (string-append (format "From ~a:\n" file-path) content))
-         (begin
-           (log-debug "read-file-content: No file found, returning original value\n")
-           value))]))
+       (if file-path
+           (with-handlers ([exn:fail? (λ (e)
+                                        (log-error "read-file-content: Error reading file: ~a\n"
+                                                   (exn-message e))
+                                        #f)])
+             (define content (file->string file-path))
+             (log-debug "read-file-content: Successfully read ~a characters from ~a\n"
+                        (string-length content)
+                        file-path)
+             ;; Add file metadata as prefix to content
+             (string-append (format "From ~a:\n" file-path) content))
+           (begin
+             ;; Change from log-debug to log-error for visibility
+             (log-error "File not found: ~a\n" value)
+             ;; Return a formatted error message instead of the original value
+             (format "ERROR: File not found: ~a" value)))])))
 
 (define (read-folder-content hash-data [prefix ""])
-  (define result "")
-  (for ([(key value) (in-hash hash-data)])
-    (define key-str
-      (if (symbol? key)
-          (symbol->string key)
-          (format "~a" key)))
-    (define path-prefix
-      (if (string=? prefix "")
-          ""
-          (string-append prefix ".")))
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "read-file-content: Error reading file: ~a\n"
+                                          (exn-message e))
+                               #f)])
+    (define result "")
+    (for ([(key value) (in-hash hash-data)])
+      (define key-str
+        (if (symbol? key)
+            (symbol->string key)
+            (format "~a" key)))
+      (define path-prefix
+        (if (string=? prefix "")
+            ""
+            (string-append prefix ".")))
 
-    (cond
-      ;; If value is a hash (nested table), recursively process it
-      [(hash? value)
-       (set! result
-             (string-append result (read-folder-content value (string-append path-prefix key-str))))]
+      (cond
+        ;; If value is a hash (nested table), recursively process it
+        [(hash? value)
+         (set! result
+               (string-append result
+                              (read-folder-content value (string-append path-prefix key-str))))]
 
-      ;; If value is a string (likely a file path), attempt to read it
-      [(string? value)
-       (define file-content (read-file-content value))
-       ;; Only include if it's actually a file (not just a string value)
-       (when (not (equal? file-content value))
-         (set! result (string-append result (format "\n~a\n" file-content))))]))
-  result)
+        ;; If value is a string (likely a file path), attempt to read it
+        [(string? value)
+         (define file-content (read-file-content value))
+         ;; Only include if it's actually a file (not just a string value)
+         (when (not (equal? file-content value))
+           (set! result (string-append result (format "\n~a\n" file-content))))]))
+    result))
 
 ;; Unit Tests for Shell Command Execution
 (module+ test
