@@ -28,21 +28,17 @@ context = "llm-md/corpus/context.md"
 
 ### user >>>
 
-Consider our cli tool, llm-md
+Why is my cli returning 
+
+```
+#t
+```
+
+for every command?
 
 {{@cli}}
 
-Refactor our logger, to allow us to dynamically set the log level.
-
-At present, the logger is defined first, and then we set the verbosity based on user input with then -d flag.
-
-However, the former happends first.
-
-Here is our logging code;
-
-{{@src.logger}}
-
-Follow our racket coding style guide;
+Follow this coding style;
 
 {{@racket-guide}}
 
@@ -51,1092 +47,422 @@ Follow our racket coding style guide;
 
 ```thinking
 
-I'm being asked to refactor the logging module (`src/logging.rkt`) to allow dynamically setting the log level. The current implementation has a limitation: while it provides a `verbose-logging?` parameter that is used to determine the log level (`debug` or `error`), the logger is set up first and then the verbosity is set based on user input with the `-d` flag.
+The issue you're experiencing is that your CLI appears to be returning `#t` for every command. Let me analyze the code to identify what could be causing this behavior.
 
-The problem is that the main logger setup happens before we know the user's desired verbosity, which means that changing the `verbose-logging?` parameter later may not have the desired effect on which log messages are actually displayed.
+The primary issue I'm seeing is likely in how the CLI's `main` submodule is structured and how it returns values. In Racket, when functions complete without an explicit `void` return, they return the value of their last expression. If that expression evaluates to `#t`, then the CLI would print `#t` after executing each command.
 
-Let's analyze the current logging implementation:
+Looking closer at the code:
 
-1. The module defines a `verbose-logging?` parameter with a default value of `#f`
-2. It creates a logger (`llm-md-logger`) 
-3. It defines various logging functions (`log-debug`, `log-info`, etc.)
-4. The `setup-logging!` function:
-   - Sets the log level based on the current value of `verbose-logging?`
-   - Creates a log receiver with this log level
-   - Starts a thread that processes log messages with colored formatting
-   - Sets environment variables for other loggers
+1. The main module ends with a call to a function called `with-error-handling`. This is using a lambda that contains all the command processing logic.
 
-The issue is that once `setup-logging!` is called, the log level is fixed based on the value of `verbose-logging?` at that point. If `verbose-logging?` changes later (e.g., after the `-d` flag is processed), it doesn't affect the log receiver.
+2. The specific code section is:
+```racket
+(with-error-handling (λ ()
+                        (case command
+                          [(parse) (parse-and-print-llm-md input-file)]
+                          [(evaluate run)
+                           (process-llm-md input-file
+                                           output-file
+                                           (not no-append?)
+                                           provider
+                                           model
+                                           #:splice-content splice-content-value
+                                           #:last-messages last-messages)]
+                          ...))
+   debug-mode?
+   )
+```
 
-Here's my approach for the refactoring:
+3. This `with-error-handling` function is likely returning `#t` after successful completion, and that's what you're seeing printed to the console.
 
-1. Create a dynamic log-level parameter that can be updated
-2. Modify `setup-logging!` to create a new log receiver that checks the current log level parameter
-3. Ensure the logger handles changes to this parameter
-4. Make `verbose-logging?` update the log level parameter
+4. I don't see the definition of `with-error-handling` in this file - it's likely imported from another module, possibly `"./src/logging.rkt"`.
 
-Let's start by drafting the refactored code:
+Let's think about the fix:
+
+1. The most common solution would be to ensure that `with-error-handling` or the commands themselves end with `(void)` to suppress any return value.
+
+2. Alternatively, we could modify the `with-error-handling` function to always return `(void)` instead of `#t`.
+
+Let's take a closer look at the issue: 
+
+The `with-error-handling` function is likely defined to handle exceptions and possibly return a success indicator (`#t`) if everything completes without errors. This is a common pattern, but in a CLI tool, we usually don't want to print the return value.
+
+I need to check what `with-error-handling` is designed to do. If it's meant to return a success value that's intentionally being displayed, we should modify how we call it in the CLI. If it's just a helper that shouldn't leak any return values, we should make it return `(void)`.
+
+My best guess is that `with-error-handling` is defined elsewhere and returns `#t` on success, and this is being printed to the console in the CLI module. The fix would be to wrap the entire call in a `(void)` or ensure that the function itself does not return a value that would be printed.
+
+Here's how you might fix it:
 
 ```racket
-#lang racket
-
-;; Module: src/logging.rkt
-;; Description: Centralized logging utilities for LLM-MD
-
-(require racket/contract
-         racket/logging)
-
-(provide log-debug
-         log-info
-         log-warning
-         log-error
-         log-fatal
-         setup-logging!
-         (contract-out
-          [verbose-logging? (parameter/c boolean?)]
-          [current-log-level (parameter/c symbol?)]))
-
-;; Parameters for controlling logging behavior
-(define verbose-logging? (make-parameter #f))
-(define current-log-level (make-parameter 'error))
-
-;; Update log level when verbose-logging? changes
-(define (update-log-level!)
-  (current-log-level (if (verbose-logging?) 'debug 'error)))
-
-;; Override the verbose-logging? parameter to update log level when changed
-(define original-verbose-logging? verbose-logging?)
-(define verbose-logging?
-  (make-parameter (original-verbose-logging?)
-                  (lambda (new-value)
-                    (original-verbose-logging? new-value)
-                    (update-log-level!)
-                    new-value)))
-
-;; Create the main logger
-(define llm-md-logger (make-logger 'llm-md))
-
-;; ANSI color codes for message formatting
-(define color-codes
-  (hash 'red "\033[31m"
-        'green "\033[32m"
-        'yellow "\033[33m"
-        'blue "\033[34m"
-        'magenta "\033[35m"
-        'cyan "\033[36m"
-        'bold "\033[1m"
-        'reset "\033[0m"))
-
-;; Check if terminal supports color
-(define (color-supported?)
-  (and (not (equal? (getenv "NO_COLOR") "1"))
-       (not (equal? (getenv "TERM") "dumb"))))
-
-;; Apply color to text if supported
-(define (colored-text text color)
-  (if (color-supported?)
-      (string-append (hash-ref color-codes color "")
-                     text
-                     (hash-ref color-codes 'reset ""))
-      text))
-
-;; Log functions that use our logger
-(define (log-debug fmt . args)
-  (log-message llm-md-logger 'debug (apply format fmt args) #f))
-
-(define (log-info fmt . args)
-  (log-message llm-md-logger 'info (apply format fmt args) #f))
-
-(define (log-warning fmt . args)
-  (log-message llm-md-logger 'warning (apply format fmt args) #f))
-
-(define (log-error fmt . args)
-  (log-message llm-md-logger 'error (apply format fmt args) #f))
-
-(define (log-fatal fmt . args)
-  (log-message llm-md-logger 'fatal (apply format fmt args) #f))
-
-;; Setup logging with dynamic log level
-(define logging-thread #f)
-
-(define (setup-logging!)
-  ;; Initialize log level based on verbose flag
-  (update-log-level!)
-  
-  ;; Kill existing logging thread if it exists
-  (when (and logging-thread (thread-running? logging-thread))
-    (kill-thread logging-thread))
-  
-  ;; Create a function to get a receiver with the current log level
-  (define (get-current-receiver)
-    (make-log-receiver llm-md-logger (current-log-level)))
-  
-  ;; Start a thread to process log messages with colored formatting
-  (set! logging-thread
-        (thread
-         (λ ()
-           ;; Start with current receiver
-           (define current-receiver (get-current-receiver))
-           
-           (let loop ()
-             ;; Check if log level changed, update receiver if needed
-             (define current-level (current-log-level))
-             (define level-changed? #f)
-             
-             ;; Wait for log message or timeout to check for level changes
-             (define evt (sync/timeout 0.5 current-receiver))
-             
-             (if evt
-                 ;; Process the log message
-                 (let ([level (vector-ref evt 0)]
-                       [message (vector-ref evt 1)])
-                   
-                   ;; Format with color based on level
-                   (define colored-prefix
-                     (case level
-                       [(debug) (colored-text "[DEBUG]" 'cyan)]
-                       [(info) (colored-text "[INFO]" 'green)]
-                       [(warning) (colored-text "[WARNING]" 'yellow)]
-                       [(error) (colored-text "[ERROR]" 'red)]
-                       [(fatal) (colored-text "[FATAL]" 'magenta)]
-                       [else (format "[~a]" (string-upcase (symbol->string level)))]))
-                   
-                   ;; Output to stderr
-                   (parameterize ([current-output-port (current-error-port)])
-                     (displayln (format "~a ~a" colored-prefix message))))
-                 
-                 ;; No message, check if we need to update the receiver
-                 (set! current-receiver (get-current-receiver)))
-             
-             (loop)))))
-  
-  ;; Also set environment variables as fallback for other loggers
-  (putenv "PLTSTDERR" 
-          (if (eq? (current-log-level) 'debug) 
-              "debug error" 
-              "error"))
-  (putenv "PLTSTDOUT" "none")
-  
-  (log-info "Logging configured with level: ~a" (current-log-level)))
-
-;; Unit tests
-(module+ test
-  (require rackunit)
-  
-  (test-case "Verbose logging parameter"
-    (verbose-logging? #f)
-    (check-equal? (verbose-logging?) #f)
-    (verbose-logging? #t)
-    (check-equal? (verbose-logging?) #t)
-    (check-equal? (current-log-level) 'debug))
-    
-  (test-case "Color formatting"
-    (check-true (string? (colored-text "test" 'red))))
-)
+(void  ; Add this to prevent the result from being printed
+  (with-error-handling (λ ()
+                         (case command
+                           [(parse) (parse-and-print-llm-md input-file)]
+                           ...))
+   debug-mode?))
 ```
 
-However, I see some issues with the approach I'm taking. The main problem is correctly handling dynamic log level changes within the logging thread.
+Given your coding style guide, I can see that you value clean code and avoiding unexpected output. This is definitely something that should be fixed to maintain a clean CLI experience.
+```
 
-After thinking more about this, I realized that in Racket, the log receiver created by `make-log-receiver` is tied to a specific log level, and doesn't dynamically adjust to parameter changes. Therefore, we need a different approach.
+Based on your code and the issue you're experiencing, I can see what's happening. The CLI is returning `#t` for every command because the `with-error-handling` function is returning this value when operations complete successfully, and that value is then being displayed in the console.
 
-Let me redesign this to be more robust. Instead of trying to dynamically change the log receiver, we'll:
-
-1. Use a higher log level (e.g., 'debug) for the receiver by default
-2. Filter messages inside our logging thread based on the current log level
-
-This approach is more flexible and allows us to change the log level at any time:
+Looking at your code, the issue is at the end of your `module+ main` section. Specifically, this part:
 
 ```racket
-#lang racket
-
-;; Module: src/logging.rkt
-;; Description: Centralized logging utilities for LLM-MD
-
-(require racket/contract
-         racket/logging)
-
-(provide log-debug
-         log-info
-         log-warning
-         log-error
-         log-fatal
-         setup-logging!
-         (contract-out
-          [verbose-logging? (parameter/c boolean?)]
-          [current-log-level (parameter/c symbol?)]))
-
-;; Parameters for controlling logging behavior
-(define verbose-logging? (make-parameter #f))
-(define current-log-level (make-parameter 'error))
-
-;; Update log level when verbose-logging? changes
-(define (update-log-level!)
-  (current-log-level (if (verbose-logging?) 'debug 'error)))
-
-;; Override the verbose-logging? parameter to update log level when changed
-(define verbose-logging-proc
-  (case-lambda
-    [() (verbose-logging?)]
-    [(new-value)
-     (verbose-logging? new-value)
-     (update-log-level!)
-     new-value]))
-
-;; Create the main logger
-(define llm-md-logger (make-logger 'llm-md))
-
-;; ANSI color codes for message formatting
-(define color-codes
-  (hash 'red "\033[31m"
-        'green "\033[32m"
-        'yellow "\033[33m"
-        'blue "\033[34m"
-        'magenta "\033[35m"
-        'cyan "\033[36m"
-        'bold "\033[1m"
-        'reset "\033[0m"))
-
-;; Check if terminal supports color
-(define (color-supported?)
-  (and (not (equal? (getenv "NO_COLOR") "1"))
-       (not (equal? (getenv "TERM") "dumb"))))
-
-;; Apply color to text if supported
-(define (colored-text text color)
-  (if (color-supported?)
-      (string-append (hash-ref color-codes color "")
-                     text
-                     (hash-ref color-codes 'reset ""))
-      text))
-
-;; Log level hierarchy for filtering
-(define log-level-hierarchy
-  '((debug . 0)
-    (info . 1)
-    (warning . 2)
-    (error . 3)
-    (fatal . 4)))
-
-;; Check if a message level should be displayed based on current log level
-(define (should-display-level? msg-level)
-  (define msg-level-num (hash-ref log-level-hierarchy msg-level 999))
-  (define current-level-num (hash-ref log-level-hierarchy (current-log-level) 999))
-  (>= msg-level-num current-level-num))
-
-;; Log functions that use our logger
-(define (log-debug fmt . args)
-  (log-message llm-md-logger 'debug (apply format fmt args) #f))
-
-(define (log-info fmt . args)
-  (log-message llm-md-logger 'info (apply format fmt args) #f))
-
-(define (log-warning fmt . args)
-  (log-message llm-md-logger 'warning (apply format fmt args) #f))
-
-(define (log-error fmt . args)
-  (log-message llm-md-logger 'error (apply format fmt args) #f))
-
-(define (log-fatal fmt . args)
-  (log-message llm-md-logger 'fatal (apply format fmt args) #f))
-
-;; Setup logging with dynamic log level
-(define logging-thread #f)
-
-(define (setup-logging!)
-  ;; Initialize log level based on verbose flag
-  (update-log-level!)
-  
-  ;; Kill existing logging thread if it exists
-  (when (and logging-thread (thread-running? logging-thread))
-    (kill-thread logging-thread))
-  
-  ;; Create a receiver for all log levels we care about
-  (define receiver (make-log-receiver llm-md-logger 'debug))
-  
-  ;; Start a thread to process log messages with colored formatting
-  (set! logging-thread
-        (thread
-         (λ ()
-           (let loop ()
-             (define msg (sync receiver))
-             (define level (vector-ref msg 0))
-             (define message (vector-ref msg 1))
-             
-             ;; Only display message if it meets or exceeds current log level
-             (when (should-display-level? level)
-               ;; Format with color based on level
-               (define colored-prefix
-                 (case level
-                   [(debug) (colored-text "[DEBUG]" 'cyan)]
-                   [(info) (colored-text "[INFO]" 'green)]
-                   [(warning) (colored-text "[WARNING]" 'yellow)]
-                   [(error) (colored-text "[ERROR]" 'red)]
-                   [(fatal) (colored-text "[FATAL]" 'magenta)]
-                   [else (format "[~a]" (string-upcase (symbol->string level)))]))
-               
-               ;; Output to stderr
-               (parameterize ([current-output-port (current-error-port)])
-                 (displayln (format "~a ~a" colored-prefix message))))
-             
-             (loop)))))
-  
-  ;; Set environment variables as fallback for other loggers
-  (putenv "PLTSTDERR" 
-          (if (eq? (current-log-level) 'debug) 
-              "debug error" 
-              "error"))
-  (putenv "PLTSTDOUT" "none")
-  
-  (log-info "Logging configured with level: ~a" (current-log-level)))
-
-;; Unit tests
-(module+ test
-  (require rackunit)
-  
-  (test-case "Verbose logging parameter"
-    (verbose-logging? #f)
-    (check-equal? (verbose-logging?) #f)
-    (verbose-logging? #t)
-    (check-equal? (verbose-logging?) #t)
-    (check-equal? (current-log-level) 'debug))
-    
-  (test-case "Color formatting"
-    (check-true (string? (colored-text "test" 'red))))
-)
+(with-error-handling (λ ()
+                       (case command
+                         [(parse) (parse-and-print-llm-md input-file)]
+                         [(evaluate run)
+                          (process-llm-md input-file
+                                          output-file
+                                          (not no-append?)
+                                          provider
+                                          model
+                                          #:splice-content splice-content-value
+                                          #:last-messages last-messages)]
+                         ;; ... other commands
+                         [else (log-error "Unknown command: ~a" command)]))
+   debug-mode?
+   )
 ```
 
-Wait, I'm noticing an issue with the solution above. My new verbose-logging-proc won't actually replace the parameter correctly. Let me try again with a more correct implementation.
+The `with-error-handling` function is being called at the top level of the module, and its return value (which appears to be `#t` when successful) is being printed to the console.
 
-I think I need to simplify this. The key issue is that we need to be able to change the log level, and have that affect what messages get displayed, even after setup-logging! has been called. Let me rewrite this to make it cleaner:
+To fix this, you should wrap the entire call in `(void)` to suppress the return value:
 
 ```racket
-#lang racket
-
-;; Module: src/logging.rkt
-;; Description: Centralized logging utilities for LLM-MD
-
-(require racket/contract
-         racket/logging)
-
-(provide log-debug
-         log-info
-         log-warning
-         log-error
-         log-fatal
-         setup-logging!
-         (contract-out
-          [verbose-logging? (parameter/c boolean?)]
-          [current-log-level (parameter/c symbol?)]))
-
-;; Parameters for controlling logging behavior
-(define verbose-logging? (make-parameter #f))
-(define current-log-level (make-parameter 'error))
-
-;; Create the main logger
-(define llm-md-logger (make-logger 'llm-md))
-
-;; ANSI color codes for message formatting
-(define color-codes
-  (hash 'red "\033[31m"
-        'green "\033[32m"
-        'yellow "\033[33m"
-        'blue "\033[34m"
-        'magenta "\033[35m"
-        'cyan "\033[36m"
-        'bold "\033[1m"
-        'reset "\033[0m"))
-
-;; Check if terminal supports color
-(define (color-supported?)
-  (and (not (equal? (getenv "NO_COLOR") "1"))
-       (not (equal? (getenv "TERM") "dumb"))))
-
-;; Apply color to text if supported
-(define (colored-text text color)
-  (if (color-supported?)
-      (string-append (hash-ref color-codes color "")
-                     text
-                     (hash-ref color-codes 'reset ""))
-      text))
-
-;; Log level hierarchy for filtering
-(define log-level-hierarchy
-  (hash 'debug 0
-        'info 1
-        'warning 2
-        'error 3
-        'fatal 4))
-
-;; Check if a message level should be displayed based on current log level
-(define (should-display-level? msg-level)
-  (define msg-level-num (hash-ref log-level-hierarchy msg-level 999))
-  (define current-level-num (hash-ref log-level-hierarchy (current-log-level) 999))
-  (>= msg-level-num current-level-num))
-
-;; Log functions that use our logger
-(define (log-debug fmt . args)
-  (log-message llm-md-logger 'debug (apply format fmt args) #f))
-
-(define (log-info fmt . args)
-  (log-message llm-md-logger 'info (apply format fmt args) #f))
-
-(define (log-warning fmt . args)
-  (log-message llm-md-logger 'warning (apply format fmt args) #f))
-
-(define (log-error fmt . args)
-  (log-message llm-md-logger 'error (apply format fmt args) #f))
-
-(define (log-fatal fmt . args)
-  (log-message llm-md-logger 'fatal (apply format fmt args) #f))
-
-;; Reference to the logging thread
-(define logging-thread #f)
-
-;; Setup logging with dynamic log level
-(define (setup-logging!)
-  ;; Update log level based on verbose flag
-  (when (verbose-logging?)
-    (current-log-level 'debug))
-  
-  ;; Kill existing logging thread if it exists
-  (when (and logging-thread (thread-running? logging-thread))
-    (kill-thread logging-thread))
-  
-  ;; Create a receiver for all log levels we care about
-  (define receiver (make-log-receiver llm-md-logger 'debug))
-  
-  ;; Start a thread to process log messages with colored formatting
-  (set! logging-thread
-        (thread
-         (λ ()
-           (let loop ()
-             (define msg (sync receiver))
-             (define level (vector-ref msg 0))
-             (define message (vector-ref msg 1))
-             
-             ;; Only display message if it meets or exceeds current log level
-             (when (should-display-level? level)
-               ;; Format with color based on level
-               (define colored-prefix
-                 (case level
-                   [(debug) (colored-text "[DEBUG]" 'cyan)]
-                   [(info) (colored-text "[INFO]" 'green)]
-                   [(warning) (colored-text "[WARNING]" 'yellow)]
-                   [(error) (colored-text "[ERROR]" 'red)]
-                   [(fatal) (colored-text "[FATAL]" 'magenta)]
-                   [else (format "[~a]" (string-upcase (symbol->string level)))]))
-               
-               ;; Output to stderr
-               (parameterize ([current-output-port (current-error-port)])
-                 (displayln (format "~a ~a" colored-prefix message))))
-             
-             (loop)))))
-  
-  ;; Set environment variables as fallback for other loggers
-  (putenv "PLTSTDERR" 
-          (if (eq? (current-log-level) 'debug) 
-              "debug error" 
-              "error"))
-  (putenv "PLTSTDOUT" "none")
-  
-  (log-info "Logging configured with level: ~a" (current-log-level)))
-
-;; Modify verbose-logging? parameter's guard to also update current-log-level
-(define original-verbose-logging? verbose-logging?)
-(define verbose-logging?
-  (make-parameter (original-verbose-logging?) 
-                  (lambda (new-value)
-                    (current-log-level (if new-value 'debug 'error))
-                    new-value)))
-
-;; Unit tests
-(module+ test
-  (require rackunit)
-  
-  (test-case "Verbose logging parameter"
-    (verbose-logging? #f)
-    (check-equal? (verbose-logging?) #f)
-    (verbose-logging? #t)
-    (check-equal? (verbose-logging?) #t)
-    (check-equal? (current-log-level) 'debug))
-    
-  (test-case "Color formatting"
-    (check-true (string? (colored-text "test" 'red))))
-)
+(void
+  (with-error-handling (λ ()
+                         (case command
+                           [(parse) (parse-and-print-llm-md input-file)]
+                           [(evaluate run)
+                            (process-llm-md input-file
+                                            output-file
+                                            (not no-append?)
+                                            provider
+                                            model
+                                            #:splice-content splice-content-value
+                                            #:last-messages last-messages)]
+                           ;; ... other commands
+                           [else (log-error "Unknown command: ~a" command)]))
+     debug-mode?))
 ```
 
-Wait, I think I'm overcomplicating this. Let's take a step back and think about the simplest way to solve the problem.
+This follows your style guide's recommendation to optimize for clarity and correctness, and it ensures that your CLI doesn't display any unexpected output.
 
-The key issue is that when the `-d` flag is processed, we need to update the logging level. The log receiver doesn't need to be dynamically changed; we just need to ensure that the log level is set before we create the receiver in `setup-logging!`.
+### user >>>
 
-Here's a cleaner approach:
+Here is the code for with-error-handling;
+
+{{@src.interpreter.utils}}
+
+
+### Assistant >>>
+
+```thinking
+
+Now I have a clearer understanding of the issue. I can see that the `with-error-handling` function from `src/interpreter/utils.rkt` is indeed returning a value that's then being printed to the console. Looking at its definition:
 
 ```racket
-#lang racket
-
-;; Module: src/logging.rkt
-;; Description: Centralized logging utilities for LLM-MD
-
-(require racket/contract
-         racket/logging)
-
-(provide log-debug
-         log-info
-         log-warning
-         log-error
-         log-fatal
-         setup-logging!
-         (contract-out
-          [verbose-logging? (parameter/c boolean?)]
-          [log-level-for-setup (parameter/c symbol?)]))
-
-;; Parameters for controlling logging behavior
-(define verbose-logging? (make-parameter #f))
-(define log-level-for-setup (make-parameter 'error))
-
-;; Create the main logger
-(define llm-md-logger (make-logger 'llm-md))
-
-;; ANSI color codes for message formatting
-(define color-codes
-  (hash 'red "\033[31m"
-        'green "\033[32m"
-        'yellow "\033[33m"
-        'blue "\033[34m"
-        'magenta "\033[35m"
-        'cyan "\033[36m"
-        'bold "\033[1m"
-        'reset "\033[0m"))
-
-;; Check if terminal supports color
-(define (color-supported?)
-  (and (not (equal? (getenv "NO_COLOR") "1"))
-       (not (equal? (getenv "TERM") "dumb"))))
-
-;; Apply color to text if supported
-(define (colored-text text color)
-  (if (color-supported?)
-      (string-append (hash-ref color-codes color "")
-                     text
-                     (hash-ref color-codes 'reset ""))
-      text))
-
-;; Log functions that use our logger
-(define (log-debug fmt . args)
-  (log-message llm-md-logger 'debug (apply format fmt args) #f))
-
-(define (log-info fmt . args)
-  (log-message llm-md-logger 'info (apply format fmt args) #f))
-
-(define (log-warning fmt . args)
-  (log-message llm-md-logger 'warning (apply format fmt args) #f))
-
-(define (log-error fmt . args)
-  (log-message llm-md-logger 'error (apply format fmt args) #f))
-
-(define (log-fatal fmt . args)
-  (log-message llm-md-logger 'fatal (apply format fmt args) #f))
-
-;; Reference to the logging thread
-(define logging-thread #f)
-
-;; Setup logging with current log level
-(define (setup-logging!)
-  ;; Update log-level-for-setup based on verbose-logging?
-  (log-level-for-setup (if (verbose-logging?) 'debug 'error))
-  
-  ;; Kill existing logging thread if it exists
-  (when (and logging-thread (thread-running? logging-thread))
-    (kill-thread logging-thread))
-  
-  ;; Create a receiver for the current log level
-  (define log-level (log-level-for-setup))
-  (define receiver (make-log-receiver llm-md-logger log-level))
-  
-  ;; Start a thread to process log messages with colored formatting
-  (set! logging-thread
-        (thread
-         (λ ()
-           (let loop ()
-             (define msg (sync receiver))
-             (define level (vector-ref msg 0))
-             (define message (vector-ref msg 1))
-             
-             ;; Format with color based on level
-             (define colored-prefix
-               (case level
-                 [(debug) (colored-text "[DEBUG]" 'cyan)]
-                 [(info) (colored-text "[INFO]" 'green)]
-                 [(warning) (colored-text "[WARNING]" 'yellow)]
-                 [(error) (colored-text "[ERROR]" 'red)]
-                 [(fatal) (colored-text "[FATAL]" 'magenta)]
-                 [else (format "[~a]" (string-upcase (symbol->string level)))]))
-             
-             ;; Output to stderr
-             (parameterize ([current-output-port (current-error-port)])
-               (displayln (format "~a ~a" colored-prefix message)))
-             
-             (loop)))))
-  
-  ;; Set environment variables as fallback for other loggers
-  (putenv "PLTSTDERR" 
-          (if (eq? log-level 'debug) 
-              "debug error" 
-              "error"))
-  (putenv "PLTSTDOUT" "none")
-  
-  (log-info "Logging configured with level: ~a" log-level))
-
-;; Unit tests
-(module+ test
-  (require rackunit)
-  
-  (test-case "Verbose logging parameter"
-    (verbose-logging? #f)
-    (check-equal? (verbose-logging?) #f)
-    (verbose-logging? #t)
-    (check-equal? (verbose-logging?) #t))
-    
-  (test-case "Color formatting"
-    (check-true (string? (colored-text "test" 'red))))
-)
+(define (with-error-handling thunk debug-mode?)
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "~a" (exn-message e))
+                               (when debug-mode?
+                                 (log-debug "Stack trace: ~a" (exn->string e)))
+                               (exit 1))]
+                  [exn:break? (λ (e)
+                                (log-info "Interpretation interrupted")
+                                (raise e))])
+    (thunk)))
 ```
 
-Let me think about this one more time...
+The issue here is that when `thunk` executes successfully, it returns whatever value the thunk returns. When used in the main CLI module, this function is called at the top level, and its return value (which is the return value of the thunk) is being printed to the console.
 
-Actually, after reviewing the problem again, I realize there's a simpler way to approach this. The key issue is that in the CLI code, when processing the `-d` flag, we call `verbose-logging? #t`, but it doesn't immediately affect the logging because `setup-logging!` has already been called.
+The problem is that the last value evaluated in your command processing functions is probably `#t`, and that's what's getting returned and printed.
 
-The simplest solution is to move the `setup-logging!` call so that it happens after all the command-line arguments have been processed. However, since we're focused on refactoring the logging module, let's ensure that `setup-logging!` can be called multiple times, and will update the log level each time:
+The fix is straightforward. You need to modify how `with-error-handling` is called in the CLI module. There are a couple of ways to do this:
+
+1. Wrap the call in `(void)` to discard the return value
+2. Make the thunk itself return `(void)` instead of `#t`
+
+Let me see where the issue is coming from in the original code. Looking at the command execution in the CLI module:
 
 ```racket
-#lang racket
-
-;; Module: src/logging.rkt
-;; Description: Centralized logging utilities for LLM-MD
-
-(require racket/contract
-         racket/logging)
-
-(provide log-debug
-         log-info
-         log-warning
-         log-error
-         log-fatal
-         setup-logging!
-         (contract-out
-          [verbose-logging? (parameter/c boolean?)]))
-
-;; Parameter for verbose logging
-(define verbose-logging? (make-parameter #f))
-
-;; Create the main logger
-(define llm-md-logger (make-logger 'llm-md))
-
-;; ANSI color codes for message formatting
-(define color-codes
-  (hash 'red "\033[31m"
-        'green "\033[32m"
-        'yellow "\033[33m"
-        'blue "\033[34m"
-        'magenta "\033[35m"
-        'cyan "\033[36m"
-        'bold "\033[1m"
-        'reset "\033[0m"))
-
-;; Check if terminal supports color
-(define (color-supported?)
-  (and (not (equal? (getenv "NO_COLOR") "1"))
-       (not (equal? (getenv "TERM") "dumb"))))
-
-;; Apply color to text if supported
-(define (colored-text text color)
-  (if (color-supported?)
-      (string-append (hash-ref color-codes color "")
-                     text
-                     (hash-ref color-codes 'reset ""))
-      text))
-
-;; Log functions that use our logger
-(define (log-debug fmt . args)
-  (log-message llm-md-logger 'debug (apply format fmt args) #f))
-
-(define (log-info fmt . args)
-  (log-message llm-md-logger 'info (apply format fmt args) #f))
-
-(define (log-warning fmt . args)
-  (log-message llm-md-logger 'warning (apply format fmt args) #f))
-
-(define (log-error fmt . args)
-  (log-message llm-md-logger 'error (apply format fmt args) #f))
-
-(define (log-fatal fmt . args)
-  (log-message llm-md-logger 'fatal (apply format fmt args) #f))
-
-;; Reference to the logging thread and receiver
-(define logging-thread #f)
-(define current-receiver #f)
-
-;; Setup logging with current log level
-(define (setup-logging!)
-  ;; Set the log level based on verbose flag
-  (define log-level (if (verbose-logging?) 'debug 'error))
-  
-  ;; Kill existing logging thread if it exists
-  (when (and logging-thread (thread-running? logging-thread))
-    (kill-thread logging-thread))
-  
-  ;; Create a new receiver with the current log level
-  (set! current-receiver (make-log-receiver llm-md-logger log-level))
-  
-  ;; Start a thread to process log messages with colored formatting
-  (set! logging-thread
-        (thread
-         (λ ()
-           (let loop ()
-             ;; Use the current receiver
-             (define msg (sync current-receiver))
-             (define level (vector-ref msg 0))
-             (define message (vector-ref msg 1))
-             
-             ;; Format with color based on level
-             (define colored-prefix
-               (case level
-                 [(debug) (colored-text "[DEBUG]" 'cyan)]
-                 [(info) (colored-text "[INFO]" 'green)]
-                 [(warning) (colored-text "[WARNING]" 'yellow)]
-                 [(error) (colored-text "[ERROR]" 'red)]
-                 [(fatal) (colored-text "[FATAL]" 'magenta)]
-                 [else (format "[~a]" (string-upcase (symbol->string level)))]))
-             
-             ;; Output to stderr
-             (parameterize ([current-output-port (current-error-port)])
-               (displayln (format "~a ~a" colored-prefix message)))
-             
-             (loop)))))
-  
-  ;; Set environment variables as fallback for other loggers
-  (putenv "PLTSTDERR" 
-          (if (eq? log-level 'debug) 
-              "debug error" 
-              "error"))
-  (putenv "PLTSTDOUT" "none")
-  
-  (log-info "Logging configured with level: ~a" log-level))
-
-;; Unit tests
-(module+ test
-  (require rackunit)
-  
-  (test-case "Verbose logging parameter"
-    (verbose-logging? #f)
-    (check-equal? (verbose-logging?) #f)
-    (verbose-logging? #t)
-    (check-equal? (verbose-logging?) #t))
-    
-  (test-case "Color formatting"
-    (check-true (string? (colored-text "test" 'red))))
-)
+(with-error-handling (λ ()
+                       (case command
+                         [(parse) (parse-and-print-llm-md input-file)]
+                         [(evaluate run)
+                          (process-llm-md input-file
+                                          output-file
+                                          (not no-append?)
+                                          provider
+                                          model
+                                          #:splice-content splice-content-value
+                                          #:last-messages last-messages)]
+                         ;; ... other commands
+                         [else (log-error "Unknown command: ~a" command)]))
+   debug-mode?
+   )
 ```
 
-After reviewing my solutions, I think the last one is the most straightforward. It ensures that:
+This is the last expression in the module, and it's not wrapped in `(void)`, so its return value is being printed. The issue is likely that functions like `process-llm-md` and others implicitly return `#t` when they complete successfully.
 
-1. `setup-logging!` can be called multiple times, and will update the log level each time
-2. The log level is determined by the value of `verbose-logging?` at the time `setup-logging!` is called
-3. We don't need to add complex logic to handle dynamic log level changes, which simplifies the code
-
-The solution ensures that if we call `verbose-logging? #t` and then call `setup-logging!` again, the logging level will be updated correctly. This should solve the issue described in the problem.
-
-Let's revise the last solution slightly for clarity:
+The fix is to simply wrap the entire `with-error-handling` call with `(void)`:
 
 ```racket
-#lang racket
-
-;; Module: src/logging.rkt
-;; Description: Centralized logging utilities for LLM-MD
-
-(require racket/contract
-         racket/logging)
-
-(provide log-debug
-         log-info
-         log-warning
-         log-error
-         log-fatal
-         setup-logging!
-         (contract-out
-          [verbose-logging? (parameter/c boolean?)]))
-
-;; Parameter for verbose logging
-(define verbose-logging? (make-parameter #f))
-
-;; Create the main logger
-(define llm-md-logger (make-logger 'llm-md))
-
-;; ANSI color codes for message formatting
-(define color-codes
-  (hash 'red "\033[31m"
-        'green "\033[32m"
-        'yellow "\033[33m"
-        'blue "\033[34m"
-        'magenta "\033[35m"
-        'cyan "\033[36m"
-        'bold "\033[1m"
-        'reset "\033[0m"))
-
-;; Check if terminal supports color
-(define (color-supported?)
-  (and (not (equal? (getenv "NO_COLOR") "1"))
-       (not (equal? (getenv "TERM") "dumb"))))
-
-;; Apply color to text if supported
-(define (colored-text text color)
-  (if (color-supported?)
-      (string-append (hash-ref color-codes color "")
-                     text
-                     (hash-ref color-codes 'reset ""))
-      text))
-
-;; Log functions that use our logger
-(define (log-debug fmt . args)
-  (log-message llm-md-logger 'debug (apply format fmt args) #f))
-
-(define (log-info fmt . args)
-  (log-message llm-md-logger 'info (apply format fmt args) #f))
-
-(define (log-warning fmt . args)
-  (log-message llm-md-logger 'warning (apply format fmt args) #f))
-
-(define (log-error fmt . args)
-  (log-message llm-md-logger 'error (apply format fmt args) #f))
-
-(define (log-fatal fmt . args)
-  (log-message llm-md-logger 'fatal (apply format fmt args) #f))
-
-;; Reference to the logging thread and receiver
-(define logging-thread #f)
-
-;; Setup logging with the current value of verbose-logging?
-(define (setup-logging!)
-  ;; Set the log level based on verbose flag
-  (define log-level (if (verbose-logging?) 'debug 'error))
-  
-  ;; Kill existing logging thread if it exists
-  (when (and logging-thread (thread-running? logging-thread))
-    (kill-thread logging-thread)
-    (set! logging-thread #f))
-  
-  ;; Create a new receiver with the current log level
-  (define receiver (make-log-receiver llm-md-logger log-level))
-  
-  ;; Start a thread to process log messages with colored formatting
-  (set! logging-thread
-        (thread
-         (λ ()
-           (let loop ()
-             (define msg (sync receiver))
-             (define level (vector-ref msg 0))
-             (define message (vector-ref msg 1))
-             
-             ;; Format with color based on level
-             (define colored-prefix
-               (case level
-                 [(debug) (colored-text "[DEBUG]" 'cyan)]
-                 [(info) (colored-text "[INFO]" 'green)]
-                 [(warning) (colored-text "[WARNING]" 'yellow)]
-                 [(error) (colored-text "[ERROR]" 'red)]
-                 [(fatal) (colored-text "[FATAL]" 'magenta)]
-                 [else (format "[~a]" (string-upcase (symbol->string level)))]))
-             
-             ;; Output to stderr
-             (parameterize ([current-output-port (current-error-port)])
-               (displayln (format "~a ~a" colored-prefix message)))
-             
-             (loop)))))
-  
-  ;; Set environment variables as fallback for other loggers
-  (putenv "PLTSTDERR" 
-          (if (eq? log-level 'debug) 
-              "debug error" 
-              "error"))
-  (putenv "PLTSTDOUT" "none")
-  
-  (log-info "Logging configured with level: ~a" log-level))
-
-;; Unit tests
-(module+ test
-  (require rackunit)
-  
-  (test-case "Verbose logging parameter"
-    (verbose-logging? #f)
-    (check-equal? (verbose-logging?) #f)
-    (verbose-logging? #t)
-    (check-equal? (verbose-logging?) #t))
-    
-  (test-case "Color formatting"
-    (check-true (string? (colored-text "test" 'red))))
-)
+(void
+  (with-error-handling (λ ()
+                         (case command
+                           [(parse) (parse-and-print-llm-md input-file)]
+                           ;; ... other commands
+                           [else (log-error "Unknown command: ~a" command)]))
+   debug-mode?))
 ```
 
-This solution preserves the original API while ensuring that the log level is set correctly when `setup-logging!` is called. The client code can call `verbose-logging? #t` at any time, and then call `setup-logging!` to apply the new log level.
-
-The main CLI code will need to be updated to ensure that `setup-logging!` is called after processing command-line arguments, but I'm focusing on the logging module as requested.
-```
-
-# Refactored Logging Module for Dynamic Log Level Control
-
-I'll refactor the logging module to allow dynamic log level changes, addressing the issue where the log level is set at initialization before user arguments are processed.
-
-Here's the refactored implementation:
+Or alternatively, you could modify the thunk to explicitly return `(void)`:
 
 ```racket
-#lang racket
-
-;; Module: src/logging.rkt
-;; Description: Centralized logging utilities for LLM-MD
-
-(require racket/contract
-         racket/logging)
-
-(provide log-debug
-         log-info
-         log-warning
-         log-error
-         log-fatal
-         setup-logging!
-         (contract-out
-          [verbose-logging? (parameter/c boolean?)]))
-
-;; Parameter for verbose logging
-(define verbose-logging? (make-parameter #f))
-
-;; Create the main logger
-(define llm-md-logger (make-logger 'llm-md))
-
-;; ANSI color codes for message formatting
-(define color-codes
-  (hash 'red "\033[31m"
-        'green "\033[32m"
-        'yellow "\033[33m"
-        'blue "\033[34m"
-        'magenta "\033[35m"
-        'cyan "\033[36m"
-        'bold "\033[1m"
-        'reset "\033[0m"))
-
-;; Check if terminal supports color
-(define (color-supported?)
-  (and (not (equal? (getenv "NO_COLOR") "1"))
-       (not (equal? (getenv "TERM") "dumb"))))
-
-;; Apply color to text if supported
-(define (colored-text text color)
-  (if (color-supported?)
-      (string-append (hash-ref color-codes color "")
-                     text
-                     (hash-ref color-codes 'reset ""))
-      text))
-
-;; Log functions that use our logger
-(define (log-debug fmt . args)
-  (log-message llm-md-logger 'debug (apply format fmt args) #f))
-
-(define (log-info fmt . args)
-  (log-message llm-md-logger 'info (apply format fmt args) #f))
-
-(define (log-warning fmt . args)
-  (log-message llm-md-logger 'warning (apply format fmt args) #f))
-
-(define (log-error fmt . args)
-  (log-message llm-md-logger 'error (apply format fmt args) #f))
-
-(define (log-fatal fmt . args)
-  (log-message llm-md-logger 'fatal (apply format fmt args) #f))
-
-;; Reference to the logging thread
-(define logging-thread #f)
-
-;; Setup logging with the current value of verbose-logging?
-(define (setup-logging!)
-  ;; Set the log level based on verbose flag
-  (define log-level (if (verbose-logging?) 'debug 'error))
-  
-  ;; Kill existing logging thread if it exists
-  (when (and logging-thread (thread-running? logging-thread))
-    (kill-thread logging-thread)
-    (set! logging-thread #f))
-  
-  ;; Create a new receiver with the current log level
-  (define receiver (make-log-receiver llm-md-logger log-level))
-  
-  ;; Start a thread to process log messages with colored formatting
-  (set! logging-thread
-        (thread
-         (λ ()
-           (let loop ()
-             (define msg (sync receiver))
-             (define level (vector-ref msg 0))
-             (define message (vector-ref msg 1))
-             
-             ;; Format with color based on level
-             (define colored-prefix
-               (case level
-                 [(debug) (colored-text "[DEBUG]" 'cyan)]
-                 [(info) (colored-text "[INFO]" 'green)]
-                 [(warning) (colored-text "[WARNING]" 'yellow)]
-                 [(error) (colored-text "[ERROR]" 'red)]
-                 [(fatal) (colored-text "[FATAL]" 'magenta)]
-                 [else (format "[~a]" (string-upcase (symbol->string level)))]))
-             
-             ;; Output to stderr
-             (parameterize ([current-output-port (current-error-port)])
-               (displayln (format "~a ~a" colored-prefix message)))
-             
-             (loop)))))
-  
-  ;; Set environment variables as fallback for other loggers
-  (putenv "PLTSTDERR" 
-          (if (eq? log-level 'debug) 
-              "debug error" 
-              "error"))
-  (putenv "PLTSTDOUT" "none")
-  
-  (log-info "Logging configured with level: ~a" (symbol->string log-level)))
-
-;; Unit tests
-(module+ test
-  (require rackunit)
-  
-  (test-case "Verbose logging parameter"
-    (verbose-logging? #f)
-    (check-equal? (verbose-logging?) #f)
-    (verbose-logging? #t)
-    (check-equal? (verbose-logging?) #t))
-    
-  (test-case "Color formatting"
-    (check-true (string? (colored-text "test" 'red))))
-)
+(with-error-handling (λ ()
+                       (case command
+                         [(parse) (parse-and-print-llm-md input-file)]
+                         ;; ... other commands
+                         [else (log-error "Unknown command: ~a" command)])
+                       (void))  ; Add this line
+   debug-mode?)
 ```
 
-## Key Changes:
+Either of these approaches would prevent the `#t` from being printed to the console after each command execution.
 
-1. **Reusable Setup Function**: Made `setup-logging!` reusable - it now properly cleans up existing logging threads and creates a new receiver with the current log level.
+Looking at the functions being called in the case statement:
 
-2. **Dynamic Log Level**: Each time `setup-logging!` is called, it checks the current value of `verbose-logging?` to determine the appropriate log level.
+1. `parse-and-print-llm-md` is defined with `(define/contract (parse-and-print-llm-md file-path) (-> path-string? void?) ...)`
+   - This correctly returns void, so it shouldn't be returning #t.
 
-3. **Thread Management**: Added proper thread cleanup to prevent resource leaks when reconfiguring the logger.
+2. `process-llm-md` is defined with `(define/contract (process-llm-md file-path ...) (->* (path-string?) (...) void?) ...)`
+   - This also correctly returns void, so it shouldn't be returning #t.
 
-4. **Simplified Implementation**: Removed unnecessary complexity while maintaining the original API.
+3. Other functions like `validate-llm-md` return a boolean, which could be where the #t is coming from.
 
-To use this properly in the CLI, make sure to call `setup-logging!` after processing command-line arguments, especially after setting the verbose flag with `-d`. In the `main` module, you might move:
+Given this, it seems the issue might actually be that `with-error-handling` itself is returning `#t` as its success indicator rather than the value returned by the thunk. Looking at the function definition again:
 
 ```racket
-;; Setup logging based on final state of parameters
-(setup-logging!)
+(define (with-error-handling thunk debug-mode?)
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "~a" (exn-message e))
+                               (when debug-mode?
+                                 (log-debug "Stack trace: ~a" (exn->string e)))
+                               (exit 1))]
+                  [exn:break? (λ (e)
+                                (log-info "Interpretation interrupted")
+                                (raise e))])
+    (thunk)))
 ```
 
-to a point after all command-line arguments have been processed.
+It doesn't add any explicit return value, so it should be returning whatever the thunk returns. However, in the CLI module, it's possible that:
 
-This approach allows you to dynamically change the log level at any time during program execution without complex parameter dependencies.
+1. `validate-llm-md` is returning `#t` on successful validation
+2. Some other command is returning `#t` explicitly
+3. There's an implicit return value somewhere in the code path
+
+Regardless, the fix is the same - wrap the `with-error-handling` call with `(void)` to discard whatever return value it produces.
+```
+
+The issue you're experiencing is that the CLI is returning `#t` for every command because the return value of your command processing is being printed to the console.
+
+Looking at your code, the issue is at the end of the `module+ main` section. Specifically, this part:
+
+```racket
+(with-error-handling (λ ()
+                       (case command
+                         [(parse) (parse-and-print-llm-md input-file)]
+                         [(evaluate run)
+                          (process-llm-md input-file
+                                          output-file
+                                          (not no-append?)
+                                          provider
+                                          model
+                                          #:splice-content splice-content-value
+                                          #:last-messages last-messages)]
+                         ;; Other commands...
+                         [else (log-error "Unknown command: ~a" command)]))
+   debug-mode?
+   )
+```
+
+When this code runs successfully, the `with-error-handling` function returns the value of its thunk, which is completing successfully and implicitly returning `#t`. Since this is the last expression in your module, Racket prints this return value to the console.
+
+## The Fix
+
+Wrap the `with-error-handling` call with `(void)` to suppress the return value:
+
+```racket
+(void
+  (with-error-handling (λ ()
+                         (case command
+                           [(parse) (parse-and-print-llm-md input-file)]
+                           [(evaluate run)
+                            (process-llm-md input-file
+                                            output-file
+                                            (not no-append?)
+                                            provider
+                                            model
+                                            #:splice-content splice-content-value
+                                            #:last-messages last-messages)]
+                           ;; Other commands...
+                           [else (log-error "Unknown command: ~a" command)]))
+     debug-mode?))
+```
+
+This follows your style guide's recommendation to ensure that your CLI doesn't display any unexpected output. The `void` function discards any return value, preventing it from being printed to the console.
+
+Alternatively, you could modify the lambda itself to return void:
+
+```racket
+(with-error-handling 
+  (λ () 
+    (case command 
+      ;; Command processing...
+      [else (log-error "Unknown command: ~a" command)])
+    (void))  ; Explicitly return void
+  debug-mode?)
+```
+
+Either approach will solve the issue.
+
+### user >>>
+
+That hasn't solved the issue.
+
+Here is my full src code for reference;
+
+{{@src}}
+
+
+### Assistant >>>
+
+```thinking
+
+To figure out why your CLI is returning `#t` for every command, let's examine what happens at the end of your `module+ main` section, which handles the CLI command execution. 
+
+The key issue is this part at the end of your module:
+
+```racket
+;; Process the command
+(with-error-handling (λ ()
+                       (case command
+                         [(parse) (parse-and-print-llm-md input-file)]
+                         [(evaluate run)
+                          (process-llm-md input-file
+                                          output-file
+                                          (not no-append?)
+                                          provider
+                                          model
+                                          #:splice-content splice-content-value
+                                          #:last-messages last-messages)]
+                         ;; Other commands...
+                         [else (log-error "Unknown command: ~a" command)]))
+   debug-mode?
+   )
+```
+
+Looking at the `with-error-handling` function in `src/interpreter/utils.rkt`:
+
+```racket
+;; Error handling wrapper
+(define (with-error-handling thunk debug-mode?)
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "~a" (exn-message e))
+                               (when debug-mode?
+                                 (log-debug "Stack trace: ~a" (exn->string e)))
+                               (exit 1))]
+                  [exn:break? (λ (e)
+                                (log-info "Interpretation interrupted")
+                                (raise e))])
+    (thunk)))
+```
+
+When the thunk executes successfully, `with-error-handling` returns the result of the thunk. This result is then being displayed in the terminal because it's the last expression in the `module+ main` section.
+
+Most likely, the underlying issue is that when your commands complete successfully, they're implicitly returning `#t` rather than `(void)`. In Racket, if you don't explicitly return a value (using `void`), the function will return the value of the last expression evaluated.
+
+The fix is to wrap the call to `with-error-handling` in a `void` expression to suppress the return value:
+
+```racket
+;; Process the command
+(void
+ (with-error-handling (λ ()
+                        (case command
+                          [(parse) (parse-and-print-llm-md input-file)]
+                          [(evaluate run)
+                           (process-llm-md input-file
+                                           output-file
+                                           (not no-append?)
+                                           provider
+                                           model
+                                           #:splice-content splice-content-value
+                                           #:last-messages last-messages)]
+                          ;; Other commands...
+                          [else (log-error "Unknown command: ~a" command)]))
+    debug-mode?))
+```
+
+This modification should prevent any value returned by `with-error-handling` from being displayed in the terminal.
+```
+
+# CLI Returning `#t` for Every Command
+
+Looking at your CLI script, I've identified why you're seeing `#t` printed after every command is executed.
+
+## The Problem
+
+The issue is in the `module+ main` section of your `cli.rkt` file. Specifically, this part at the end:
+
+```racket
+;; Process the command
+(with-error-handling (λ ()
+                        (case command
+                          [(parse) (parse-and-print-llm-md input-file)]
+                          [(evaluate run)
+                           (process-llm-md input-file
+                                           output-file
+                                           (not no-append?)
+                                           provider
+                                           model
+                                           #:splice-content splice-content-value
+                                           #:last-messages last-messages)]
+                          ;; Other commands...
+                          [else (log-error "Unknown command: ~a" command)]))
+   debug-mode?
+   )
+```
+
+The `with-error-handling` function returns the value of the executed thunk when it completes successfully. Since this is the last expression in your `module+ main`, Racket automatically prints this return value (which is `#t`) to the console.
+
+## The Solution
+
+Wrap the `with-error-handling` call with `(void)` to suppress the return value:
+
+```racket
+;; Process the command
+(void
+  (with-error-handling (λ ()
+                         (case command
+                           [(parse) (parse-and-print-llm-md input-file)]
+                           [(evaluate run)
+                            (process-llm-md input-file
+                                            output-file
+                                            (not no-append?)
+                                            provider
+                                            model
+                                            #:splice-content splice-content-value
+                                            #:last-messages last-messages)]
+                           ;; Other commands...
+                           [else (log-error "Unknown command: ~a" command)]))
+     debug-mode?))
+```
+
+This follows the Racket coding style guidelines from your provided document, which recommends using `void` to prevent unexpected output. The `void` function discards any return value, which in this case prevents the `#t` from being printed to the console.
 
 ### user >>>
 

@@ -1,7 +1,6 @@
 #lang racket
 
 (require racket/contract
-         "../logging.rkt"
          "types.rkt"
          "environment.rkt"
          "utils.rkt")

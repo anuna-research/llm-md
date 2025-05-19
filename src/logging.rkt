@@ -94,7 +94,8 @@
 
   ;; Also set environment variables as fallback for other loggers
   (putenv "PLTSTDERR" (if verbose-logging? "debug error info" "error info"))
-  (putenv "PLTSTDOUT" "none"))
+  (putenv "PLTSTDOUT" "none")
+  (void))
 
 ;; Unit tests
 (module+ test
