@@ -41,5 +41,3 @@ install = "scripts/install.sh"
 pre-commit = "scripts/pre-commit.sh"
 make-docs = "scripts/make-docs.sh"
 release = "scripts/release.sh"
-
-

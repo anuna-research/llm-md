@@ -76,15 +76,12 @@
     ;; Convert dir-path to an absolute path to properly handle relative paths
     (define absolute-path (simplify-path (path->complete-path (string->path dir-path)) #f))
 
-    (log-info "Processing directory for context: ~a" dir-path)
     (log-debug "Absolute path: ~a" (path->string absolute-path))
 
     (unless (directory-exists? absolute-path)
       (log-error "Directory does not exist: ~a" dir-path)
       (display-error (format "Directory does not exist: ~a" dir-path) #f)
       (exit 1))
-
-    (log-info "Creating context from directory: ~a" dir-path)
 
     ;; Get the directory name to use as the top-level section using the absolute path
     (define dir-name (path->string (file-name-from-path absolute-path)))
@@ -98,7 +95,6 @@
     (define structure (scan-directory absolute-path current-dir))
     (log-debug "Formatting context as TOML...")
     (define context-content (format-context-as-toml structure dir-name))
-    (log-info "Context generation completed successfully")
 
     ;; Display the generated context
     (format "### context >>> \n~a\n" context-content)))
