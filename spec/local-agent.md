@@ -340,3 +340,185 @@ For the future implementation with Spritely Goblins:
 ## 8. Conclusion
 
 This implementation plan provides a comprehensive approach to supporting agent chains in our LLM-MD CLI tool. It handles the various agent types, provides proper error handling and resource management, and lays the groundwork for future expansion to remote agents using Spritely Goblins. The changes focus on modifying `process-llm-md-ast` in `cli.rkt` to examine the last message's agent chain and route messages accordingly.
+
+
+# Enhanced Agent-Chains Implementation Plan with LLM-MD File Support
+
+## Overview
+
+Building on the initial agent-chains implementation, I'll add support for using LLM-MD files as agents, allowing for modular, reusable agent definitions both locally and remotely.
+
+## Extended Agent Types
+
+An agent can now be any one of:
+
+1. A model/provider defined in the context (e.g., `opus = "urn:llm:anthropic:claude-3-opus-20240229"`)
+2. A LLM-MD URN (e.g., `"urn:llm:anthropic:claude-3-7-sonnet-20250219"`)
+3. A URL resolving to a valid LLM-MD file (e.g., `"https://example.com/agents/researcher.md"`)
+4. A local path to a valid LLM-MD file (e.g., `"./agents/researcher.md"`)
+5. The default model (specified as `assistant` or left blank)
+6. A variable reference to one of the above (e.g., `@expert_agent`)
+
+## Implementation Approach
+
+### 1. Enhanced Agent Detection and Resolution
+
+Modify the agent resolution system to detect different agent types:
+
+```racket
+(define (resolve-agent agent-ref env)
+  (cond
+    ;; Variable reference (e.g., @expert)
+    [(variable-reference? agent-ref)
+     (resolve-agent (lookup-variable (variable-name agent-ref) env) env)]
+    
+    ;; Direct URN (e.g., urn:llm:anthropic:claude-3-opus)
+    [(llm-urn-string? agent-ref) 
+     (make-model-agent agent-ref)]
+    
+    ;; Local file path (e.g., ./agents/researcher.md)
+    [(local-file-path? agent-ref)
+     (make-file-agent agent-ref #:local? #t)]
+    
+    ;; URL (e.g., https://example.com/agents/researcher.md)
+    [(url-string? agent-ref)
+     (make-file-agent agent-ref #:local? #f)]
+    
+    ;; Named agent from context (resolve from environment)
+    [(string? agent-ref)
+     (resolve-agent (lookup-variable (format "agent:~a" agent-ref) env '()) env)]
+    
+    ;; Default fallback
+    [else (make-model-agent (lookup-variable "model" env))]))
+```
+
+### 2. File-Based Agent Processing
+
+Add support for processing LLM-MD files as agents:
+
+```racket
+(define (process-file-agent agent-path conversation)
+  (define file-content
+    (if (local-file-path? agent-path)
+        (file->string (resolve-file-path agent-path))
+        (fetch-url-content agent-path)))
+  
+  ;; Format conversation for splicing
+  (define conversation-text 
+    (format-conversation-for-splice conversation))
+  
+  ;; Process the agent file with the conversation as input
+  (process-llm-md-string file-content #:splice-content conversation-text))
+```
+
+### 3. Message Splicing Implementation
+
+Create a function to format the conversation for splicing into agent files:
+
+```racket
+(define (format-conversation-for-splice conversation)
+  (string-join
+   (for/list ([msg (conversation-messages conversation)])
+     (format "### ~a >>>\n\n~a"
+             (string-titlecase (hash-ref msg 'role))
+             (format-mixed-content (hash-ref msg 'content))))
+   "\n\n"))
+```
+
+### 4. Agent Chain Processing with File Support
+
+Update the sequential chain processing to handle file-based agents:
+
+```racket
+(define (process-sequential-chain agents conversation env)
+  (let loop ([remaining-agents agents]
+             [current-conv conversation])
+    (if (null? remaining-agents)
+        current-conv  ;; Final result
+        (let* ([agent (car remaining-agents)]
+               [resolved-agent (resolve-agent agent env)]
+               [next-conv 
+                (cond
+                  [(file-agent? resolved-agent)
+                   (process-file-agent 
+                     (file-agent-path resolved-agent) 
+                     current-conv)]
+                  [(model-agent? resolved-agent)
+                   (process-model-agent 
+                     (model-agent-urn resolved-agent) 
+                     current-conv)]
+                  [else current-conv])])
+          (loop (cdr remaining-agents) next-conv)))))
+```
+
+### 5. Context and Variable Handling
+
+Implement a mechanism to handle context variables when processing file-based agents:
+
+- By default, file-based agents have their own isolated context
+- Add an option to pass specific variables from the parent context:
+
+```racket
+;; In context.toml
+[agent_context_options]
+pass_variables = ["api_key", "system_defaults", "user_preferences"]
+```
+
+### 6. Security Considerations
+
+Add security measures for remote file processing:
+
+```racket
+(define (fetch-url-content url)
+  (with-handlers ([exn:fail:network? 
+                   (λ (e) 
+                     (log-error "Failed to fetch agent URL: ~a" url)
+                     (raise e))])
+    (define timeout-seconds 10)
+    (define port (with-timeout timeout-seconds (get-pure-port (string->url url))))
+    (define content (port->string port))
+    (close-input-port port)
+    content))
+```
+
+## Implementation Into Existing Code
+
+### Agent Definition in Context
+
+```toml
+# Default model
+model = "urn:llm:anthropic:claude-3-7-sonnet-20250219"
+
+# Model-based agents
+opus = "urn:llm:anthropic:claude-3-opus-20240229"
+gpt4 = "urn:llm:openai:gpt-4"
+
+# File-based agents
+researcher = "./agents/researcher.md"
+coder = "https://example.com/agents/coder.md"
+```
+
+### Message Syntax Examples
+
+```
+## user >>> researcher
+Research quantum computing advances in 2024.
+
+## user >>> researcher >>> opus
+Research quantum computing, then have Claude Opus analyze the findings.
+
+## user >>> (researcher >>> coder)
+Research quantum computing, then have the result passed to the coding agent.
+```
+
+## Testing Strategy
+
+Add test cases for:
+1. Local file-based agents
+2. Remote URL-based agents
+3. Mixed chains with model and file agents
+4. Error handling for missing or invalid agent files
+
+## Conclusion
+
+This enhanced implementation plan provides a powerful mechanism for creating modular, reusable agents using LLM-MD files. By supporting local files and remote URLs, users can create a library of specialized agents that can be composed into complex chains, enabling sophisticated conversation flows and agent collaboration.
