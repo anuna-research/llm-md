@@ -54,7 +54,7 @@ example, `-h-` is the same as `-h –`.
 To build the executable from source:
 ```racket
 raco pkg update -a && raco pkg install --auto --no-docs
-raco exe -o llm-md main.rkt                            
+raco exe -o llm-md cli.rkt                             
 ```
 **Git repo:**
 [https://codeberg.org/anuna/llm-md](https://codeberg.org/anuna/llm-md)
@@ -3943,7 +3943,7 @@ This module requires:
 ### 5.8. llm-md file creation wizard
 
 ```racket
- (require "src/llms/wizard.rkt") package: [llm-md](https://pkgs.racket-lang.org/package/llm-md)
+ (require "src/llms/wizard.rkt") package: [base](https://pkgs.racket-lang.org/package/base)
 ```
 
 The wizard module provides functionality for creating new LLM-MD files,

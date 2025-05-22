@@ -77,7 +77,7 @@ Multiple single-letter switches can be combined after one -. For
 Build Instructions:
 To build the executable from source:
   raco pkg update -a && raco pkg install --auto --no-docs
-    raco exe -o llm-md main.rkt                            
+    raco exe -o llm-md cli.rkt                             
 Git repo:
   https://codeberg.org/anuna/llm-md
 
@@ -3423,7 +3423,7 @@ This module requires:
 
 5.8. llm-md file creation wizard
 
- (require "src/llms/wizard.rkt") package: llm-md
+ (require "src/llms/wizard.rkt") package: base
 
 The wizard module provides functionality for creating new LLM-MD files,
 either programmatically or through an interactive command-line
