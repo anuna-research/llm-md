@@ -13,6 +13,7 @@
          "../llms/api.rkt"
          "../parser/ast.rkt"
          "../parser/parser.rkt"
+         "interpreter.rkt"
          "evaluation.rkt"
          "constants.rkt"
          "environment.rkt")
@@ -296,7 +297,8 @@
           (make-hash)))))
 
 ;; @function apply-changes-from-conversation
-;; @description Extracts and applies patches from the last message in a conversation
+;; @description Extracts and applies patches from the first message with patch delimiters,
+;;              starting from the last message and walking backwards
 ;; @param file-path path-string? The conversation file
 ;; @returns void?
 (define (apply-changes-from-conversation file-path)
@@ -310,28 +312,52 @@
     (define-values (ast start-pos end-pos)
       (with-input-from-file file-path (lambda () (parse-llm-md (current-input-port)))))
 
-    ;; Create environment and evaluate to get conversation
-    (define env (make-environment))
-    (define conv (evaluate-llm-md ast env))
+    (log-info "Apply changes!")
 
-    ;; Get the last assistant message content
-    (let ([message-content (get-last-message-content conv)])
-      (if (string=? message-content "")
-          (log-error "No assistant message found in ~a" file-path)
-          (let ([diffs (extract-diffs-from-message message-content)])
-            (if (null? diffs)
-                (log-error "No patches found in the last message")
-                (begin
-                  (log-info "Found ~a patches in the message" (length diffs))
-                  (for ([diff-pair diffs])
-                    (let ([target-file (car diff-pair)]
-                          [diff-content (cdr diff-pair)])
-                      (log-info "Applying patch to ~a" target-file)
-                      (if (apply-patch diff-content target-file)
-                          (begin
-                            (log-info "Successfully applied patch to ~a" target-file)
-                            (save-applied-patch file-path target-file diff-content))
-                          (log-error "Failed to apply patch to ~a" target-file)))))))))))
+    ;; Get messages from AST, filtering out context messages
+    (define messages (filter (lambda (msg) (not (context-message? msg))) (llm-md-file-messages ast)))
+
+    ;; Reverse messages to walk backwards from the end
+    (define reversed-messages (reverse messages))
+
+    ;; Helper to extract text content from a message
+    (define (extract-text-from-message msg)
+      (cond
+        [(agent-message? msg)
+         ;; Concatenate all text-content items in the message
+         (string-join (filter-map (lambda (item)
+                                    (cond
+                                      [(text-content? item) (text-content-text item)]
+                                      [(string-text? item) (string-text-text item)]
+                                      [else #f]))
+                                  (agent-message-content msg))
+                      "")]
+        [else ""]))
+
+    ;; Find the first message with patch delimiters
+    (define patch-message-text
+      (for/first ([msg reversed-messages]
+                  #:when (let ([text (extract-text-from-message msg)])
+                           (regexp-match? PATCH_REGEX text)))
+        (extract-text-from-message msg)))
+
+    (if patch-message-text
+        (let ([diffs (extract-diffs-from-message patch-message-text)])
+          (if (null? diffs)
+              (log-error "No valid patches found in message with delimiters")
+              (begin
+                (log-info "Found ~a patches in the message" (length diffs))
+                (for ([diff-pair diffs])
+                  (let ([target-file (car diff-pair)]
+                        [diff-content (cdr diff-pair)])
+                    (log-info "Applying patch to ~a" target-file)
+                    (log-info "Diff ~a" diff-content)
+                    (if (apply-patch diff-content target-file)
+                        (begin
+                          (log-info "Successfully applied patch to ~a" target-file)
+                          (save-applied-patch file-path target-file diff-content))
+                        (log-error "Failed to apply patch to ~a" target-file)))))))
+        (log-error "No messages with patch delimiters found in ~a" file-path))))
 
 ;; @function revert-changes-from-conversation
 ;; @description Reverts patches applied from a conversation
