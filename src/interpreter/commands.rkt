@@ -5,6 +5,7 @@
          racket/string
          racket/system
          racket/port
+         racket/exn
          "../logging.rkt"
          "types.rkt"
          "environment.rkt"
@@ -190,7 +191,7 @@
 ;; @param value [string?] File path or string content
 ;; @return [string?] File content or the original string
 ;; @desc Reads file content if value is a valid file path
-(define (read-file-content value #:add-line-numbers? [add-line-numbers? #f])
+(define (read-file-content value #:add-line-numbers? [add-line-numbers? #t])
   (with-handlers ([exn:fail? (λ (e)
                                (log-error "read-file-content: Error reading file: ~a\n"
                                           (exn-message e))
@@ -207,21 +208,24 @@
        (if file-path
            (with-handlers ([exn:fail? (λ (e)
                                         (log-error "read-file-content: Error reading file: ~a\n"
-                                                   (exn-message e))
+                                                   (exn->string e))
                                         #f)])
              (define content (file->string file-path))
              (log-debug "read-file-content: Successfully read ~a characters from ~a\n"
                         (string-length content)
                         file-path)
              ;; Add file metadata as prefix to content
-             (string-append (format "From ~a:\n" file-path) content))
+             (string-append (format "From ~a:\n" file-path)
+                            (if add-line-numbers?
+                                (add-line-numbers content)
+                                content)))
            (begin
              ;; Change from log-debug to log-error for visibility
              (log-error "File not found: ~a\n" value)
              ;; Return a formatted error message instead of the original value
              (format "ERROR: File not found: ~a" value)))])))
 
-;; @function add-line-numbers
+; @function add-line-numbers
 ;; @description Adds line numbers to content
 ;; @param content [string?] Content to add line numbers to
 ;; @return [string?] Content with line numbers
@@ -230,10 +234,11 @@
   (define max-line-num (length lines))
   (define padding (string-length (number->string max-line-num)))
 
-  (string-join (for/list ([line lines]
-                          [line-num (in-naturals 1)])
-                 (format "~a | ~a" (string-append (number->string line-num) padding) line))
-               "\n"))
+  (string-join
+   (for/list ([line lines]
+              [line-num (in-naturals 1)])
+     (format "~a | ~a" (~a line-num #:width padding #:align 'right #:pad-string " ") line))
+   "\n"))
 
 ;; @function patch-exempt?
 ;; @description Checks if a file should be exempt from line numbering in patch mode

@@ -6,7 +6,7 @@
 
 <div align="center">
   <img src="./LLM-MD_Logo_Stacked_RGB_Blk.png" alt="llm-md logo" width="250px">
-  <p><em>Define AI agent conversations as version-controlled, plain text workflows</em></p>
+  <p><em>Design, version, and orchestrate AI agent conversations with the simplicity of markdown</em></p>
 </div>
 
 ## Overview
