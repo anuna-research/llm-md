@@ -417,6 +417,7 @@
   (displayln "  create    Wizard to generate a new llm-md file")
   (displayln "  create context   Generate context from directory structure")
   (displayln "  apply     Apply code changes from an assistant's response")
+  (displayln "  patch     Alias for 'apply' - apply code changes from a response")
   (displayln "  revert    Revert code changes previously applied with 'apply'")
   (displayln "  update    Update to the latest version")
   (displayln "  version   Display the current version")
@@ -676,52 +677,70 @@
     (set! command (if parse-only? 'parse 'evaluate)))
 
   ;; Process the command
-  (with-error-handling (λ ()
-                         (case command
-                           [(parse) (parse-and-print-llm-md input-file)]
-                           [(evaluate run)
-                            (process-llm-md input-file
-                                            output-file
-                                            (not no-append?)
-                                            provider
-                                            model
-                                            #:splice-content splice-content-value
-                                            #:last-messages last-messages)]
-                           [(create)
-                            ;; Regular create command
-                            (begin
-                              (when model
-                                (log-info "Using model: ~a\n" model))
-                              (when template
-                                (log-info "Using template: ~a\n" template))
-                              (create-llm-md-file/interactive input-file #:template template))]
+  (with-error-handling
+   (λ ()
+     (case command
+       [(parse) (parse-and-print-llm-md input-file)]
+       [(evaluate run)
+        ;; Check if patch mode is enabled in context
+        (define-values (ast start-pos end-pos)
+          (with-input-from-file input-file (λ () (parse-llm-md (current-input-port)))))
 
-                           [(create-context)
-                            ;; Handle create context subcommand
-                            (if context-dirs
-                                (displayln (string-append* (map handle-create-context-command
-                                                                context-dirs)))
-                                (begin
-                                  (log-error "Directory path required for 'create context' command")
-                                  (exit 1)))]
+        (define context-msg
+          (let ([contexts (filter context-message? (llm-md-file-messages ast))])
+            (and (pair? contexts) (first contexts))))
 
-                           [(apply)
-                            (when use-fuzzy-patch?
-                              (fuzzy-patch? #t))
-                            (when input-file
-                              (apply-changes-from-conversation input-file))]
-                           [(revert)
-                            (when use-fuzzy-patch?
-                              (fuzzy-patch? #t))
-                            (if (and (pair? remaining-args) (file-exists? (car remaining-args)))
-                                (revert-changes-from-conversation input-file (car remaining-args))
-                                (revert-changes-from-conversation input-file))]
-                           [(validate)
-                            (when (validate-llm-md input-file)
-                              (exit 0))
-                            (exit 1)]
-                           [else (log-error "Unknown command: ~a" command)]))
-                       debug-mode?))
+        ;; Set patch mode if enabled in context
+        (when (and context-msg
+                   (let ([patch-value
+                          (get-hash-value (context-message-toml-data context-msg) "patch" #f)])
+                     (equal? patch-value #t)))
+          (patch-mode? #t))
+
+        (process-llm-md input-file
+                        output-file
+                        (not no-append?)
+                        provider
+                        model
+                        #:splice-content splice-content-value
+                        #:last-messages last-messages)]
+       [(create)
+        ;; Regular create command
+        (begin
+          (when model
+            (log-info "Using model: ~a\n" model))
+          (when template
+            (log-info "Using template: ~a\n" template))
+          (create-llm-md-file/interactive input-file #:template template))]
+
+       [(create-context)
+        ;; Handle create context subcommand
+        (if context-dirs
+            (displayln (string-append* (map handle-create-context-command context-dirs)))
+            (begin
+              (log-error "Directory path required for 'create context' command")
+              (exit 1)))]
+
+       [(apply)
+        (when use-fuzzy-patch?
+          (fuzzy-patch? #t))
+        ;; Set patch mode when using apply/patch command
+        (patch-mode? #t)
+        (when input-file
+          (apply-changes-from-conversation input-file))]
+
+       [(revert)
+        (when use-fuzzy-patch?
+          (fuzzy-patch? #t))
+        (if (and (pair? remaining-args) (file-exists? (car remaining-args)))
+            (revert-changes-from-conversation input-file (car remaining-args))
+            (revert-changes-from-conversation input-file))]
+       [(validate)
+        (when (validate-llm-md input-file)
+          (exit 0))
+        (exit 1)]
+       [else (log-error "Unknown command: ~a" command)]))
+   debug-mode?))
 
 (module+ test
   (require rackunit)
@@ -808,6 +827,7 @@
                                         "validate"
                                         "help"
                                         "create"
+                                        "patch"
                                         "apply"
                                         "revert"
                                         "version"

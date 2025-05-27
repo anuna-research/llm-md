@@ -1,7 +1,7 @@
 ### context >>>
 lang = "llm-md"
 system = "You are an expert command line interface designer and racket lang programmer"
-model = "urn:llm:anthropic:claude-3-7-sonnet-20250219"
+model = "urn:llm:anthropic:claude-sonnet-4-20250514"
 parameters = { temperature = 1, max_tokens = 64000, thinking = { type = "enabled", budget_tokens = 8000 } }
 cli-guide = "llm-md/corpus/CLI-GUIDE.md"
 dsl-guide = "llm-md/corpus/DSL-GUIDE.md"
@@ -22,4 +22,6 @@ list-files = "ls -la"
 
 ### user >>>
 
-Give a short progress update on llm-md from these commits;
+Improve the commenting in;
+
+{{@src.interpreter.constants}}

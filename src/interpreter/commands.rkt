@@ -2,6 +2,7 @@
 
 (require racket/contract
          racket/match
+         racket/string
          racket/system
          racket/port
          "../logging.rkt"
@@ -189,7 +190,7 @@
 ;; @param value [string?] File path or string content
 ;; @return [string?] File content or the original string
 ;; @desc Reads file content if value is a valid file path
-(define (read-file-content value)
+(define (read-file-content value #:add-line-numbers? [add-line-numbers? #f])
   (with-handlers ([exn:fail? (λ (e)
                                (log-error "read-file-content: Error reading file: ~a\n"
                                           (exn-message e))
@@ -219,6 +220,31 @@
              (log-error "File not found: ~a\n" value)
              ;; Return a formatted error message instead of the original value
              (format "ERROR: File not found: ~a" value)))])))
+
+;; @function add-line-numbers
+;; @description Adds line numbers to content
+;; @param content [string?] Content to add line numbers to
+;; @return [string?] Content with line numbers
+(define (add-line-numbers content)
+  (define lines (string-split content "\n"))
+  (define max-line-num (length lines))
+  (define padding (string-length (number->string max-line-num)))
+
+  (string-join (for/list ([line lines]
+                          [line-num (in-naturals 1)])
+                 (format "~a | ~a" (string-append (number->string line-num) padding) line))
+               "\n"))
+
+;; @function patch-exempt?
+;; @description Checks if a file should be exempt from line numbering in patch mode
+;; @param file-path [path-string?] File path to check
+;; @return [boolean?] True if file should be exempt
+(define (patch-exempt? file-path)
+  (define exempt-extensions '(".jpg" ".png" ".gif" ".pdf" ".zip" ".bin"))
+  (define extension (path-get-extension file-path))
+  (if extension
+      (member (string-downcase (bytes->string/utf-8 extension)) exempt-extensions)
+      #f))
 
 (define (read-folder-content hash-data [prefix ""])
   (with-handlers ([exn:fail? (λ (e)

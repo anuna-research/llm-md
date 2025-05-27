@@ -25,6 +25,7 @@
          "interpreter.rkt" ; Provides interpret-message, interpret-agent-chain, etc.
          "../llms/api.rkt" ; Defines conversation struct, conversation? predicate, and make-conversation
          "../llms/custom-providers.rkt"
+         "constants.rkt"
          "environment.rkt" ; Provides environment? and make-environment
          "types.rkt" ; Provides type predicates
          "utils.rkt")
@@ -143,6 +144,34 @@
        (let ([contexts (filter context-message? (llm-md-file-messages ast))])
          (and (pair? contexts) (first contexts))))
 
+     ;; Check if patch mode is enabled in context variables
+     (define patch-mode-enabled?
+       (let ([patch-value
+              (get-hash-value (and context-msg (context-message-toml-data context-msg)) "patch" #f)])
+         patch-value))
+
+     ;; Get base system message
+     (define base-system-msg
+       (if context-msg
+           (let ([toml-data (context-message-toml-data context-msg)])
+             (log-debug "TOML data: ~a" toml-data)
+
+             (define system-value (get-hash-value toml-data "system" ""))
+             (define system-message-value (get-hash-value toml-data "system_message" ""))
+
+             (cond
+               [(and (string? system-value) (not (string=? system-value ""))) system-value]
+               [(and (string? system-message-value) (not (string=? system-message-value "")))
+                system-message-value]
+               [else default-system-message]))
+           default-system-message))
+
+     ;; Add patch directive if in patch mode
+     (define system-msg
+       (if patch-mode-enabled?
+           (string-append base-system-msg "\n\n" patch-mode-directive)
+           base-system-msg))
+
      ;; Helper function to safely get a value from a hash with either string or symbol keys
      (define (get-hash-value hash key default)
        (cond
@@ -166,12 +195,11 @@
      (log-debug "Loading global configuration")
      (define global-config (read-global-config))
      (for ([(key value) (in-hash global-config)])
-       (define var-name
-         (if (symbol? key)
-             (symbol->string key)
-             key))
-       (log-debug "Setting global variable: ~a = ~a" var-name value)
-       (set-variable! var-name value ctx-env))
+       (let ([var-name (if (symbol? key)
+                           (symbol->string key)
+                           key)])
+         (log-debug "Setting global variable: ~a = ~a" var-name value)
+         (set-variable! var-name value ctx-env)))
 
      ;; 2. Load context files if specified (medium priority)
      (when context-msg
@@ -212,22 +240,6 @@
              (path->string (simplify-path (string->path root-dir) #f))))
        ;; Set the parameter for the whole application
        (current-root-directory absolute-root-dir))
-
-     ;; Continue with existing system message extraction and processing
-     (define system-msg
-       (if context-msg
-           (let ([toml-data (context-message-toml-data context-msg)])
-             (log-debug "TOML data: ~a" toml-data)
-
-             (define system-value (get-hash-value toml-data "system" ""))
-             (define system-message-value (get-hash-value toml-data "system_message" ""))
-
-             (cond
-               [(and (string? system-value) (not (string=? system-value ""))) system-value]
-               [(and (string? system-message-value) (not (string=? system-message-value "")))
-                system-message-value]
-               [else default-system-message]))
-           default-system-message))
 
      ;; The rest of the original function remains unchanged...
      (when context-msg
