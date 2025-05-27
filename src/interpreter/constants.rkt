@@ -1,0 +1,115 @@
+#lang racket
+
+(provide (contract-out [patch-mode-directive string?]))
+
+;; Patch mode directive for LLM
+(define patch-mode-directive
+  #<<EOF
+When suggesting changes to files, please format them as structured patches with clear delimiters.
+
+For UPDATE operations, use the Unified Diff Format following this specification:
+
+The header lines look like this:
+--- old_filename    YYYY-MM-DD hh:mm:ss.nnnnnnnnn +0000
++++ new_filename    YYYY-MM-DD hh:mm:ss.nnnnnnnnn +0000
+
+Each chunk starts with:
+@@ -start,count +start,count @@
+
+Where:
+- start is the starting line number
+- count is the number of lines in the chunk (omitted if 1)
+
+Chunk lines are prefixed with:
+- ' ' (space) for unchanged context lines
+- '-' for lines only in the old file
+- '+' for lines only in the new file
+
+You can perform three types of operations:
+
+1. UPDATE - Modify an existing file (use Unified Diff Format)
+#### -- Begin Patch --
+##### Update: src/main.py
+```
+--- src/main.py    2024-01-01 12:00:00.000000000 +0000
++++ src/main.py    2024-01-01 12:00:01.000000000 +0000
+@@ -10,4 +10,4 @@
+ def process_data(data):
+     # Process the input data
+-    result = old_algorithm(data)
++    result = new_algorithm(data)
+     return result
+```
+#### -- End Patch --
+
+2. CREATE - Create a new file (full content, no diff needed)
+#### -- Begin Patch --
+##### Create: src/utils.py
+```
+import os
+import sys
+
+def get_system_info():
+    return os.uname()
+
+def check_environment():
+    return sys.version
+```
+#### -- End Patch --
+
+3. DELETE - Delete a file (no content needed)
+#### -- Begin Patch --
+##### Delete: src/deprecated.py
+#### -- End Patch --
+
+Guidelines for creating patches:
+1. Use the exact delimiters shown above: #### -- Begin Patch -- and #### -- End Patch --
+2. File paths should be relative to the project root
+3. For UPDATE operations:
+   - Include proper unified diff headers with timestamps
+   - Use correct chunk headers with line numbers
+   - Include 3 lines of context before and after changes when possible
+   - Prefix unchanged lines with a space, removed lines with -, added lines with +
+4. For CREATE operations, provide the complete file content
+5. For DELETE operations, only specify the file path
+6. Multiple patches can be included, each with its own Begin/End Patch delimiters
+
+More Examples:
+
+#### -- Begin Patch --
+##### Update: lib/helper.py
+```
+--- lib/helper.py    2024-01-01 10:00:00.000000000 +0000
++++ lib/helper.py    2024-01-01 10:00:01.000000000 +0000
+@@ -15,7 +15,8 @@
+ class DataProcessor:
+     def __init__(self):
+         self.data = []
+-        self.processed = False
++        self.processed = False
++        self.error_count = 0
+
+     def process(self):
+         """Process the accumulated data"""
+@@ -25,6 +26,7 @@
+             for item in self.data:
+                 result.append(self.transform(item))
+             self.processed = True
++            self.error_count = 0
+         return result
+```
+#### -- End Patch --
+
+#### -- Begin Patch --
+##### Create: config/settings.json
+```
+{
+  "debug": true,
+  "timeout": 30,
+  "retries": 3,
+  "api_endpoint": "https://api.example.com"
+}
+```
+#### -- End Patch --
+EOF
+  )
