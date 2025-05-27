@@ -160,12 +160,12 @@
 (define (apply-patch diff target-file)
   (log-info "Applying patch to ~a" target-file)
 
-  (let ([patch-file (make-temporary-file "llm-md-patch-~a.diff")])
+  (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
     (with-output-to-file patch-file (lambda () (display diff)) #:exists 'replace)
 
     (let* ([cmd (if (fuzzy-patch?)
-                    (format "git apply --ignore-whitespace --3way ~a" (path->string patch-file))
-                    (format "git apply --ignore-whitespace ~a" (path->string patch-file)))]
+                    (format "git apply --whitespace=fix --3way ~a" (path->string patch-file))
+                    (format "git apply --whitespace=fix ~a" (path->string patch-file)))]
            [_ (log-debug "Executing: ~a" cmd)]
            [result (system/exit-code cmd)])
 
@@ -182,7 +182,7 @@
 (define (revert-patch diff target-file)
   (log-info "Reverting patch to ~a" target-file)
 
-  (let ([patch-file (make-temporary-file "llm-md-patch-~a.diff")])
+  (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
     (with-output-to-file patch-file (lambda () (display diff)) #:exists 'replace)
 
     (let* ([cmd (if (fuzzy-patch?)

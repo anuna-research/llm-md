@@ -14,6 +14,7 @@
          format-mixed-content
          current-root-directory
          resolve-file-path
+         get-hash-value
          (contract-out [format-error-message (-> (or/c exn? string?) boolean? string?)]
                        [display-error (-> (or/c exn? string?) boolean? void?)]
                        [with-error-handling (-> (-> any) boolean? any)]
@@ -37,6 +38,17 @@
 
 ;; Parameter for current root directory (defaults to current directory)
 (define current-root-directory (make-parameter (current-directory)))
+
+;; Helper function to safely get a value from a hash with either string or symbol keys
+(define (get-hash-value hash key default)
+  (cond
+    [(not hash) default]
+    [(hash-has-key? hash key) (hash-ref hash key)]
+    [(and (string? key) (hash-has-key? hash (string->symbol key)))
+     (hash-ref hash (string->symbol key))]
+    [(and (symbol? key) (hash-has-key? hash (symbol->string key)))
+     (hash-ref hash (symbol->string key))]
+    [else default]))
 
 ;; @function resolve-file-path
 ;; @description Resolves a file path considering both root directory and current directory

@@ -5,7 +5,7 @@
          "types.rkt"
          "environment.rkt"
          "utils.rkt"
-         "../logging.rkt") ;; Added logging module
+         "../logging.rkt")
 
 (provide (contract-out [make-execution-context
                         (->* (string?) ((or/c execution-context? #f)) execution-context?)]

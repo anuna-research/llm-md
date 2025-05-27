@@ -172,17 +172,6 @@
            (string-append base-system-msg "\n\n" patch-mode-directive)
            base-system-msg))
 
-     ;; Helper function to safely get a value from a hash with either string or symbol keys
-     (define (get-hash-value hash key default)
-       (cond
-         [(not hash) default]
-         [(hash-has-key? hash key) (hash-ref hash key)]
-         [(and (string? key) (hash-has-key? hash (string->symbol key)))
-          (hash-ref hash (string->symbol key))]
-         [(and (symbol? key) (hash-has-key? hash (symbol->string key)))
-          (hash-ref hash (symbol->string key))]
-         [else default]))
-
      ;; Get the environment from the current execution context
      (define ctx-env (execution-context-variables (current-execution-context)))
 

@@ -1,8 +1,20 @@
 #lang racket
 
-(provide (contract-out [patch-mode-directive string?]))
+;; This module defines constants used by the interpreter, particularly
+;; instructions and directives for interacting with Large Language Models (LLMs).
 
-;; Patch mode directive for LLM
+;; It centralizes common strings and settings to ensure consistency across
+;; the application and make updates easier to manage.
+
+(provide ;; String containing instructions for the LLM on how to format code patches
+         ;; in a standardized way that can be parsed and applied by the system.
+         (contract-out [patch-mode-directive string?]))
+
+;; Patch mode directive for LLM.
+;; This multi-paragraph instruction guides the LLM on how to properly format
+;; file modifications as structured patches with unified diff format.
+;; It includes detailed examples for UPDATE, CREATE, and DELETE operations
+;; along with formatting guidelines to ensure the output can be reliably parsed.
 (define patch-mode-directive
   #<<EOF
 When suggesting changes to files, please format them as structured patches with clear delimiters.
@@ -10,10 +22,10 @@ When suggesting changes to files, please format them as structured patches with 
 For UPDATE operations, use the Unified Diff Format following this specification:
 
 The header lines look like this:
---- old_filename    YYYY-MM-DD hh:mm:ss.nnnnnnnnn +0000
-+++ new_filename    YYYY-MM-DD hh:mm:ss.nnnnnnnnn +0000
+--- ./old_filename    YYYY-MM-DD hh:mm:ss.nnnnnnnnn +0000
++++ ./new_filename    YYYY-MM-DD hh:mm:ss.nnnnnnnnn +0000
 
-Each chunk starts with:
+Each chunk starts with:ls
 @@ -start,count +start,count @@
 
 Where:
@@ -29,10 +41,10 @@ You can perform three types of operations:
 
 1. UPDATE - Modify an existing file (use Unified Diff Format)
 #### -- Begin Patch --
-##### Update: src/main.py
+##### Update: ./src/main.py
 ```
---- src/main.py    2024-01-01 12:00:00.000000000 +0000
-+++ src/main.py    2024-01-01 12:00:01.000000000 +0000
+--- ./src/main.py    2024-01-01 12:00:00.000000000 +0000
++++ ./src/main.py    2024-01-01 12:00:01.000000000 +0000
 @@ -10,4 +10,4 @@
  def process_data(data):
      # Process the input data
@@ -44,7 +56,7 @@ You can perform three types of operations:
 
 2. CREATE - Create a new file (full content, no diff needed)
 #### -- Begin Patch --
-##### Create: src/utils.py
+##### Create: ./src/utils.py
 ```
 import os
 import sys
@@ -59,7 +71,7 @@ def check_environment():
 
 3. DELETE - Delete a file (no content needed)
 #### -- Begin Patch --
-##### Delete: src/deprecated.py
+##### Delete: ./src/deprecated.py
 #### -- End Patch --
 
 Guidelines for creating patches:
@@ -77,10 +89,10 @@ Guidelines for creating patches:
 More Examples:
 
 #### -- Begin Patch --
-##### Update: lib/helper.py
+##### Update: ./lib/helper.py
 ```
---- lib/helper.py    2024-01-01 10:00:00.000000000 +0000
-+++ lib/helper.py    2024-01-01 10:00:01.000000000 +0000
+--- ./lib/helper.py    2024-01-01 10:00:00.000000000 +0000
++++ ./lib/helper.py    2024-01-01 10:00:01.000000000 +0000
 @@ -15,7 +15,8 @@
  class DataProcessor:
      def __init__(self):
@@ -101,7 +113,7 @@ More Examples:
 #### -- End Patch --
 
 #### -- Begin Patch --
-##### Create: config/settings.json
+##### Create: ./config/settings.json
 ```
 {
   "debug": true,
