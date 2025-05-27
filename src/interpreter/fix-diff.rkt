@@ -9,8 +9,8 @@
 
 #|
  @title{Fix Diff Module}
- @author{Racket Implementation}
- @date{2025-01-01}
+ @author{Racket Implementation of https://github.com/David-Factor/fix-diff}
+ @date{2025-05-27}
 
  This module provides functionality to fix line numbers in unified diffs
  by matching context lines with actual file content.
@@ -88,7 +88,7 @@
           (if (string=? clean "") #f clean))
         #f)))
 
-;; Extract hunk content lines
+;; Extract hunk content lines - stop at new file header
 (define (extract-hunk-content indexed-lines)
   (let loop ([lines indexed-lines]
              [content '()])
@@ -96,8 +96,12 @@
       ['() (reverse content)]
       [(cons (list _ line) rest)
        (cond
+         ; Stop if we hit a new file header
+         [(string-prefix? line "--- ") (reverse content)]
+         ; Include diff content lines
          [(or (string-prefix? line "-") (string-prefix? line "+") (string-prefix? line " "))
           (loop rest (cons line content))]
+         ; Stop at any other line
          [else (reverse content)])])))
 
 ;; Fix line numbers for a single hunk
