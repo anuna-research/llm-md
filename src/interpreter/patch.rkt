@@ -16,7 +16,8 @@
          "interpreter.rkt"
          "evaluation.rkt"
          "constants.rkt"
-         "environment.rkt")
+         "environment.rkt"
+         "fix-diff.rkt")
 
 (provide (contract-out [apply-changes-from-conversation (-> path-string? void?)]
                        [revert-changes-from-conversation
@@ -103,14 +104,8 @@
         [filepath (hash-ref patch-hash 'filepath)]
         [contents (hash-ref patch-hash 'contents)])
     (match type
-      ["Update"
-       ; For updates, assume the content is already in diff format
-       (format "diff --git a/~a b/~a\n--- a/~a\n+++ b/~a\n~a"
-               filepath
-               filepath
-               filepath
-               filepath
-               contents)]
+      ; For updates, assume the content is already in diff format
+      ["Update" (format "~a" contents)]
       ["Create"
        ; For creates, generate a diff that adds all lines
        (let ([lines (string-split contents "\n")])
@@ -349,9 +344,9 @@
                 (log-info "Found ~a patches in the message" (length diffs))
                 (for ([diff-pair diffs])
                   (let ([target-file (car diff-pair)]
-                        [diff-content (cdr diff-pair)])
+                        [diff-content (fixdiff (cdr diff-pair))])
                     (log-info "Applying patch to ~a" target-file)
-                    (log-info "Diff ~a" diff-content)
+                    (log-info "Diff \n ~a" diff-content)
                     (if (apply-patch diff-content target-file)
                         (begin
                           (log-info "Successfully applied patch to ~a" target-file)
