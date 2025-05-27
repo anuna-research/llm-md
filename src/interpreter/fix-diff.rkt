@@ -28,7 +28,7 @@
          [_ (validate-all-files lines)]
          [hunks (parse-diff-hunks lines)]
          [fixed-hunks (map fix-hunk-line-numbers hunks)])
-    (reconstruct-diff lines fixed-hunks)))
+    (reconstruct-diff lines fixed-hunks diff-str)))
 
 ;; Validate basic diff format requirements
 (define (validate-basic-format lines)
@@ -46,8 +46,9 @@
         (when (and file (not (file-exists? file)))
           (error (format "File '~a' not found" file)))))))
 
-;; Diff hunk structure
-(struct diff-hunk (file line-index start-line length hunk-lines) #:transparent)
+;; Diff hunk structure - now includes both old and new file info
+(struct diff-hunk (file line-index old-start old-length new-start new-length hunk-lines)
+  #:transparent)
 
 ;; Parse diff into structured hunks
 (define (parse-diff-hunks lines)
@@ -65,21 +66,27 @@
          [(regexp-match #rx"^@@ -([0-9]+),([0-9]+) \\+([0-9]+),([0-9]+) @@" line)
           =>
           (lambda (m)
-            (let* ([start-line (string->number (second m))]
-                   [length (string->number (third m))]
+            (let* ([old-start (string->number (second m))]
+                   [old-length (string->number (third m))]
+                   [new-start (string->number (fourth m))]
+                   [new-length (string->number (fifth m))]
                    [hunk-lines (extract-hunk-content rest)])
-              (loop rest
-                    current-file
-                    (cons (diff-hunk current-file idx start-line length hunk-lines) hunks))))]
+              (loop
+               rest
+               current-file
+               (cons (diff-hunk current-file idx old-start old-length new-start new-length hunk-lines)
+                     hunks))))]
 
          [else (loop rest current-file hunks)])])))
 
 ;; Extract filename from --- header
 (define (extract-filename header)
-  (match (string-split header)
-    [(list _ file _ _)
-     (let ([clean (regexp-replace #rx"^a/" file "")]) (if (string=? clean "") #f clean))]
-    [_ #f]))
+  (let ([parts (string-split header)])
+    (if (>= (length parts) 2)
+        (let* ([file (second parts)]
+               [clean (regexp-replace #rx"^[ab]/" file "")])
+          (if (string=? clean "") #f clean))
+        #f)))
 
 ;; Extract hunk content lines
 (define (extract-hunk-content indexed-lines)
@@ -95,51 +102,47 @@
 
 ;; Fix line numbers for a single hunk
 (define (fix-hunk-line-numbers hunk)
-  (match-define (diff-hunk file line-idx start-line length hunk-lines) hunk)
-
-  ; Early validation for obviously wrong line numbers
-  (when (> start-line 100)
-    (error "Invalid line number in diff"))
+  (match-define (diff-hunk file line-idx old-start old-length new-start new-length hunk-lines) hunk)
 
   ; For files that exist, fix the line number
   (if (and file (file-exists? file))
       (let* ([file-lines (file->lines file)]
              [file-line-count (length file-lines)]
-             [removed-lines (extract-removed-lines hunk-lines)]
-             [actual-line (if (not (empty? removed-lines))
-                              (find-removed-lines-in-file removed-lines file-lines)
-                              start-line)])
-        ; If we found the lines, use that line number
-        (if actual-line
-            (begin
-              ; Validate against actual file length
-              (when (> actual-line (add1 file-line-count))
-                (error "Invalid line number in diff"))
-              (struct-copy diff-hunk hunk [start-line actual-line]))
-            ; If not found, check if the line number is valid
-            (if (> start-line file-line-count)
-                (error "Invalid line number in diff")
-                hunk)))
+             [context-and-removed (extract-context-and-removed-lines hunk-lines)]
+             [actual-line (find-hunk-location context-and-removed file-lines)])
+
+        ; Validate the line number
+        (cond
+          [(and actual-line (> actual-line file-line-count)) (error "Invalid line number in diff")]
+          [(and (not actual-line) (not (empty? (cdr context-and-removed))) (> old-start 100))
+           ; If we can't find the lines and the line number is suspiciously high
+           (error "Invalid line number in diff")]
+          [(and (not actual-line) (not (empty? (cdr context-and-removed))))
+           ; Can't find the lines in the file
+           (error "Invalid line number in diff")]
+          ; Found the correct line number
+          [actual-line (struct-copy diff-hunk hunk [old-start actual-line] [new-start actual-line])]
+          [else hunk]))
       hunk))
 
-;; Extract lines being removed (lines starting with "-")
-(define (extract-removed-lines hunk-lines)
-  (for/list ([line (in-list hunk-lines)]
-             #:when (string-prefix? line "-"))
-    (substring line 1)))
+;; Extract context and removed lines with their relative positions
+(define (extract-context-and-removed-lines hunk-lines)
+  (cons 'context-and-removed
+        (for/list ([line (in-list hunk-lines)]
+                   #:when (or (string-prefix? line "-") (string-prefix? line " ")))
+          (substring line 1))))
 
-;; Find where removed lines actually exist in the file
-(define (find-removed-lines-in-file removed-lines file-lines)
-  (when (empty? removed-lines)
-    #f)
+;; Find where the hunk should be located in the file
+(define (find-hunk-location context-and-removed file-lines)
+  (let ([pattern (cdr context-and-removed)])
+    (when (empty? pattern)
+      #f)
 
-  ; Try to find the sequence of removed lines in the file
-  (let ([first-removed (first removed-lines)])
+    ; Try to find the sequence in the file
     (for/or ([idx (in-naturals 1)]
-             [file-line (in-list file-lines)])
-      (and (string=? file-line first-removed)
-           (sequence-matches? removed-lines file-lines (sub1 idx))
-           idx))))
+             [file-line (in-list file-lines)]
+             #:when (<= idx (- (length file-lines) (length pattern) -1)))
+      (and (sequence-matches? pattern file-lines (sub1 idx)) idx))))
 
 ;; Check if a sequence of lines matches at a given position
 (define (sequence-matches? pattern lines start-idx)
@@ -153,29 +156,27 @@
             (loop p-rest (add1 idx)))])))
 
 ;; Reconstruct the diff with fixed line numbers
-(define (reconstruct-diff original-lines fixed-hunks)
+(define (reconstruct-diff original-lines fixed-hunks original-diff-str)
   (let loop ([lines (map cons (range (length original-lines)) original-lines)]
              [hunks fixed-hunks]
              [result '()])
     (match lines
       ['()
        (let ([joined (string-join (reverse result) "\n")])
-         ; Add trailing newline if the last line isn't empty
-         (if (and (not (empty? result)) (not (string=? (first result) "")))
+         ; Check if original had trailing newline
+         (if (string-suffix? original-diff-str "\n")
              (string-append joined "\n")
              joined))]
       [(cons (cons idx line) rest)
        (let ([matching-hunk (findf (lambda (h) (= (diff-hunk-line-index h) idx)) hunks)])
          (if matching-hunk
-             (loop rest hunks (cons (create-fixed-hunk-header matching-hunk line) result))
+             (loop rest hunks (cons (create-fixed-hunk-header matching-hunk) result))
              (loop rest hunks (cons line result))))])))
 
 ;; Create a fixed hunk header
-(define (create-fixed-hunk-header hunk original-line)
-  (match-define (diff-hunk _ _ start-line length _) hunk)
-  (regexp-replace #rx"@@ -[0-9]+,[0-9]+ \\+[0-9]+,[0-9]+ @@"
-                  original-line
-                  (format "@@ -~a,~a +~a,~a @@" start-line length start-line length)))
+(define (create-fixed-hunk-header hunk)
+  (match-define (diff-hunk _ _ old-start old-length new-start new-length _) hunk)
+  (format "@@ -~a,~a +~a,~a @@" old-start old-length new-start new-length))
 
 ;; Module tests - extensive unit tests based on test fixtures
 (module+ test
