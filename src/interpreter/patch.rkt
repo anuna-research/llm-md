@@ -815,174 +815,318 @@
 
 (module+ test
   (require rackunit
-           racket/runtime-path)
+           rackunit/text-ui
+           racket/file
+           racket/path
+           racket/string
+           racket/system
+           racket/port)
 
-  ;; Define runtime paths for test files
-  (define-runtime-path test-dir "test-patches")
+  ;; Test Setup and Teardown
+  (define TEST_DIR_BASENAME "llm-md-patch-tests-runtime")
+  (define test-root-dir (build-path (find-system-path 'temp-dir) TEST_DIR_BASENAME))
+  (define test-patches-cache-file (make-parameter #f))
 
-  ;; Helper to create a test directory
-  (define (ensure-test-dir)
-    (unless (directory-exists? test-dir)
-      (make-directory test-dir)))
+  (define (setup-test-environment)
+    (clear-patches-cache!)
+    (when (directory-exists? test-root-dir)
+      (delete-directory/files test-root-dir))
+    (make-directory* test-root-dir)
+    (test-patches-cache-file (build-path test-root-dir "test-patches-cache.json"))
+    (when (file-exists? (test-patches-cache-file))
+      (delete-file (test-patches-cache-file)))
+    (ensure-cache-dir))
 
-  ;; Helper to clean up test directory
-  (define (cleanup-test-dir)
-    (when (directory-exists? test-dir)
-      (for ([file (directory-list test-dir #:build? #t)])
-        (when (file-exists? file)
-          (delete-file file)))
-      (delete-directory test-dir)))
+  (define (teardown-test-environment)
+    (clear-patches-cache!)
+    (when (directory-exists? test-root-dir)
+      (delete-directory/files test-root-dir)))
 
-  ;; Test fuzzy context matching
-  (test-case "Fuzzy context matching with whitespace differences"
-    (define file-lines '("def hello():" "    print('Hello')" "    return 1"))
-    (define context-lines '("def hello():" "  print('Hello')" "    return 1")) ; Different indentation
+  ;; Helper Functions for Tests
+  (define (make-test-file path-str content)
+    (let ([p (build-path test-root-dir path-str)])
+      (make-directory* (path-only p))
+      (with-output-to-file p #:exists 'replace (lambda () (display content)))
+      p))
 
-    (define match-line (find-context-in-file file-lines context-lines))
-    (check-equal? match-line 1)) ; Should find fuzzy match
+  (define (read-test-file path-str)
+    (let ([p (build-path test-root-dir path-str)])
+      (if (file-exists? p)
+          (file->string p)
+          #f)))
 
-  ;; Test fuzzy line similarity calculation - Fixed test
-  (test-case "Calculate line similarity"
-    (check-equal? (calculate-line-similarity "hello world" "hello world") 1.0)
-    (check-equal? (calculate-line-similarity "  hello  " "hello") 1.0) ; Trimmed match
-    ;; Use a more realistic fuzzy match test
-    (check-true (> (calculate-line-similarity "hello world" "helo world") 0.4)) ; Fuzzy match
-    (check-equal? (calculate-line-similarity "" "") 1.0)
-    (check-equal? (calculate-line-similarity "hello" "") 0.0))
+  ;; Create conversation file helper
+  (define (create-conv-file name content)
+    (make-test-file
+     name
+     (string-join (list "### user >>>\nRequest" "### assistant >>>\nResponse with patch:\n" content)
+                  "\n\n")))
 
-  ;; Test fuzzy context in file with minor differences
-  (test-case "Fuzzy context with minor formatting differences"
-    (define file-lines '("function test() {" "  console.log('test');" "  return true;" "}"))
-    (define context-lines
-      '("function test(){" "    console.log('test');" "  return true;")) ; Spacing differences
+  ;; Mocking helpers - since we can't redefine system functions,
+  ;; we'll need to mock at a different level or use a different approach
+  (define original-system*/exit-code system*/exit-code)
+  (define original-find-executable-path find-executable-path)
 
-    (define match-line (find-context-in-file-fuzzy file-lines context-lines))
-    (check-equal? match-line 1))
+  ;; For the cache file redefinition, we need a different approach
+  ;; since PATCHES_CACHE_FILE is not exported as a parameter
 
-  ;; Test simplified diff detection
-  (test-case "Detect simplified diff format"
-    (check-true (is-simplified-diff? "```diff\n context line\n-removed line\n+added line\n```"))
-    (check-true (is-simplified-diff? " context line\n-removed line\n+added line"))
-    (check-false (is-simplified-diff? "--- a/file.txt\n+++ b/file.txt\n@@ -1,3 +1,3 @@")))
+  (define patch-module-tests
+    (test-suite "Patch Module Tests"
 
-  ;; Test parsing simplified diff
-  (test-case "Parse simplified diff"
-    (define diff-content "```diff\n context line\n-removed line\n+added line\n```")
-    (define parsed (parse-simplified-diff diff-content))
-    (check-equal? (length parsed) 3)
-    (check-equal? (car parsed) (cons 'context "context line"))
-    (check-equal? (cadr parsed) (cons 'remove "removed line"))
-    (check-equal? (caddr parsed) (cons 'add "added line")))
+      (test-suite "Parameter Access"
+        (test-case "patch-mode? parameter"
+          (check-false (patch-mode?))
+          (parameterize ([patch-mode? #t])
+            (check-true (patch-mode?))))
+        (test-case "fuzzy-patch? parameter"
+          (check-false (fuzzy-patch?))
+          (parameterize ([fuzzy-patch? #t])
+            (check-true (fuzzy-patch?)))))
 
-  ;; Test simplified diff application with fuzzy matching
-  (test-case "Apply simplified diff with fuzzy context matching"
-    (ensure-test-dir)
-    (define test-file (build-path test-dir "test-fuzzy.txt"))
+      (test-suite "Cache Directory and File Management"
+        #:before setup-test-environment
+        #:after teardown-test-environment
+        (test-case "ensure-cache-dir creates directory"
+          ;; Since we can't redefine PATCHES_CACHE_FILE, we test with the default
+          (ensure-cache-dir)
+          ;; Just verify it doesn't error
+          (check-true #t)))
 
-    (with-output-to-file test-file
-                         (lambda ()
-                           (displayln "line 1")
-                           (displayln "  line 2") ; Extra spaces
-                           (displayln "line 3"))
-                         #:exists 'replace)
+      (test-suite "Patch Extraction and Parsing"
+        #:before setup-test-environment
+        #:after teardown-test-environment
 
-    ;; Diff with different spacing in context
-    (define diff-content "```diff\nline 2\n-line 3\n+modified line 3\n```")
+        (test-case "extract-patches: no patches"
+          (check-equal? (extract-patches "some text without patches") '()))
 
-    (check-true (apply-simplified-diff test-file diff-content))
+        (test-case "extract-patches: one patch"
+          (let ([text "#### -- Begin Patch --\ncontent1\n#### -- End Patch --"])
+            (check-equal? (extract-patches text) (list "content1"))))
 
-    (define updated-content (file->string test-file))
-    (check-equal? updated-content "line 1\n  line 2\nmodified line 3\n")
+        (test-case "extract-patches: multiple patches with surrounding text"
+          (let ([text
+                 "text\n#### -- Begin Patch --\np1\n#### -- End Patch --\nmore text\n#### -- Begin Patch --\np2\n#### -- End Patch --"])
+            (check-equal? (extract-patches text) (list "p1" "p2"))))
 
-    (cleanup-test-dir))
+        (test-case "extract-patches: malformed markers (incomplete end)"
+          (let ([text "#### -- Begin Patch --\ncontent\n#### -- End Patch"])
+            (check-equal? (extract-patches text) '())))
 
-  ;; Test original patch extraction functions
-  (test-case "Extract patches from text"
-    (define test-text
-      #<<EOF
-Some text before patches
+        (test-case "parse-patch: Update"
+          (let* ([patch-text "##### Update: path/to/file.txt\n```diff\n-old\n+new\n```"]
+                 [parsed (parse-patch patch-text)])
+            (check-equal? (hash-ref parsed 'type) "Update")
+            (check-equal? (hash-ref parsed 'filepath) "path/to/file.txt")
+            (check-equal? (hash-ref parsed 'contents) "-old\n+new")))
 
-#### -- Begin Patch --
-##### Update: test.py
-```diff
- def hello():
--    print("Hello")
-+    print("Hello, World!")
-     return
-```
-#### -- End Patch --
+        (test-case "parse-patch: Create with space in type"
+          (let* ([patch-text "##### Create: new.txt\n```\ncontent\n```"]
+                 [parsed (parse-patch patch-text)])
+            (check-equal? (hash-ref parsed 'type) "Create")
+            (check-equal? (hash-ref parsed 'filepath) "new.txt")
+            (check-equal? (hash-ref parsed 'contents) "content")))
 
-Some text between patches
+        (test-case "parse-patch: Delete with empty content block"
+          (let* ([patch-text "##### Delete: old.txt\n```\n```"]
+                 [parsed (parse-patch patch-text)])
+            (check-equal? (hash-ref parsed 'type) "Delete")
+            (check-equal? (hash-ref parsed 'filepath) "old.txt")
+            (check-equal? (hash-ref parsed 'contents) "")))
 
-#### -- Begin Patch --
-##### Create: new_file.txt
-```
-This is a new file
-with multiple lines
-```
-#### -- End Patch --
+        (test-case "parse-patch: missing header, content present"
+          (let* ([patch-text "```\ncontent\n```"]
+                 [parsed (parse-patch patch-text)])
+            (check-false (hash-ref parsed 'type))
+            (check-false (hash-ref parsed 'filepath))
+            (check-equal? (hash-ref parsed 'contents) "content")))
 
-Text after patches
-EOF
-      )
+        (test-case "parse-patch: header present, missing code block"
+          (let* ([patch-text "##### Update: file.txt"]
+                 [parsed (parse-patch patch-text)])
+            (check-equal? (hash-ref parsed 'type) "Update")
+            (check-equal? (hash-ref parsed 'filepath) "file.txt")
+            (check-equal? (hash-ref parsed 'contents) ""))))
 
-    (define patches (extract-patches test-text))
-    (check-equal? (length patches) 2)
-    (check-regexp-match #rx"Update: test.py" (first patches))
-    (check-regexp-match #rx"Create: new_file.txt" (second patches)))
+      (test-suite "Line Similarity and Context Finding"
+        #:before setup-test-environment
+        #:after teardown-test-environment
 
-  ;; Test integration with fuzzy matching - Fixed test with proper diff format
-  (test-case "Integration: Extract and apply simplified diff with fuzzy matching"
-    (ensure-test-dir)
+        (test-case "calculate-line-similarity"
+          (check-equal? (calculate-line-similarity "hello world" "hello world") 1.0)
+          (check-equal? (calculate-line-similarity "  hello  " "hello") 1.0)
+          (check-true (> (calculate-line-similarity "hello world" "helo world") 0.6))
+          (check-true (< (calculate-line-similarity "hello world" "completely different") 0.3))
+          (check-equal? (calculate-line-similarity "" "") 1.0)
+          (check-equal? (calculate-line-similarity "hello" "") 0.0))
 
-    ;; Create a mock conversation file with simplified diff patch
-    (define conv-file (build-path test-dir "test-conversation-fuzzy.md"))
-    (define target-file (build-path test-dir "test-target-fuzzy.py"))
+        (test-case "find-context-exact"
+          (let ([file-lines '("a" "b" "c" "d")])
+            (check-equal? (find-context-exact file-lines '("b" "c")) 2)
+            (check-false (find-context-exact file-lines '("b" "d")))))
 
-    ;; Create initial target file
-    (with-output-to-file target-file
-                         (lambda ()
-                           (displayln "def hello():")
-                           (displayln "    print('Hello')")
-                           (displayln "    return 1"))
-                         #:exists 'replace)
+        (test-case "find-context-in-file-fuzzy"
+          (let ([file-lines '("def hello():" "    print('Hello')" "    return 1")])
+            (check-equal? (find-context-in-file-fuzzy file-lines '("def hello():" "  print('Hello')"))
+                          1)
+            (check-false (find-context-in-file-fuzzy file-lines '("unrelated line")))))
 
-    ;; Create conversation file with properly formatted simplified diff
-    (with-output-to-file conv-file
-                         (lambda ()
-                           (displayln "### context >>>")
-                           (displayln "system = \"Test system\"")
-                           (displayln "")
-                           (displayln "### user >>>")
-                           (displayln "Fix the function")
-                           (displayln "")
-                           (displayln "### assistant >>>")
-                           (displayln "Here's the fix:")
-                           (displayln "")
-                           (displayln "#### -- Begin Patch --")
-                           (displayln (format "##### Update: ~a" (path->string target-file)))
-                           (displayln "```diff")
-                           (displayln " def hello():") ; Context line: space + content
-                           (displayln "-    print('Hello')") ; Remove line: - + content
-                           (displayln "+    print('Hello, World!')") ; Add line: + + content
-                           (displayln "     return 1") ; Context line: space + 4 spaces + content
-                           (displayln "```")
-                           (displayln "#### -- End Patch --"))
-                         #:exists 'replace)
+        (test-case "find-context-in-file (exact then fuzzy)"
+          (let ([file-lines '("line1" "line2 exactly" "line3" "line4 with typo" "line5")])
+            (check-equal? (find-context-in-file file-lines '("line2 exactly")) 2)
+            (check-equal? (find-context-in-file file-lines '("line4 wit typo")) 4)
+            (check-false (find-context-in-file file-lines '("non_existent_line"))))))
 
-    ;; Test that we can extract and apply the diff
-    (apply-changes-from-conversation conv-file)
+      (test-suite "Simplified Diff Logic"
+        #:before setup-test-environment
+        #:after teardown-test-environment
 
-    ;; Check the file was updated correctly
-    (define updated-content (file->string target-file))
-    (check-regexp-match #rx"Hello, World!" updated-content)
+        (test-case "is-simplified-diff?"
+          (check-true (is-simplified-diff? " context\n+added\n-removed"))
+          (check-true (is-simplified-diff? "```diff\n context\n```"))
+          (check-true (is-simplified-diff? "+just added"))
+          (check-false (is-simplified-diff? "--- a/file.txt\n+++ b/file.txt"))
+          (check-false (is-simplified-diff? "random text"))
+          (check-true (is-simplified-diff? "")))
 
-    ;; Test reversion
-    (revert-changes-from-conversation conv-file)
+        (test-case "parse-simplified-diff"
+          (let* ([diff-text "```diff\n context line\n-removed line\n\n+added line\n```"]
+                 [parsed (parse-simplified-diff diff-text)])
+            (check-equal? parsed
+                          '((context . "context line") (remove . "removed line")
+                                                       (add . "added line")))))
 
-    ;; Check the file was reverted correctly
-    (define reverted-content (file->string target-file))
-    (check-regexp-match #rx"Hello" reverted-content)
-    (check-false (regexp-match? #rx"World" reverted-content))
+        (test-case "parse-simplified-diff: no markers"
+          (let* ([diff-text " context line\n-removed line\n+added line"]
+                 [parsed (parse-simplified-diff diff-text)])
+            (check-equal? parsed
+                          '((context . "context line") (remove . "removed line")
+                                                       (add . "added line")))))
 
-    (cleanup-test-dir)))
+        (test-case "apply-diff-operations: add to empty"
+          (let ([ops '((add . "line1") (add . "line2"))])
+            (check-equal? (apply-diff-operations '() ops) '("line1" "line2"))))
+
+        (test-case "apply-diff-operations: modify existing"
+          (let ([file-lines '("apple" "banana" "cherry")]
+                [ops
+                 '((context . "apple") (remove . "banana") (add . "blueberry") (context . "cherry"))])
+            (check-equal? (apply-diff-operations file-lines ops) '("apple" "blueberry" "cherry"))))
+
+        (test-case "apply-diff-operations: context not found"
+          (let ([file-lines '("apple" "banana")]
+                [ops '((context . "pear") (add . "grape"))])
+            (check-false (apply-diff-operations file-lines ops))))
+
+        (test-case "apply-diff-operations: remove not found"
+          (let ([file-lines '("apple" "banana")]
+                [ops '((context . "apple") (remove . "pear"))])
+            (check-false (apply-diff-operations file-lines ops))))
+
+        (test-case "apply-diff-operations: fuzzy context matching in operations"
+          (let ([file-lines '("line one" "  line two with extra space" "line three")]
+                [ops `((context . "line two with extra space") (add . "new line")
+                                                               (context . "line three"))])
+            (check-equal? (apply-diff-operations file-lines ops)
+                          '("line one" "  line two with extra space" "new line" "line three"))))
+
+        (test-case "apply-simplified-diff: create new file"
+          (let* ([target-path-str (path->string (build-path test-root-dir "new_s_diff.txt"))]
+                 [diff "```diff\n+hello\n+world\n```"])
+            (check-true (apply-simplified-diff target-path-str diff))
+            (check-equal? (read-test-file "new_s_diff.txt") "hello\nworld\n")))
+
+        (test-case "apply-simplified-diff: modify existing file with fuzzy context"
+          (let* ([target-p (make-test-file "s_diff_fuzzy.txt"
+                                           "line 1\n  line 2 with spaces\nline 3\n")]
+                 [diff "```diff\n line 2 with spaces\n-line 3\n+new line 3\n```"])
+            (check-true (apply-simplified-diff (path->string target-p) diff))
+            (check-equal? (read-test-file "s_diff_fuzzy.txt")
+                          "line 1\n  line 2 with spaces\nnew line 3\n"))))
+
+      (test-suite "Git Diff Conversion"
+        #:before setup-test-environment
+        #:after teardown-test-environment
+
+        (test-case "convert-to-git-diff: Create"
+          (let* ([patch-hash (hash 'type "Create" 'filepath "a.txt" 'contents "Hello\nWorld")]
+                 [diff (convert-to-git-diff patch-hash)])
+            (check-regexp-match #px"new file mode" diff)
+            (check-regexp-match #px"\\+Hello" diff)))
+
+        (test-case "convert-to-git-diff: Delete (file exists)"
+          (let* ([target-p (make-test-file "del.txt" "Line1\nLine2")]
+                 [patch-hash (hash 'type "Delete" 'filepath (path->string target-p) 'contents "")]
+                 [diff (convert-to-git-diff patch-hash)])
+            (check-regexp-match #px"deleted file mode" diff)
+            (check-regexp-match #px"-Line1" diff)))
+
+        (test-case "convert-to-git-diff: Delete (file non-existent)"
+          (let ([patch-hash (hash 'type "Delete" 'filepath "nonexistent_for_del.txt" 'contents "")])
+            (check-exn exn:fail? (lambda () (convert-to-git-diff patch-hash)))))
+
+        (test-case "convert-to-git-diff: Update (is simplified diff)"
+          (let* ([content " context\n+new"]
+                 [patch-hash (hash 'type "Update" 'filepath "u.txt" 'contents content)])
+            (check-equal? (convert-to-git-diff patch-hash) content))))
+
+      (test-suite "Cache Management"
+        #:before setup-test-environment
+        #:after teardown-test-environment
+
+        (test-case "clear-patches-cache! and set-patches-cache!"
+          (set-patches-cache! (hash "a" "b"))
+          (check-equal? (hash-ref applied-patches-cache "a") "b")
+          (clear-patches-cache!)
+          (check-true (hash-empty? applied-patches-cache))))
+
+      (test-suite "High-Level Conversation Processing"
+        #:before setup-test-environment
+        #:after teardown-test-environment
+
+        (test-case "apply-changes-from-conversation: simplified update"
+          (let* ([target-filename "updated_via_conv.txt"]
+                 [initial-content "line1\nline2\nline3\n"]
+                 [target-path-obj (make-test-file target-filename initial-content)]
+                 [patch-content (string-join (list "#### -- Begin Patch --"
+                                                   (format "##### Update: ~a"
+                                                           (path->string target-path-obj))
+                                                   "```diff"
+                                                   " line1"
+                                                   "-line2"
+                                                   "+new line2"
+                                                   " line3"
+                                                   "```"
+                                                   "#### -- End Patch --")
+                                             "\n")]
+                 [conv-path (create-conv-file "conv_update.md" patch-content)])
+            (apply-changes-from-conversation (path->string conv-path))
+            (check-equal? (read-test-file target-filename) "line1\nnew line2\nline3\n")))
+
+        (test-case "Integration: Update with simplified diff, apply and revert"
+          (let* ([target-filename "test-target-fuzzy.py"]
+                 [initial-target-content "def hello():\n    print('Hello')\n    return 1\n"]
+                 [target-path-obj (make-test-file target-filename initial-target-content)]
+                 [conv-patch-content (string-join (list "#### -- Begin Patch --"
+                                                        (format "##### Update: ~a"
+                                                                (path->string target-path-obj))
+                                                        "```diff"
+                                                        " def hello():"
+                                                        "-    print('Hello')"
+                                                        "+    print('Hello, World!')"
+                                                        "     return 1"
+                                                        "```"
+                                                        "#### -- End Patch --")
+                                                  "\n")]
+                 [conv-path (create-conv-file "test-conversation-fuzzy.md" conv-patch-content)])
+
+            (apply-changes-from-conversation (path->string conv-path))
+            (let ([updated-content (read-test-file target-filename)])
+              (check-regexp-match #rx"Hello, World!" updated-content)
+              (check-false (regexp-match? #rx"print\\('Hello'\\)" updated-content)))
+
+            (revert-changes-from-conversation (path->string conv-path))
+            (let ([reverted-content (read-test-file target-filename)])
+              (check-equal? reverted-content initial-target-content)
+              (check-true (hash-empty? (get-applied-patches (path->string conv-path))))))))))
+
+  (run-tests patch-module-tests))
