@@ -19,41 +19,12 @@
   #<<EOF
 When suggesting changes to files, please format them as structured patches with clear delimiters.
 
-For UPDATE operations, use the Unified Diff Format following this specification:
-
-The header lines must follow this exact format:
---- a/filename
-+++ b/filename
-
-Each chunk header must follow this format:
-@@ -old_start,old_count +new_start,new_count @@
-
-Where:
-- old_start is the starting line number in the original file
-- old_count is the number of lines from the original file in this chunk
-- new_start is the starting line number in the new file
-- new_count is the number of lines in the new file in this chunk
-- if count is 1, you can omit the ",count" part
-
-Content lines must be prefixed with:
-- ' ' (space) for context lines that remain unchanged
-- '-' for lines removed from the original file
-- '+' for lines added in the new file
-
-IMPORTANT FORMATTING RULES:
-1. After a chunk header (@@ ... @@), ALL lines must begin with a space, plus, or minus
-2. DO NOT add language names, annotations, or any other text after the diff content
-3. Each diff hunk must end with a line that starts with space, plus, or minus
-
 You can perform three types of operations:
 
-1. UPDATE - Modify an existing file (use Unified Diff Format)
+1. UPDATE - Modify an existing file (use simplified diff format)
 #### -- Begin Patch --
 ##### Update: ./src/main.py
-```
---- a/src/main.py
-+++ b/src/main.py
-@@ -10,4 +10,4 @@
+```diff
  def process_data(data):
     # Process the input data
 -    result = old_algorithm(data)
@@ -86,11 +57,12 @@ Guidelines for creating patches:
 1. Use the exact delimiters shown above: #### -- Begin Patch -- and #### -- End Patch --
 2. File paths should be relative to the project root and start with ./
 3. For UPDATE operations:
-   - Include proper unified diff headers with a/ and b/ prefixes
-   - Use correct chunk headers with line numbers
-   - Include exactly 3 lines of context before and after changes when possible
-   - Prefix unchanged context lines with a space, removed lines with -, added lines with +
-   - Ensure chunk headers correctly reflect the number of lines in each section
+   - Use simplified diff format with lines prefixed by space, +, or -
+   - Context lines (unchanged) should start with a space
+   - Removed lines should start with -
+   - Added lines should start with +
+   - Include enough context (unchanged lines) to locate the change
+   - You don't need to specify line numbers
 4. For CREATE operations, provide the complete file content
 5. For DELETE operations, only specify the file path
 6. Multiple patches can be included, each with its own Begin/End Patch delimiters
@@ -99,10 +71,7 @@ More Examples:
 
 #### -- Begin Patch --
 ##### Update: ./lib/helper.py
-```
---- a/lib/helper.py
-+++ b/lib/helper.py
-@@ -15,7 +15,8 @@
+```diff
  class DataProcessor:
      def __init__(self):
          self.data = []
@@ -112,7 +81,8 @@ More Examples:
 
      def process(self):
          """Process the accumulated data"""
-@@ -25,6 +26,7 @@
+         result = []
+         if self.data:
              for item in self.data:
                  result.append(self.transform(item))
              self.processed = True
