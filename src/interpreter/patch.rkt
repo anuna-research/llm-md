@@ -51,7 +51,7 @@
 (define FUZZY_MATCH_THRESHOLD 0.6) ; Minimum ratio for fuzzy match acceptance
 
 ;; Regex patterns for patch extraction
-(define PATCH_REGEX #px"#### *-- Begin Patch -- *\n(.*?)#### *-- End Patch --")
+(define PATCH_REGEX #px"#### *-- Begin Patch -- *\n([\\s\\S]*?)#### *-- End Patch --")
 (define HEADER_REGEX #px"##### (Update|Create|Delete): ([^\n]+)")
 (define CODE_BLOCK_REGEX #px"```(?:diff)?\n([\\s\\S]*?)\n```")
 
@@ -80,7 +80,12 @@
 ;; @param text string? The text containing patches
 ;; @returns (listof string?) List of patch text blocks
 (define (extract-patches text)
-  (map second (regexp-match* PATCH_REGEX text #:match-select values)))
+  (let ([matches (regexp-match* PATCH_REGEX text #:match-select values)])
+    (log-debug "Found ~a patch blocks in text" (length matches))
+    (for ([match matches]
+          [i (in-naturals)])
+      (log-debug "Patch ~a: ~a chars" i (string-length (second match))))
+    (map second matches)))
 
 ;; @function parse-patch
 ;; @description Parses a single patch block to extract metadata
@@ -504,29 +509,36 @@
 ;; @returns boolean? Success or failure
 (define (apply-patch diff target-file)
   (log-info "Applying patch to ~a" target-file)
+  (log-debug "Diff content (~a chars): ~a..."
+             (string-length diff)
+             (substring diff 0 (min 100 (string-length diff))))
 
   ;; Check if this is a simplified diff
   (if (is-simplified-diff? diff)
-      ;; Try applying simplified diff directly
-      (apply-simplified-diff target-file diff)
+      (begin
+        (log-debug "Detected simplified diff format")
+        ;; Try applying simplified diff directly
+        (apply-simplified-diff target-file diff))
 
-      ;; Use git apply for unified diffs
-      (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
-        (with-output-to-file patch-file (lambda () (display diff)) #:exists 'replace)
+      (begin
+        (log-debug "Using git apply for unified diff")
+        ;; Use git apply for unified diffs
+        (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
+          (with-output-to-file patch-file (lambda () (display diff)) #:exists 'replace)
 
-        ;; Try applying patch with progressively more lenient options
-        (let* (;; Standard options
-               [options (list (if (fuzzy-patch?) "--whitespace=fix --3way" "--whitespace=fix")
-                              ;; Try with ignore whitespace
-                              "--ignore-whitespace"
-                              ;; Very lenient options
-                              "--ignore-whitespace --ignore-space-change --reject")]
-               [result (try-patch-options patch-file options target-file)])
+          ;; Try applying patch with progressively more lenient options
+          (let* (;; Standard options
+                 [options (list (if (fuzzy-patch?) "--whitespace=fix --3way" "--whitespace=fix")
+                                ;; Try with ignore whitespace
+                                "--ignore-whitespace"
+                                ;; Very lenient options
+                                "--ignore-whitespace --ignore-space-change --reject")]
+                 [result (try-patch-options patch-file options target-file)])
 
-          (when (file-exists? patch-file)
-            (delete-file patch-file))
+            (when (file-exists? patch-file)
+              (delete-file patch-file))
 
-          result))))
+            result)))))
 
 ;; @function try-patch-options
 ;; @description Tries applying a patch with various options, from strict to lenient
@@ -624,18 +636,15 @@
   (when (file-exists? PATCHES_CACHE_FILE)
     (with-handlers ([exn:fail? (lambda (e)
                                  (log-error "Failed to load patches cache: ~a" (exn-message e)))])
-      (let* ([cache-data (file->string PATCHES_CACHE_FILE)]
-             [json-data (string->jsexpr cache-data)])
+      (let* ([json-data (with-input-from-file PATCHES_CACHE_FILE read-json)])
         ;; Clear the existing cache before loading
         (set! applied-patches-cache (make-hash))
         (for ([entry (in-list json-data)])
-          (let* ([conversation-file (hash-ref entry 'conversation)] ; Use string key
-                 [target-files (hash-ref entry 'targets)] ; Use string key
+          (let* ([conversation-file (hash-ref entry 'conversation)]
+                 [target-files (hash-ref entry 'targets)]
                  [targets-hash (make-hash)])
             (for ([target (in-list target-files)])
-              (hash-set! targets-hash
-                         (hash-ref target 'file) ; Use string key
-                         (hash-ref target 'diff))) ; Use string key
+              (hash-set! targets-hash (hash-ref target 'file) (hash-ref target 'diff)))
             ;; Store with the key as-is from the file
             (hash-set! applied-patches-cache conversation-file targets-hash)))))))
 
@@ -646,14 +655,13 @@
   (ensure-cache-dir)
   (with-handlers ([exn:fail? (lambda (e)
                                (log-error "Failed to save patches cache: ~a" (exn-message e)))])
-    (let* ([json-data (for/vector ([(conversation-file targets-hash) (in-hash applied-patches-cache)])
-                        (hash 'conversation
-                              conversation-file
-                              'targets
-                              (for/vector ([(target-file diff) (in-hash targets-hash)])
-                                (hash 'file target-file 'diff diff))))]
-           [json-string (jsexpr->string json-data)])
-      (with-output-to-file PATCHES_CACHE_FILE (lambda () (display json-string)) #:exists 'replace))))
+    (let* ([json-data (for/list ([(conversation-file targets-hash) (in-hash applied-patches-cache)])
+                        (hasheq 'conversation
+                                conversation-file
+                                'targets
+                                (for/list ([(target-file diff) (in-hash targets-hash)])
+                                  (hasheq 'file target-file 'diff diff))))])
+      (with-output-to-file PATCHES_CACHE_FILE (lambda () (write-json json-data)) #:exists 'replace))))
 
 ;; @function save-applied-patch
 ;; @description Saves an applied patch to the cache

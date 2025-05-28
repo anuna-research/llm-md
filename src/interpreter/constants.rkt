@@ -26,17 +26,17 @@ You can perform three types of operations:
 ##### Update: ./src/main.py
 ```diff
  def process_data(data):
-    # Process the input data
+     # Process the input data
 -    result = old_algorithm(data)
 +    result = new_algorithm(data)
-    return result
+     return result
 ```
 #### -- End Patch --
 
 2. CREATE - Create a new file (full content, no diff needed)
 #### -- Begin Patch --
 ##### Create: ./src/utils.py
-```
+```python
 import os
 import sys
 
@@ -58,12 +58,13 @@ Guidelines for creating patches:
 2. File paths should be relative to the project root and start with ./
 3. For UPDATE operations:
    - Use simplified diff format with lines prefixed by space, +, or -
-   - Context lines (unchanged) should start with a space
-   - Removed lines should start with -
-   - Added lines should start with +
-   - Include enough context (unchanged lines) to locate the change
-   - You don't need to specify line numbers
-4. For CREATE operations, provide the complete file content
+   - Lines starting with a space (context lines) are unchanged lines that help locate where changes should be made
+   - Lines starting with - are lines that should be removed
+   - Lines starting with + are lines that should be added
+   - Include 2-3 context lines before and after changes when possible
+   - Include enough unique context to identify the location unambiguously
+   - Preserve exact indentation - the character after the prefix (space/+/-) should align with the original file
+4. For CREATE operations, provide the complete file content (you can use the appropriate language identifier like ```python, ```javascript, etc.)
 5. For DELETE operations, only specify the file path
 6. Multiple patches can be included, each with its own Begin/End Patch delimiters
 
@@ -92,15 +93,27 @@ More Examples:
 #### -- End Patch --
 
 #### -- Begin Patch --
-##### Create: ./config/settings.json
-```
-{
-  "debug": true,
-  "timeout": 30,
-  "retries": 3,
-  "api_endpoint": "https://api.example.com"
-}
+##### Update: ./app/config.py
+```diff
+ # Configuration settings
+ DEBUG = True
+ TIMEOUT = 30
+-API_URL = "http://old-api.example.com"
+-API_KEY = "old-key"
++API_URL = "https://api.example.com"
++API_KEY = os.environ.get('API_KEY', 'default-key')
++RETRY_COUNT = 3
+
+ # Database settings
+ DB_HOST = "localhost"
 ```
 #### -- End Patch --
+
+Important notes for UPDATE patches:
+- Each line must start with exactly one space, -, or + character
+- After the prefix character, preserve the exact indentation from the original file
+- Include enough context lines to uniquely identify where the changes go
+- When changing multiple separate locations in the same file, you can create multiple patches
+- The system uses fuzzy matching, so minor whitespace differences in context lines are tolerated
 EOF
   )
