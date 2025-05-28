@@ -6,17 +6,17 @@
 
 <div align="center">
   <img src="./LLM-MD_Logo_Stacked_RGB_Blk.png" alt="llm-md logo" width="250px">
-  <p><em>Define AI agent conversations as version-controlled, plain text workflows</em></p>
+  <p><em>Design, version, and orchestrate AI agent conversations with the simplicity of markdown</em></p>
 </div>
 
-## Overview
+ ## Overview
 
 LLM-MD is a markdown-based domain-specific language for defining, sharing, and version-controlling conversations between AI agents in plain text files. It lets you define AI workflows just like you manage code - as text files in your favorite editor, under version control, with full visibility and control.
 
 The core idea is simple yet powerful: AI workflows should be as manageable as your source code. No proprietary formats, no special GUIs, just markdown files that define exactly how your AI agents should interact.
 
 ````markdown
-### context >>>
+## context >>>
 model = "urn:llm:openai:gpt-4"
 system = "You are a helpful programming assistant."
 

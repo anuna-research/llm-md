@@ -67,17 +67,6 @@
          (log-info "Syntax is valid.")
          #t)))))
 
-;; Helper function to safely get a value from a hash with either string or symbol keys
-(define (get-hash-value hash key default)
-  (cond
-    [(not hash) default]
-    [(hash-has-key? hash key) (hash-ref hash key)]
-    [(and (string? key) (hash-has-key? hash (string->symbol key)))
-     (hash-ref hash (string->symbol key))]
-    [(and (symbol? key) (hash-has-key? hash (symbol->string key)))
-     (hash-ref hash (symbol->string key))]
-    [else default]))
-
 ;; Function to check for updates
 (define (check-for-updates [silent? #f])
   (define version-check-url "https://llm.md/version.json")
@@ -248,6 +237,8 @@
                 #:last-messages (or/c #f exact-nonnegative-integer?))
        conversation?)
 
+  (log-info "Processing AST ~a" ast)
+
   ;; Create environment and evaluate the AST
   (define env (make-environment))
 
@@ -367,6 +358,8 @@
   (when last-messages
     (log-info "Processing only the last ~a messages" last-messages))
 
+  (log-info "Processing file-path ~a" file-path)
+
   (with-handlers ([exn:fail? (λ (e)
                                (log-error "Error processing file: ~a\n" (exn-message e))
                                (raise e))])
@@ -377,6 +370,8 @@
          ;; Create environment and evaluate the AST
          (when splice-content
            (log-debug "Setting input variable for {{@input}} replacement: ~a\n" splice-content))
+
+         (log-info "Processing AST ~a" ast)
 
          ;; Use process-llm-md-ast to get the updated conversation
          (define updated-conv
@@ -416,7 +411,8 @@
   (displayln "  validate  Check syntax without executing the file")
   (displayln "  create    Wizard to generate a new llm-md file")
   (displayln "  create context   Generate context from directory structure")
-  (displayln "  apply     Apply code changes from an assistant's response")
+  (displayln "  apply     Apply changes to a text file from an assistant's response")
+  (displayln "  patch     Alias for 'apply'")
   (displayln "  revert    Revert code changes previously applied with 'apply'")
   (displayln "  update    Update to the latest version")
   (displayln "  version   Display the current version")
@@ -443,6 +439,7 @@
   (displayln "  echo 'hello world' | llm-md input.md   Splice 'hello world' into {{@input}}")
   (displayln "  llm-md input.md --splice hello-world.txt   Splice 'hello world' into {{@input}}")
   (displayln "  llm-md apply file.md              Apply changes from the conversation")
+  (displayln "  llm-md patch file.md              Apply changes from the conversation")
   (displayln "  llm-md revert file.md             Revert all changes from the conversation")
   (displayln "  llm-md revert file.md file.txt    Revert changes to a specific file")
   (displayln "  llm-md create context ./src/files   Generate context from directory structure")
@@ -572,12 +569,18 @@
                (set! context-dirs (cdr rest))]
 
               ;; Handle command and input file after processing all options
-              [(and
-                (not (string-prefix? arg "-"))
-                (not command)
-                (member
-                 arg
-                 '("parse" "evaluate" "run" "validate" "help" "apply" "revert" "version" "update")))
+              [(and (not (string-prefix? arg "-"))
+                    (not command)
+                    (member arg
+                            '("parse" "evaluate"
+                                      "run"
+                                      "validate"
+                                      "help"
+                                      "apply"
+                                      "patch"
+                                      "revert"
+                                      "version"
+                                      "update")))
                (set! command (string->symbol arg))
                (loop rest)]
 
@@ -705,7 +708,7 @@
                                   (log-error "Directory path required for 'create context' command")
                                   (exit 1)))]
 
-                           [(apply)
+                           [(patch apply)
                             (when use-fuzzy-patch?
                               (fuzzy-patch? #t))
                             (when input-file
@@ -808,6 +811,7 @@
                                         "validate"
                                         "help"
                                         "create"
+                                        "patch"
                                         "apply"
                                         "revert"
                                         "version"

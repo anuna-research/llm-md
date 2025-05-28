@@ -34,6 +34,15 @@ llm-md - parser and evaluator for LLM-MD files
 **create context**
 : Generate a context message from a directory structure
 
+**apply**
+: Apply suggested file changes from an assistant's response using git apply
+
+**patch**
+: Alias for apply
+
+**revert**
+: Revert changes made with 'apply'
+
 **update**
 : Update to the latest version
 

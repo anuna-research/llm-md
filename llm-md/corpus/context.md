@@ -1,4 +1,6 @@
 ### context >>>
+test-file = "llm-md/corpus/test.txt"
+
 [src]
 
 readme = "src/README.md"
@@ -10,15 +12,17 @@ parser = "src/parser/parser.rkt"
 ast = "src/parser/ast.rkt"
 
 [src.interpreter]
-patch = "src/interpreter/patch.rkt"
 environment = "src/interpreter/environment.rkt"
 types = "src/interpreter/types.rkt"
 evaluation = "src/interpreter/evaluation.rkt"
 context = "src/interpreter/context.rkt"
 utils = "src/interpreter/utils.rkt"
 commands = "src/interpreter/commands.rkt"
+constants = "src/interpreter/constants.rkt"
 interpreter = "src/interpreter/interpreter.rkt"
 agents = "src/interpreter/agents.rkt"
+patch = "src/interpreter/patch.rkt"
+fix-diff = "src/interpreter/fix-diff.rkt"
 
 
 [src.llms]
