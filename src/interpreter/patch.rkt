@@ -498,7 +498,8 @@
                                                #f)])
                     (let ([filepath (hash-ref patch-hash 'filepath)]
                           [diff (convert-to-git-diff patch-hash)])
-                      (cons filepath diff))))
+                      (when filepath ; Ensure filepath was parsed
+                        (cons filepath diff)))))
                 parsed-patches)))
 
 ;; @function apply-patch
@@ -564,6 +565,7 @@
                        [else line]))
                    lines)]
              [reversed-diff (string-join reversed-lines "\n")])
+        (log-debug "Reversed simplified diff for ~a:\n~a" target-file reversed-diff)
         (apply-simplified-diff target-file reversed-diff))
 
       (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
@@ -580,7 +582,7 @@
 
           (= result 0)))))
 
-;; Cache management functions remain the same...
+;; Cache management functions
 (define (load-patches-cache)
   (ensure-cache-dir)
   (when (file-exists? PATCHES_CACHE_FILE)
@@ -620,6 +622,19 @@
   (let* ([key (path->string (simplify-path (path->complete-path conversation-file)))])
     (hash-ref applied-patches-cache key (lambda () (make-hash)))))
 
+;; Helper to extract text content from a message AST node
+(define (extract-text-from-message msg)
+  (cond
+    [(agent-message? msg)
+     (string-join (filter-map (lambda (item)
+                                (cond
+                                  [(text-content? item) (text-content-text item)]
+                                  [(string-text? item) (string-text-text item)]
+                                  [else #f]))
+                              (agent-message-content msg))
+                  "")]
+    [else ""]))
+
 ;; @function apply-changes-from-conversation
 ;; @description Extracts and applies patches from conversation
 ;; @param file-path path-string? The conversation file
@@ -627,37 +642,39 @@
 (define (apply-changes-from-conversation file-path)
   (log-info "Applying changes from conversation: ~a" file-path)
 
-  (with-handlers ([exn:fail? (lambda (e)
-                               (log-error "Failed to parse conversation file: ~a" (exn-message e))
-                               (raise e))])
-    (define-values (ast start-pos end-pos)
-      (with-input-from-file file-path (lambda () (parse-llm-md (current-input-port)))))
+  (define ast #f)
+  (with-handlers ([exn:fail?
+                   (lambda (e)
+                     (log-error "Failed to parse conversation file ~a: ~a" file-path (exn-message e))
+                     ;; ast remains #f
+                     )])
+    (call-with-input-file file-path
+                          (lambda (port)
+                            (let-values ([(parsed-ast _ __) (parse-llm-md port)])
+                              (set! ast parsed-ast)))))
 
-    (define messages (filter (lambda (msg) (not (context-message? msg))) (llm-md-file-messages ast)))
+  (unless ast
+    (log-error "Could not parse AST for ~a. Cannot apply changes." file-path)
+    (void)) ; Early exit
 
-    (define (extract-text-from-message msg)
-      (cond
-        [(agent-message? msg)
-         (string-join (filter-map (lambda (item)
-                                    (cond
-                                      [(text-content? item) (text-content-text item)]
-                                      [(string-text? item) (string-text-text item)]
-                                      [else #f]))
-                                  (agent-message-content msg))
-                      "")]
-        [else ""]))
-
-    (define patch-message-text
-      (for/first ([msg (reverse messages)]
-                  #:when (regexp-match? PATCH_REGEX (extract-text-from-message msg)))
-        (extract-text-from-message msg)))
+  (let* ([messages (if ast ; Ensure ast is not #f
+                       (filter (lambda (msg) (not (context-message? msg))) (llm-md-file-messages ast))
+                       '())]
+         [patch-message-text
+          (for/first ([msg (reverse messages)]
+                      #:when (let ([text (extract-text-from-message msg)])
+                               (and text (regexp-match? PATCH_REGEX text)))) ; Ensure text is not #f
+            (extract-text-from-message msg))])
 
     (if patch-message-text
         (let ([diffs (extract-diffs-from-message patch-message-text)])
           (if (null? diffs)
-              (log-error "No valid patches found in message")
+              (log-info "No valid patches found in the last patch-containing message of ~a."
+                        file-path)
               (begin
-                (log-info "Found ~a patches in the message" (length diffs))
+                (log-info "Found ~a patches in the last patch-containing message of ~a."
+                          (length diffs)
+                          file-path)
                 (for ([diff-pair diffs])
                   (let ([target-file (car diff-pair)]
                         [diff-content (cdr diff-pair)])
@@ -666,39 +683,132 @@
                           (log-info "Successfully applied patch to ~a" target-file)
                           (save-applied-patch file-path target-file diff-content))
                         (log-error "Failed to apply patch to ~a" target-file)))))))
-        (log-error "No messages with patch delimiters found in ~a" file-path))))
+        (log-info "No messages with patch delimiters found in ~a." file-path))))
 
 ;; @function revert-changes-from-conversation
-;; @description Reverts patches applied from a conversation
+;; @description Reverts patches applied from a conversation.
+;;              Only reverts patches that are found in the last message containing patch delimiters
+;;              in the conversation file's current state and match a cached (applied) patch.
 ;; @param file-path path-string? The conversation file
-;; @param target-file (or/c path-string? #f) Optional specific file to revert
+;; @param target-file-arg (or/c path-string? #f) Optional specific file to revert
 ;; @returns void?
-(define (revert-changes-from-conversation file-path [target-file #f])
-  (log-info "Reverting changes from conversation: ~a" file-path)
+(define (revert-changes-from-conversation file-path [target-file-arg #f])
+  (log-info "Reverting changes from conversation: ~a~a"
+            file-path
+            (if target-file-arg
+                (format " (for target: ~a)" target-file-arg)
+                ""))
 
-  (let ([patches (get-applied-patches file-path)])
-    (if (hash-empty? patches)
-        (log-error "No patches found for ~a" file-path)
-        (let ([files-to-revert
-               (if target-file
-                   (list (path->string (simplify-path (path->complete-path target-file))))
-                   (hash-keys patches))])
+  ;; 1. Parse the conversation file and find the text of the last message containing patches.
+  (define ast-value #f)
+  (with-handlers ([exn:fail? (lambda (e)
+                               (log-error "Failed to parse conversation file ~a for revert: ~a"
+                                          file-path
+                                          (exn-message e))
+                               ;; ast-value remains #f
+                               )])
+    (call-with-input-file
+     file-path
+     (lambda (port)
+       (let-values ([(parsed-ast _ __) (parse-llm-md port)]) ; Only need the AST part
+         (set! ast-value parsed-ast)))))
 
-          (for ([file files-to-revert])
-            (when (hash-has-key? patches file)
-              (let ([diff (hash-ref patches file)])
-                (if (revert-patch diff file)
-                    (begin
-                      (log-info "Successfully reverted patch for ~a" file)
-                      (hash-remove! patches file))
-                    (log-error "Failed to revert patch for ~a" file)))))
+  (unless ast-value
+    (log-error "Could not parse AST for ~a. Cannot determine patches to revert." file-path)
+    (void)) ; Early exit
 
-          (let ([conversation-key (path->string (simplify-path (path->complete-path file-path)))])
-            (if (hash-empty? patches)
-                (hash-remove! applied-patches-cache conversation-key)
-                (hash-set! applied-patches-cache conversation-key patches)))
+  (define last-patch-message-text
+    (let ([messages (if ast-value ; Ensure ast-value is not #f before accessing
+                        (filter (lambda (msg) (not (context-message? msg)))
+                                (llm-md-file-messages ast-value))
+                        '())])
+      (if (null? messages)
+          (begin
+            (log-debug "No messages found in parsed AST for ~a" file-path)
+            #f)
+          (for/first ([msg (reverse messages)]
+                      #:when (let ([text (extract-text-from-message msg)])
+                               (and text (regexp-match? PATCH_REGEX text))))
+            (extract-text-from-message msg)))))
 
-          (save-patches-cache)))))
+  (unless last-patch-message-text
+    (log-info
+     "No messages with patch delimiters found in the current state of ~a. Nothing to revert based on last message."
+     file-path)
+    (void)) ; Early exit
+
+  ;; 2. Extract diffs (filepath . diff-content) from this last message.
+  (define diffs-from-last-message (extract-diffs-from-message last-patch-message-text))
+
+  (when (null? diffs-from-last-message)
+    (log-info
+     "The last message with patch delimiters in ~a contained no valid/parsable patches. Nothing to revert."
+     file-path)
+    (void)) ; Early exit
+
+  ;; 3. Load all patches currently cached as applied for this conversation.
+  (define cached-patches-for-conv
+    (get-applied-patches file-path)) ; Hash: normalized-target-filepath -> diff-string
+
+  (when (hash-empty? cached-patches-for-conv)
+    (log-info "No patches are currently cached as applied for ~a. Nothing to revert." file-path)
+    (void)) ; Early exit
+
+  ;; 4. Determine which specific patches to attempt to revert.
+  (define patches-to-revert '()) ; List of (original-filepath-from-patch . diff-content)
+  (let ([normalized-target-arg-path
+         (if target-file-arg
+             (path->string (simplify-path (path->complete-path target-file-arg)))
+             #f)])
+    (for ([msg-patch (in-list diffs-from-last-message)])
+      (let ([msg-filepath (car msg-patch)] ; Original path string from patch
+            [msg-diff (cdr msg-patch)])
+        (let ([normalized-msg-filepath
+               (path->string (simplify-path (path->complete-path msg-filepath)))])
+          (when (hash-has-key? cached-patches-for-conv normalized-msg-filepath)
+            (let ([cached-diff (hash-ref cached-patches-for-conv normalized-msg-filepath)])
+              (when (string=? msg-diff cached-diff)
+                (when (or (not normalized-target-arg-path)
+                          (equal? normalized-msg-filepath normalized-target-arg-path))
+                  (set! patches-to-revert (cons msg-patch patches-to-revert))))))))))
+
+  (set! patches-to-revert (reverse patches-to-revert)) ; Maintain original order from message
+
+  (cond
+    [(null? patches-to-revert)
+     (log-info
+      "No patches from the last message in ~a matched currently applied/cached patches~a. Nothing to revert."
+      file-path
+      (if target-file-arg
+          (format " for target file ~a" target-file-arg)
+          ""))]
+    [else
+     (log-info "Found ~a patch(es) from the last message matching cache to attempt reverting."
+               (length patches-to-revert))
+     (let ([any-reversion-failed? #f])
+       (for ([patch-to-revert (in-list patches-to-revert)])
+         (let ([target-file-str (car patch-to-revert)]
+               [diff-content (cdr patch-to-revert)])
+           (if (revert-patch diff-content target-file-str)
+               (begin
+                 (log-info "Successfully reverted patch for ~a" target-file-str)
+                 (let ([normalized-target-key
+                        (path->string (simplify-path (path->complete-path target-file-str)))])
+                   (hash-remove! cached-patches-for-conv normalized-target-key)))
+               (begin
+                 (log-error "Failed to revert patch for ~a" target-file-str)
+                 (set! any-reversion-failed? #t)))))
+
+       (let ([conversation-key (path->string (simplify-path (path->complete-path file-path)))])
+         (if (hash-empty? cached-patches-for-conv)
+             (hash-remove! applied-patches-cache conversation-key)
+             (hash-set! applied-patches-cache conversation-key cached-patches-for-conv)))
+       (save-patches-cache)
+
+       (when any-reversion-failed?
+         (log-debug
+          "One or more patches could not be reverted. The cache may reflect a partially reverted state for ~a."
+          file-path)))]))
 
 ;; Load cache at startup
 (load-patches-cache)

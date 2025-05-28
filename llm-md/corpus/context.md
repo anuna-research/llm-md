@@ -1,4 +1,6 @@
 ### context >>>
+test-file = "llm-md/corpus/test.txt"
+
 [src]
 
 readme = "src/README.md"
