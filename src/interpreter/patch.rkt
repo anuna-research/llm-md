@@ -245,7 +245,7 @@
   ;; Process all operations to build the new file
   (let loop ([file-pos 0] ; Current position in file
              [ops diff-ops] ; Remaining operations
-             [result '()]) ; Accumulated result
+             [result '()]) ; Accumulated result (in reverse order)
     (cond
       ;; No more operations - add any remaining file lines
       [(null? ops)
@@ -276,7 +276,7 @@
                            [new-result (append (reverse lines-to-add) result)])
                       (loop (add1 found-pos) ; Move past the context line
                             (cdr ops) ; Next operation
-                            (reverse new-result))))
+                            new-result))) ; Pass new-result directly
                   (begin
                     (log-error "Context not found from position ~a: '~a'" file-pos op-content)
                     #f)))]
@@ -299,7 +299,7 @@
                            [new-result (append (reverse lines-before) result)])
                       (loop (add1 found-pos) ; Skip the removed line
                             (cdr ops) ; Next operation
-                            (reverse new-result))))
+                            new-result))) ; Pass new-result directly
                   (begin
                     (log-error "Line to remove not found from position ~a: '~a'" file-pos op-content)
                     #f)))]))])))
@@ -313,12 +313,12 @@
 (define (find-context-from-position lines target start-pos)
   (let ([remaining-lines (drop lines start-pos)])
     (let loop ([idx 0]
-               [lines remaining-lines])
+               [lines-to-search remaining-lines])
       (cond
         ;; If not found ahead, try fuzzy matching
-        [(null? lines) (find-context-fuzzy-from-position (drop lines start-pos) target start-pos)]
-        [(string=? (car lines) target) (+ start-pos idx)]
-        [else (loop (add1 idx) (cdr lines))]))))
+        [(null? lines-to-search) (find-context-fuzzy-from-position remaining-lines target start-pos)]
+        [(string=? (car lines-to-search) target) (+ start-pos idx)]
+        [else (loop (add1 idx) (cdr lines-to-search))]))))
 
 ;; @function find-context-fuzzy-from-position
 ;; @description Finds a context line using fuzzy matching
@@ -351,11 +351,11 @@
 (define (find-line-from-position lines target start-pos)
   (let ([remaining-lines (drop lines start-pos)])
     (let loop ([idx 0]
-               [lines remaining-lines])
+               [lines-to-search remaining-lines])
       (cond
-        [(null? lines) #f]
-        [(string=? (car lines) target) (+ start-pos idx)]
-        [else (loop (add1 idx) (cdr lines))]))))
+        [(null? lines-to-search) #f]
+        [(string=? (car lines-to-search) target) (+ start-pos idx)]
+        [else (loop (add1 idx) (cdr lines-to-search))]))))
 
 ;; @function find-context-line
 ;; @description Finds a context line in remaining lines
