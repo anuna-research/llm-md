@@ -20,6 +20,7 @@ constants = "src/interpreter/constants.rkt"
 interpreter = "src/interpreter/interpreter.rkt"
 agents = "src/interpreter/agents.rkt"
 patch = "src/interpreter/patch.rkt"
+fix-diff = "src/interpreter/fix-diff.rkt"
 
 
 [src.llms]

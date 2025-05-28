@@ -17,18 +17,22 @@
 |#
 
 ;; @function{fixdiff}
-;; @description{Fixes line numbers in unified diffs by matching context lines}
+;; @description{Fixes line numbers in unified diffs by matching context lines and cleans up invalid content}
 ;; @param[diff-str]{string?} The input diff string with potentially wrong line numbers
 ;; @returns{string?} The corrected diff string with fixed line numbers
 ;; @example{(fixdiff "--- a.txt\n+++ a.txt\n@@ -5,1 +5,1 @@\n-old\n+new\n")}
 ;; @note{Throws errors for invalid format, missing files, or unfixable diffs}
 (define (fixdiff diff-str)
-  (let* ([lines (string-split diff-str "\n")]
-         [_ (validate-basic-format lines)]
-         [_ (validate-all-files lines)]
-         [hunks (parse-diff-hunks lines)]
-         [fixed-hunks (map fix-hunk-line-numbers hunks)])
-    (reconstruct-diff lines fixed-hunks diff-str)))
+  (with-handlers ([exn:fail? (lambda (e)
+                               (log-error "Failed apply fix-diff: ~a" (exn-message e))
+                               diff-str)])
+    (let* ([cleaned-diff (clean-invalid-diff-content diff-str)]
+           [lines (string-split cleaned-diff "\n")]
+           [_ (validate-basic-format lines)]
+           [_ (validate-all-files lines)]
+           [hunks (parse-diff-hunks lines)]
+           [fixed-hunks (map fix-hunk-line-numbers hunks)])
+      (reconstruct-diff lines fixed-hunks cleaned-diff))))
 
 ;; Validate basic diff format requirements
 (define (validate-basic-format lines)
@@ -49,6 +53,41 @@
 ;; Diff hunk structure - now includes both old and new file info
 (struct diff-hunk (file line-index old-start old-length new-start new-length hunk-lines)
   #:transparent)
+
+;; @function{clean-invalid-diff-content}
+;; @description{Cleans invalid content from a diff that doesn't conform to the unified diff format}
+;; @param[diff-str]{string?} The input diff string
+;; @returns{string?} The cleaned diff string
+(define (clean-invalid-diff-content diff-str)
+  (let* ([lines (string-split diff-str "\n")]
+         [cleaned-lines (let loop ([lines lines]
+                                   [result '()]
+                                   [in-hunk? #f])
+                          (match lines
+                            ['() (reverse result)]
+                            [(cons line rest)
+                             (cond
+                               ;; File headers, always keep
+                               [(or (string-prefix? line "--- ") (string-prefix? line "+++ "))
+                                (loop rest (cons line result) #f)]
+
+                               ;; Hunk header, keep and mark we're in a hunk
+                               [(regexp-match? #rx"^@@ -[0-9]+,[0-9]+ \\+[0-9]+,[0-9]+ @@" line)
+                                (loop rest (cons line result) #t)]
+
+                               ;; In a hunk and valid content line, keep
+                               [(and in-hunk?
+                                     (or (string-prefix? line " ")
+                                         (string-prefix? line "+")
+                                         (string-prefix? line "-")))
+                                (loop rest (cons line result) in-hunk?)]
+
+                               ;; In a hunk but invalid line, skip it
+                               [in-hunk? (loop rest result in-hunk?)]
+
+                               ;; Not in a hunk, keep the line (might be comments/context)
+                               [else (loop rest (cons line result) in-hunk?)])]))])
+    (string-join cleaned-lines "\n")))
 
 ;; Parse diff into structured hunks
 (define (parse-diff-hunks lines)

@@ -16,7 +16,7 @@ LLM-MD is a markdown-based domain-specific language for defining, sharing, and v
 The core idea is simple yet powerful: AI workflows should be as manageable as your source code. No proprietary formats, no special GUIs, just markdown files that define exactly how your AI agents should interact.
 
 ````markdown
-### context >>>
+## context >>>
 model = "urn:llm:openai:gpt-4"
 system = "You are a helpful programming assistant."
 

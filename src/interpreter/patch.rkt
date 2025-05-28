@@ -149,7 +149,7 @@
                 parsed-patches)))
 
 ;; @function apply-patch
-;; @description Applies a patch to a file using git apply
+;; @description Applies a patch to a file using git apply, with retries for corrupt patches
 ;; @param diff string? The diff content
 ;; @param target-file path-string? The file to patch
 ;; @returns boolean? Success or failure
@@ -159,16 +159,41 @@
   (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
     (with-output-to-file patch-file (lambda () (display diff)) #:exists 'replace)
 
-    (let* ([cmd (if (fuzzy-patch?)
-                    (format "git apply --whitespace=fix --3way ~a" (path->string patch-file))
-                    (format "git apply --whitespace=fix ~a" (path->string patch-file)))]
-           [_ (log-debug "Executing: ~a" cmd)]
-           [result (system/exit-code cmd)])
+    ;; Try applying patch with progressively more lenient options
+    (let* ([options ;; Standard options
+                    (list (if (fuzzy-patch?) "--whitespace=fix --3way" "--whitespace=fix")
+                          ;; Try with ignore whitespace
+                          "--ignore-whitespace"
+                          ;; Very lenient options
+                          "--ignore-whitespace --ignore-space-change --reject")]
+           [result (try-patch-options patch-file options target-file)])
 
       (when (file-exists? patch-file)
         (delete-file patch-file))
 
-      (= result 0))))
+      result)))
+
+;; @function try-patch-options
+;; @description Tries applying a patch with various options, from strict to lenient
+;; @param patch-file path-string? Path to the patch file
+;; @param options (listof string?) List of option strings to try in order
+;; @param target-file path-string? The file being patched
+;; @returns boolean? Success or failure of any attempt
+(define (try-patch-options patch-file options target-file)
+  (if (null? options)
+      ;; All options failed
+      #f
+      (let* ([option (car options)]
+             [cmd (format "git apply ~a ~a" option (path->string patch-file))]
+             [_ (log-debug "Trying patch with options: ~a" cmd)]
+             [result (system/exit-code cmd)])
+        (if (= result 0)
+            ;; Success!
+            #t
+            ;; Try next option
+            (begin
+              (log-warning "Patch failed with options: ~a. Trying next option..." option)
+              (try-patch-options patch-file (cdr options) target-file))))))
 
 ;; @function revert-patch
 ;; @description Reverts a previously applied patch
@@ -194,7 +219,7 @@
       (= result 0))))
 
 ;; @function get-last-message-content
-;; @description Extracts the content of the last assistant message from a conversation
+;; @description Extracts the content of the last assistant message from a convesation
 ;; @param conv conversation? The conversation object
 ;; @returns string? The message content
 (define (get-last-message-content conv)
@@ -342,6 +367,7 @@
               (log-error "No valid patches found in message with delimiters")
               (begin
                 (log-info "Found ~a patches in the message" (length diffs))
+                (log-info "Diffs: ~a" (pretty-format diffs))
                 (for ([diff-pair diffs])
                   (let ([target-file (car diff-pair)]
                         [diff-content (fixdiff (cdr diff-pair))])
