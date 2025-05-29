@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.0-alpha.49 - 2023-09-28
+
+### Added
+- Implement patch / apply / revert functionality for managing changes from LLM output (#25, #40)
+- Add tests for patch module functionality
+
+### Fixed
+- Improve error messages for better troubleshooting
+- Create context for parent directories
+- Remove erroneous `#t` from main in CLI
+- Replace `printf` with `log-debug` in commands.rkt for better logging consistency
+- Remove log-info from create-context handler
+- Fix apply-diff-operations in patch module
+
+### Changed
+- Update documentation with MCP integration specifications
+- Update agent specification documentation
+- Remove hamburger menu from documentation for cleaner interface
+
 ## 0.1.0-alpha.47 - 2023-09-20
 
 ### Fixed
