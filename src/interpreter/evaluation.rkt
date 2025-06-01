@@ -23,6 +23,8 @@
          "../parser/parser.rkt" ; For parse-llm-md
          "context.rkt" ; Provides with-new-context and current-context parameter
          "interpreter.rkt" ; Provides interpret-message, interpret-agent-chain, etc.
+         "agent-chain.rkt"
+         "agent-definitions.rkt"
          "../llms/api.rkt" ; Defines conversation struct, conversation? predicate, and make-conversation
          "../llms/custom-providers.rkt"
          "constants.rkt"
@@ -174,6 +176,9 @@
 
      ;; Get the environment from the current execution context
      (define ctx-env (execution-context-variables (current-execution-context)))
+
+     (when context-msg
+       (register-agent-from-context (context-message-toml-data context-msg) ctx-env))
 
      ;; Set the input content if provided
      (when input-content

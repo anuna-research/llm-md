@@ -8,6 +8,7 @@
          "environment.rkt"
          "context.rkt"
          "agents.rkt"
+         "agent-chain.rkt"
          "commands.rkt"
          "utils.rkt"
          "../logging.rkt"

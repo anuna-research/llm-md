@@ -12,17 +12,23 @@ parser = "src/parser/parser.rkt"
 ast = "src/parser/ast.rkt"
 
 [src.interpreter]
+
+patch = "src/interpreter/patch.rkt"
 environment = "src/interpreter/environment.rkt"
+fix-diff = "src/interpreter/fix-diff.rkt"
+constants = "src/interpreter/constants.rkt"
+agent-definitions = "src/interpreter/agent-definitions.rkt"
+test-temp = "src/interpreter/test-temp.txt"
+commands = "src/interpreter/commands.rkt"
 types = "src/interpreter/types.rkt"
+agent-chain = "src/interpreter/agent-chain.rkt"
 evaluation = "src/interpreter/evaluation.rkt"
 context = "src/interpreter/context.rkt"
 utils = "src/interpreter/utils.rkt"
-commands = "src/interpreter/commands.rkt"
-constants = "src/interpreter/constants.rkt"
+fuzzy-match = "src/interpreter/fuzzy-match.rkt"
 interpreter = "src/interpreter/interpreter.rkt"
+parser-debug = "src/interpreter/parser-debug.txt"
 agents = "src/interpreter/agents.rkt"
-patch = "src/interpreter/patch.rkt"
-fix-diff = "src/interpreter/fix-diff.rkt"
 
 
 [src.llms]
@@ -45,3 +51,37 @@ install = "scripts/install.sh"
 pre-commit = "scripts/pre-commit.sh"
 make-docs = "scripts/make-docs.sh"
 release = "scripts/release.sh"
+
+[spec]
+
+agent-network = "spec/agent-network.md"
+cbcl = "spec/cbcl.md"
+cbcl2 = "spec/cbcl2.md"
+agent-chain-plan = "spec/agent-chain-plan.md"
+mcp = "spec/mcp.md"
+local-agent = "spec/local-agent.md"
+agent-definition = "spec/agent-definition.md"
+mcarthy-cbcl = "spec/mcarthy-cbcl.md"
+
+[docs]
+
+racket = "docs/racket.css"
+autobib = "docs/autobib.css"
+tech-docs-md = "docs/tech-docs.md"
+manual-fonts = "docs/manual-fonts.css"
+scribble = "docs/scribble.css"
+manual-racket = "docs/manual-racket.css"
+tech-docs-pdf = "docs/tech-docs.pdf"
+manual-racket-js = "docs/manual-racket.js"
+tech-docs-txt = "docs/tech-docs.txt"
+version = "docs/version.json"
+install = "docs/install.sh"
+index = "docs/index.html"
+tech-docs = "docs/tech-docs.html"
+manual-style = "docs/manual-style.css"
+scribble-common = "docs/scribble-common.js"
+
+[docs.man]
+
+[docs.man.man1]
+llm-md.1 = "docs/man/man1/llm-md.1.gz"

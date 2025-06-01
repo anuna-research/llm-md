@@ -2,7 +2,7 @@ when:
   - event: [push, manual]
     branch: main
     path:
-      include: ['src/**', 'cli.rkt', 'Dockerfile', 'info.rkt']
+      include: ['src/**', 'Dockerfile', 'info.rkt']
       on_empty: true
 
 steps:
