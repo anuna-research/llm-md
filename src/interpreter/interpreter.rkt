@@ -8,7 +8,6 @@
          "environment.rkt"
          "context.rkt"
          "agents.rkt"
-         "agent-chain.rkt"
          "commands.rkt"
          "utils.rkt"
          "../logging.rkt"
@@ -98,13 +97,37 @@
           ;; Main interface functions
           [interpret-file (->* (path-string?) (#:debug? boolean? #:profile? boolean?) any/c)]
           [interpret-string (->* (string?) (#:debug? boolean? #:profile? boolean?) any/c)]
+          [interpret-content-list->string (-> (listof any/c) environment? string?)]
           ;; Core interpreter functions
           [interpret-llm-md (-> llm-md-file? any/c)]
           [interpret-message (-> message? environment? any/c)]
           [interpret-content-item (-> any/c environment? any/c)]
+          [get-agent-role-from-spec (-> any/c string?)]
           ;; Initialization and shutdown
           [initialize-interpreter! (-> void?)]
           [shutdown-interpreter! (-> void?)]))
+
+;; Helper to interpret content items into a single string for the chain's initial input.
+(define (interpret-content-list->string content-items-ast env)
+  (string-join
+   (map (lambda (item)
+          (let ([res (interpret-content-item item env)])
+            ;; Ensure the result is a string, format if not (e.g., if a command returns a number)
+            (if (string? res)
+                res
+                (format "~s" res))))
+        content-items-ast)
+   "\n"))
+
+;; Agent role from its AST specification
+(define (get-agent-role-from-spec agent-spec)
+  (match agent-spec
+    [(agent id-struct) (agent-id-name (agent-identifier agent-spec))]
+    [(node-reference id-struct)
+     (string-append "@" (agent-id-name (node-reference-identifier agent-spec)))]
+    ;; If the agent-spec is a string itself (e.g. "PlannerAgent" or "urn:...")
+    [(? string? s) s]
+    [else "assistant"]))
 
 ;; @function interpret-llm-md
 ;; @description Main interpreter function for LLM-MD files
@@ -143,44 +166,23 @@
              [(context-message? msg) "context-message"]
              [else (format "unknown:~a" msg)]))
    (match msg
-     [(agent-message chain content)
-      (log-debug/ctx "Interpreting agent message")
-      (log-debug/ctx "Agent chain: ~a" chain)
-      (log-debug/ctx "Content items: ~a" (length content))
+     [(agent-message chain-ast content-ast-list)
+      (log-debug/ctx "Interpreting agent message (content only for now): ~s" chain-ast)
+      ;; The "role" for this message in the conversation history is the *first* agent in its chain.
+      ;; The actual chain execution is deferred.
+      (define message-role
+        (if (and (agent-chain? chain-ast) (pair? (agent-chain-elements chain-ast)))
+            (let* ([first-element-wrapper (car (agent-chain-elements chain-ast))]
+                   [first-element (if (list? first-element-wrapper)
+                                      (car first-element-wrapper)
+                                      first-element-wrapper)])
+              (if (agent-element? first-element)
+                  (get-agent-role-from-spec (agent-element-agent first-element))
+                  "assistant"))
+            "assistant"))
 
-      (define agent-result
-        (with-error-handling (with-error-context "agent-chain"
-                                                 (log-debug/ctx "Interpreting agent chain...")
-                                                 (let ([result (interpret-agent-chain chain env)])
-                                                   (log-debug/ctx "Agent chain result: ~a" result)
-                                                   result))
-                             (begin
-                               (log-error/ctx "Failed to interpret agent chain")
-                               #f)))
-
-      (define content-result
-        (for/fold ([results '()])
-                  ([item content]
-                   [index (in-naturals)])
-          (with-error-context (format "content-item[~a]" index)
-                              (log-debug/ctx "Interpreting item: ~a"
-                                             (cond
-                                               [(text-content? item) "text"]
-                                               [(link? item) "link"]
-                                               [(image? item) "image"]
-                                               [(llm-md-command? item) "command"]
-                                               [(comment? item) "comment"]
-                                               [(newline-content? item) "newline"]
-                                               [else (format "unknown:~a" item)]))
-                              (with-error-handling
-                               (let ([result (interpret-content-item item env)])
-                                 (cons result results))
-                               (begin
-                                 (log-warning/ctx "Failed to interpret content item - skipping")
-                                 results)))))
-
-      (log-debug/ctx "Completed message interpretation")
-      (list agent-result (reverse content-result))]
+      (define message-content (interpret-content-list->string content-ast-list env))
+      (list message-role message-content)] ; Returns (list "Role" "Content string")
 
      [(context-message data)
       (log-debug/ctx "Interpreting context message with TOML data")
@@ -196,7 +198,6 @@
                                                                   env))
                                                  (log-warning/ctx "Failed to set variable ~a" key))))
       data]
-
      [_ (raise-interpret-error (format "Invalid message structure: ~a" msg))])))
 
 ;; @function interpret-content-item

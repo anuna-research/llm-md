@@ -24,17 +24,47 @@ commands = "src/interpreter/commands.rkt"
 patch = "src/interpreter/patch.rkt"
 example-py = "examples/example.py"
 example-apply = "examples/patch-test.md"
-context = "llm-md/corpus/context.md"
 root-dir = "../"
+context = "llm-md/corpus/context.md"
 patch = true
 
 ### user >>>
 
-Refactor the following module;
+Fix this compile time error;
+
+```
+
+src/interpreter/agent-chain.rkt:568:20: current-send-prompt-proc: unbound identifier
+  in: current-send-prompt-proc
+  compilation context...:
+   /Users/anuna-01/Code/llm-md/src/interpreter/agent-chain.rkt
+   /Users/anuna-01/Code/llm-md/src/cli.rkt
+  location...:
+   src/interpreter/agent-chain.rkt:568:20
+  context...:
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:696:0: compile-zo*
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:452:15
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:441:12: build
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:412:0: maybe-compile-zo
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:210:0: compile-root
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:145:4: compilation-manager-load-handler
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:696:0: compile-zo*
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:452:15
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:441:12: build
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:412:0: maybe-compile-zo
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:210:0: compile-root
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:105:4
+   /Applications/Racket v8.11.1/share/pkgs/compiler-lib/compiler/commands/make.rkt:69:0
+   body of "/Applications/Racket v8.11.1/share/pkgs/compiler-lib/compiler/commands/make.rkt"
+   /Applications/Racket v8.11.1/collects/raco/raco.rkt:41:0
+   body of "/Applications/Racket v8.11.1/collects/raco/raco.rkt"
+   ...
+```
+
+in 
 
 {{@src.interpreter.agent-chain}}
 
-Adhere to our code-guide;
-{{@racket-guide}}
+follow this code style;
 
-Add unit test coverage.
+{{@racket-guide}}

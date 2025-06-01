@@ -23,7 +23,6 @@
          "../parser/parser.rkt" ; For parse-llm-md
          "context.rkt" ; Provides with-new-context and current-context parameter
          "interpreter.rkt" ; Provides interpret-message, interpret-agent-chain, etc.
-         "agent-chain.rkt"
          "agent-definitions.rkt"
          "../llms/api.rkt" ; Defines conversation struct, conversation? predicate, and make-conversation
          "../llms/custom-providers.rkt"

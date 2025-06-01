@@ -11,10 +11,13 @@
          log-warning
          log-error
          log-fatal
-         setup-logging!)
+         setup-logging!
+         current-log-level)
 
 ;; Create the main logger
 (define llm-md-logger (make-logger 'llm-md))
+
+(define current-log-level (make-parameter 'info)) ; Default to 'info
 
 ;; ANSI color codes for message formatting
 (define color-codes
