@@ -111,24 +111,32 @@
 ;; Maps providers to their available models
 (define provider-models
   (hash 'openai
-        '("gpt-4" "gpt-4-turbo-preview"
-                  "gpt-4o-2024-08-06"
-                  "gpt-3.5-turbo"
-                  "o3-mini-2025-01-31"
-                  "gpt-4o-mini-2024-07-18"
-                  "o1-2024-12-17"
-                  "o1-mini-2024-09-12")
+        '("o4-mini-2025-04-16" "gpt-4.1-2025-04-14"
+                               "gpt-4.1-nano-2025-04-14"
+                               "o3-2025-04-16"
+                               "gpt-4"
+                               "gpt-4-turbo-preview"
+                               "gpt-image-1"
+                               "gpt-4o-2024-08-06"
+                               "gpt-3.5-turbo"
+                               "o3-mini-2025-01-31"
+                               "gpt-4o-mini-2024-07-18"
+                               "o1-pro-2025-03-19"
+                               "o1-2024-12-17"
+                               "o1-mini-2024-09-12")
         'azure-openai
         '("gpt-4" "gpt-35-turbo" "gpt-4-turbo")
         'anthropic
-        '("claude-3-7-sonnet-20250219" "claude-3-5-sonnet-20241022"
-                                       "claude-3-5-haiku-20241022"
-                                       "claude-3-5-sonnet-20240620"
-                                       "claude-3-haiku-20240307"
-                                       "claude-3-opus-20240229"
-                                       "claude-3-sonnet-20240229"
-                                       "claude-2.1"
-                                       "claude-2.0")
+        '("claude-opus-4-20250514" "claude-sonnet-4-20250514"
+                                   "claude-3-7-sonnet-20250219"
+                                   "claude-3-5-sonnet-20241022"
+                                   "claude-3-5-haiku-20241022"
+                                   "claude-3-5-sonnet-20240620"
+                                   "claude-3-haiku-20240307"
+                                   "claude-3-opus-20240229"
+                                   "claude-3-sonnet-20240229"
+                                   "claude-2.1"
+                                   "claude-2.0")
         'google
         '("gemini-pro" "gemini-pro-vision" "chat-bison")
         'mistral
