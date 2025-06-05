@@ -255,6 +255,7 @@
       (set-variable! "llm-model" model initial-env))
 
     ;; --- Stage 1: Evaluate the entire document ---
+    (log-debug "; --- Stage 1: Evaluate the entire document ---")
     ;; This builds the initial conversation AND returns the fully populated environment
     (define-values (initial-conversation populated-env)
       (evaluate-llm-md ast initial-env #:input-content splice-content))

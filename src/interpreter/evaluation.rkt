@@ -401,6 +401,7 @@
                                     (second result)
                                     "")])
              ;; Build each message hash with a role and content.
+             ;; TODO - define user role based on first item in agent chain (the sender)
              (define role "user")
 
              ;; Handle content which might contain images
@@ -428,8 +429,6 @@
 
              ;; Create the message hash
              (hash 'role role 'content processed-content))))
-
-       (pretty-print message-hashes)
 
        ;; Make conversation using the message hashes and system message.
        (values (make-conversation message-hashes system-msg) populated-env)))))
