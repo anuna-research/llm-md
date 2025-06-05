@@ -168,7 +168,7 @@
     (with-new-context
      "global"
      (lambda ()
-       (log_debug "evaluate-llm-md: Entered top-level thunk.")
+       (log-debug "evaluate-llm-md: Entered top-level thunk.")
        (define populated-env (execution-context-variables (current-execution-context)))
        (log-debug "evaluate-llm-md: Initial populated-env (from execution-context) obtained.")
 
