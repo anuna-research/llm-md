@@ -21,6 +21,6 @@ hello = "echo 'hello world'"
 list-files = "ls -la"
 joker = "llm-md/conversations/test-agent.md"
 
-### user >>> @joker
+### user >>>
 
 Tell me a joke about vibe coding.
