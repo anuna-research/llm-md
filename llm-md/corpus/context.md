@@ -5,6 +5,7 @@ test-file = "llm-md/corpus/test.txt"
 
 readme = "src/README.md"
 logger = "src/logging.rkt"
+cli = "src/cli.rkt"
 
 [src.parser]
 lexer = "src/parser/lexer.rkt"

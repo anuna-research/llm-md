@@ -242,71 +242,76 @@
 
   (log-info "Processing AST in cli.rkt/process-llm-md-ast")
 
-  ;; Create an initial environment, mainly for CLI flags before full context processing
-  (define initial-env (make-environment))
-  (when splice-content
-    (set-variable! "input" splice-content initial-env))
-  (set-variable! "llm-provider" (symbol->string provider) initial-env)
-  (when model
-    (set-variable! "llm-model" model initial-env))
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "Error processing LLM-MD AST: ~a" (exn-message e))
+                               (raise e))])
 
-  ;; --- Stage 1: Evaluate the entire document ---
-  ;; This builds the initial conversation AND returns the fully populated environment
-  (define-values (initial-conversation populated-env)
-    (evaluate-llm-md ast initial-env #:input-content splice-content))
+    ;; Create an initial environment, mainly for CLI flags before full context processing
+    (define initial-env (make-environment))
+    (when splice-content
+      (set-variable! "input" splice-content initial-env))
+    (set-variable! "llm-provider" (symbol->string provider) initial-env)
+    (when model
+      (set-variable! "llm-model" model initial-env))
 
-  (log-info "Initial conversation built from document evaluation.")
-  (log-debug "Initial conversation messages: ~s" (conversation-messages initial-conversation))
-  (log-debug "Initial conversation system message: ~s"
-             (conversation-system-message initial-conversation))
-  (log-debug "Populated environment from evaluation (first 5 bindings): ~s"
-             (take (hash->list (get-all-bindings populated-env)) 5))
+    ;; --- Stage 1: Evaluate the entire document ---
+    ;; This builds the initial conversation AND returns the fully populated environment
+    (define-values (initial-conversation populated-env)
+      (evaluate-llm-md ast initial-env #:input-content splice-content))
 
-  ;; --- Stage 2: Identify and execute the chain of the LAST agent-message ---
-  (define all-ast-messages (llm-md-file-messages ast))
-  (define last-agent-message-ast
-    (for/last ([msg (reverse all-ast-messages)]
-               #:when (agent-message? msg))
-      msg))
+    (log-info "Initial conversation built from document evaluation.")
+    (log-debug "Initial conversation messages: ~s" (conversation-messages initial-conversation))
+    (log-debug "Initial conversation system message: ~s"
+               (conversation-system-message initial-conversation))
+    (log-debug "Populated environment from evaluation (first 5 bindings): ~s"
+               (take (hash->list (get-all-bindings populated-env)) 5))
 
-  (if (not last-agent-message-ast)
-      ;; No agent messages, return the conversation as is
-      initial-conversation
-      ;; Last message is an agent message. Execute its chain.
-      (begin
-        (log-info "Last message is an agent message. Executing its chain.")
-        (let* ([chain-to-execute (agent-message-agent-chain last-agent-message-ast)]
-               [chain-initial-content-ast (agent-message-content last-agent-message-ast)]
-               ;; Use the populated-env for interpreting content
-               [chain-input (interpret-content-list->string chain-initial-content-ast populated-env)])
-          (log-debug "Chain to execute: ~s" chain-to-execute)
-          (log-debug "Initial input for this chain: ~s" chain-input)
+    ;; --- Stage 2: Identify and execute the chain of the LAST agent-message ---
+    (define all-ast-messages (llm-md-file-messages ast))
+    (define last-agent-message-ast
+      (for/last ([msg (reverse all-ast-messages)]
+                 #:when (agent-message? msg))
+        msg))
 
-          ;; Execute the chain using the populated-env
-          (let* ([chain-output (execute-agent-chain chain-to-execute chain-input populated-env)]
-                 [response-role-raw
-                  (if (agent-chain? chain-to-execute)
-                      (let* ([elements (agent-chain-elements chain-to-execute)]
-                             [last-element-wrapper (if (pair? elements)
-                                                       (last elements)
-                                                       #f)]
-                             [last-element (if (list? last-element-wrapper)
-                                               (car last-element-wrapper)
-                                               last-element-wrapper)])
-                        (if (agent-element? last-element)
-                            (get-agent-role-from-spec (agent-element-agent last-element))
-                            "assistant"))
-                      "assistant")]
-                 [response-role (if (string=? response-role-raw "") "assistant" response-role-raw)])
-            (log-info "Agent chain execution complete. Output role: ~s" response-role)
-            (log-debug "Agent chain output (first 100 chars): ~a"
-                       (if (string? chain-output)
-                           (substring chain-output 0 (min 100 (string-length chain-output)))
-                           chain-output))
+    (if (not last-agent-message-ast)
+        ;; No agent messages, return the conversation as is
+        initial-conversation
+        ;; Last message is an agent message. Execute its chain.
+        (begin
+          (log-info "Last message is an agent message. Executing its chain.")
+          (let* ([chain-to-execute (agent-message-agent-chain last-agent-message-ast)]
+                 [chain-initial-content-ast (agent-message-content last-agent-message-ast)]
+                 ;; Use the populated-env for interpreting content
+                 [chain-input (interpret-content-list->string chain-initial-content-ast
+                                                              populated-env)])
+            (log-debug "Chain to execute: ~s" chain-to-execute)
+            (log-debug "Initial input for this chain: ~s" chain-input)
 
-            (make-conversation (append (conversation-messages initial-conversation)
-                                       (list (hash 'role response-role 'content chain-output)))
-                               (conversation-system-message initial-conversation)))))))
+            ;; Execute the chain using the populated-env
+            (let* ([chain-output (execute-agent-chain chain-to-execute chain-input populated-env)]
+                   [response-role-raw
+                    (if (agent-chain? chain-to-execute)
+                        (let* ([elements (agent-chain-elements chain-to-execute)]
+                               [last-element-wrapper (if (pair? elements)
+                                                         (last elements)
+                                                         #f)]
+                               [last-element (if (list? last-element-wrapper)
+                                                 (car last-element-wrapper)
+                                                 last-element-wrapper)])
+                          (if (agent-element? last-element)
+                              (get-agent-role-from-spec (agent-element-agent last-element))
+                              "assistant"))
+                        "assistant")]
+                   [response-role (if (string=? response-role-raw "") "assistant" response-role-raw)])
+              (log-info "Agent chain execution complete. Output role: ~s" response-role)
+              (log-debug "Agent chain output (first 100 chars): ~a"
+                         (if (string? chain-output)
+                             (substring chain-output 0 (min 100 (string-length chain-output)))
+                             chain-output))
+
+              (make-conversation (append (conversation-messages initial-conversation)
+                                         (list (hash 'role response-role 'content chain-output)))
+                                 (conversation-system-message initial-conversation))))))))
 
 ;; @function process-llm-md
 ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
