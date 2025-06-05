@@ -42,7 +42,7 @@
 (define (get-default-model-for-provider provider)
   (case provider
     [(openai) "gpt-4-turbo"]
-    [(anthropic) "claude-3-opus-20240229"]
+    [(anthropic) "claude-sonnet-4-20250514"]
     [(google) "gemini-1.5-pro"]
     [(mistral) "mistral-large"]
     [else
@@ -185,6 +185,12 @@
 ;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
 (define (resolve-agent-name name env depth)
   (cond
+    ;; Case 0: "user" agent signifies human input. It doesn't resolve to an LLM config.
+    ;; Returning #f will cause execute-agent-element to pass the input through.
+    [(string=? name "user")
+     (log-debug "Resolving 'user' agent as pass-through (depth ~a)" depth)
+     #f]
+
     ;; Case 1: spec is "assistant" or empty string (default agent from main context)
     [(or (string=? name "") (string=? name "assistant"))
      (log-debug "Resolving to default 'assistant' agent (depth ~a)" depth)
@@ -433,12 +439,12 @@
 (define (combine-responses list-of-responses)
   (string-join (filter string? list-of-responses) "\n\n---\n\n"))
 
-;; @function{execute-agent-chain}
-;; @description{Executes an agent chain with the provided input}
-;; @param[chain-ast]{agent-chain?} The agent chain AST to execute
-;; @param[initial-input]{any/c} The initial input to provide to the chain
-;; @param[env]{environment?} The environment in which to execute the chain
-;; @returns{any/c} The final output from the chain
+;; @function execute-agent-chain
+;; @description Executes an agent chain with the provided input
+;; @param chain-ast [agent-chain?] The agent chain AST to execute
+;; @param initial-input [any/c] The initial input to provide to the chain
+;; @param env [environment?] The environment in which to execute the chain
+;; @returns [any/c] The final output from the chain
 (define (execute-agent-chain chain-ast initial-input env)
   (log-debug "Executing agent chain: ~s with initial input: ~s" chain-ast initial-input)
 
@@ -452,11 +458,25 @@
     (log-error "Agent chain AST has non-agent-element items after flattening: ~s" elements)
     (error 'execute-agent-chain "Invalid agent chain structure after flattening."))
 
-  (if (null? elements)
+  ;; Check if we have a single "user" agent - if so, implicitly add "assistant"
+  (define effective-elements
+    (if (and (= (length elements) 1)
+             (agent-element? (car elements))
+             (agent? (agent-element-agent (car elements)))
+             (string=? (agent-id-name (agent-identifier (agent-element-agent (car elements))))
+                       "user"))
+        ;; Add an implicit assistant agent to respond to the user
+        (begin
+          (log-debug "Single 'user' agent detected, adding implicit 'assistant' agent")
+          (list (car elements) ; Keep the user element
+                (agent-element (agent (agent-id "assistant")) #f #f))) ; Add assistant
+        elements))
+
+  (if (null? effective-elements)
       initial-input
 
-      (let* ([first-element (car elements)]
-             [rest-elements (cdr elements)]
+      (let* ([first-element (car effective-elements)]
+             [rest-elements (cdr effective-elements)]
              [first-result (execute-agent-element first-element initial-input env)])
 
         (if (null? rest-elements)

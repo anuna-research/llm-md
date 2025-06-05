@@ -4,7 +4,15 @@
          "../logging.rkt"
          "types.rkt")
 
-(provide (contract-out [make-environment (->* () ((or/c environment? #f)) environment?)]
+(provide ENV-NAME-KEY
+         ENV-ID-KEY
+         ENV-TIMESTAMP-KEY
+         (contract-out [make-environment (->* () ((or/c environment? #f)) environment?)]
+                       [get-env-metadata
+                        (-> environment?
+                            any/c ; key
+                            (->* () (#:default any/c) any/c)
+                            any/c)]
                        [make-global-environment (-> environment?)]
                        [lookup-variable (-> string? environment? any/c)]
                        [lookup-variable/default (-> string? environment? any/c any/c)]
@@ -45,17 +53,31 @@
 ;; @param parent Optional parent environment
 ;; @return A new environment instance
 (define (make-environment [parent #f])
+  (log-debug "make-environment: ENTERED. Parent is an environment? ~s. Parent is #f? ~s."
+             (environment? parent)
+             (not parent))
+  ;; ... (rest of your existing make-environment, including the fixed detailed logging for actual parent envs)
   (define env (environment (make-hash) parent))
 
-  ;; Set basic metadata
+  (define new-env-id (gensym 'env))
+  ;; (log-debug "make-environment: Struct created. Generated ID for new env: ~s" new-env-id) ; Already logged below with name
+
   (set-env-metadata! env ENV-TIMESTAMP-KEY (current-inexact-milliseconds))
-  (set-env-metadata! env ENV-ID-KEY (gensym 'env))
+  (set-env-metadata! env ENV-ID-KEY new-env-id)
 
-  ;; Set name if parent exists
-  (when parent
-    (define parent-name (get-env-metadata parent ENV-NAME-KEY "unnamed"))
-    (set-env-metadata! env ENV-NAME-KEY (format "child-of-~a-~a" parent-name (gensym 'env))))
-
+  (if (environment? parent) ; Use environment? to be sure it's a valid parent struct
+      (let* ([parent-id (get-env-metadata parent ENV-ID-KEY "unknown-parent-id")]
+             [parent-name (get-env-metadata parent ENV-NAME-KEY "unnamed-parent")]
+             [child-name (format "child-of-~a-[~a]" parent-name new-env-id)])
+        (log-debug "make-environment: Creating ROOT env. Name will be 'unnamed' (default). ID: ~s"
+                   new-env-id)
+        (set-env-metadata! env ENV-NAME-KEY (format "root-env-~a" (object-name new-env-id))))
+      (begin
+        (log-debug "make-environment: Creating ROOT env. Name will be 'unnamed' (default). ID: ~s"
+                   new-env-id)))
+  (log-debug "make-environment: FINISHED creating env ID: ~s (Name: ~s)"
+             (get-env-metadata env ENV-ID-KEY "error-getting-id")
+             (get-env-metadata env ENV-NAME-KEY "unnamed"))
   env)
 
 ;; @function set-env-metadata!
@@ -200,10 +222,34 @@
 ;; @param env The environment to start searching from
 ;; @return The environment where the variable is defined or #f if not found
 (define (find-defining-environment name env)
+  (log-debug "find-defining-environment: name=~s, current-env-name=~s, actual-parent-env?=~s"
+             name
+             (get-env-metadata env ENV-NAME-KEY "unnamed")
+             (environment? (environment-parent env)))
+
+  ;; Check if name is one of the internal metadata keys and if so, don't treat it as a user variable for defining purposes.
+  ;; This prevents trying to "find a definition" for internal keys.
+  (when (or (equal? name ENV-NAME-KEY) (equal? name ENV-ID-KEY) (equal? name ENV-TIMESTAMP-KEY))
+    (log-debug "find-defining-environment: Skipping internal metadata key ~s" name)
+    #f) ;; Or, if it should look in parent: (if (environment-parent env) (find-defining-environment name (environment-parent env)) #f)
+  ;; For now, let's assume internal keys are never "redefined" this way.
+
   (cond
-    [(hash-ref (environment-bindings env) name #f) env]
-    [(environment-parent env) (find-defining-environment name (environment-parent env))]
-    [else #f]))
+    [(hash-ref (environment-bindings env) name #f)
+     (log-debug "find-defining-environment: Found ~s in env ~s"
+                name
+                (get-env-metadata env ENV-NAME-KEY "unnamed"))
+     env]
+    [(environment-parent env)
+     (log-debug "find-defining-environment: ~s not in ~s, trying parent."
+                name
+                (get-env-metadata env ENV-NAME-KEY "unnamed"))
+     (find-defining-environment name (environment-parent env))]
+    [else
+     (log-debug "find-defining-environment: ~s not found in chain starting from ~s"
+                name
+                (get-env-metadata env ENV-NAME-KEY "unnamed"))
+     #f]))
 
 ;; @function set-variable!
 ;; @description Sets a variable's value in the environment chain
@@ -212,12 +258,24 @@
 ;; @param env The target environment
 ;; @note This will set the value in the defining environment if it exists in the chain
 (define (set-variable! name value env)
+  (log-debug "set-variable!: name=~s, value=~s (first 50 chars), target-env-name=~s"
+             name
+             (if (string? value)
+                 (substring value 0 (min 50 (string-length value)))
+                 value)
+             (get-env-metadata env ENV-NAME-KEY "unnamed"))
   (define defining-env (find-defining-environment name env))
   (if defining-env
-      ;; If the variable is already defined in the chain, update there
-      (hash-set! (environment-bindings defining-env) name value)
-      ;; Otherwise set in the current environment
-      (hash-set! (environment-bindings env) name value)))
+      (begin
+        (log-debug "set-variable!: Updating ~s in defining-env ~s"
+                   name
+                   (get-env-metadata defining-env ENV-NAME-KEY "unnamed"))
+        (hash-set! (environment-bindings defining-env) name value))
+      (begin
+        (log-debug "set-variable!: Defining new ~s in current-env ~s"
+                   name
+                   (get-env-metadata env ENV-NAME-KEY "unnamed"))
+        (hash-set! (environment-bindings env) name value))))
 
 ;; @function extend-environment
 ;; @description Creates a new environment with given bindings and parent

@@ -202,12 +202,26 @@
        (or/c string? async-channel?))
 
   (with-handlers ([exn:fail? (λ (e)
-                               (define error-message
-                                 (format "~a\n\nError details:\n~a"
-                                         (exn->string e)
-                                         (pretty-format (continuation-mark-set->context
-                                                         (exn-continuation-marks e)))))
-                               (log-error "#ERROR - send prompt error\n ~a" error-message))])
+                               (define provider-name-for-error
+                                 (if (llm-urn? provider-or-urn)
+                                     (llm-urn-provider provider-or-urn)
+                                     provider-or-urn))
+                               (define model-name-for-error
+                                 (or model
+                                     (if (llm-urn? provider-or-urn)
+                                         (llm-urn-model provider-or-urn)
+                                         #f)
+                                     "default"))
+                               (define error-msg-detail (exn->string e))
+                               (log-error "send-prompt failed for provider ~s model ~s: ~a"
+                                          provider-name-for-error
+                                          model-name-for-error
+                                          error-msg-detail)
+                               ;; Return a descriptive error string to satisfy the contract
+                               (format "ERROR: LLM call failed for provider ~a model ~a. Details: ~a"
+                                       provider-name-for-error
+                                       model-name-for-error
+                                       (exn-message e)))])
 
     ;; Get provider info
     (define-values (provider model-name)
@@ -238,6 +252,7 @@
     (define api-key (getenv api-key-env))
 
     (unless api-key
+      (log-error "Environment variable ~a is not set – aborting request." api-key-env)
       (raise-user-error 'send-prompt "API key not found in environment: ~a" api-key-env))
 
     ; Format request data
