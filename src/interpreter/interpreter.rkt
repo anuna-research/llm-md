@@ -161,69 +161,33 @@
 ;; @return The result of message interpretation
 (define (interpret-message msg env)
   (log-debug "Interpret message")
-  (pretty-print msg)
-  (with-error-context
-   (format "message:~a"
-           (cond
-             [(agent-message? msg) "agent-message"]
-             [(context-message? msg) "context-message"]
-             [else (format "unknown:~a" msg)]))
-   (match msg
-     [(agent-message chain content)
-      (log-debug "Interpreting agent message")
-      (log-debug "Agent chain: ~a" chain)
-      (log-debug "Content items: ~a" (length content))
+  (match msg
+    [(agent-message chain content)
+     (log-debug "Interpreting agent message")
+     (define content-result
+       (for/fold ([results '()])
+                 ([item content]
+                  [index (in-naturals)])
+         (let ([result (interpret-content-item item env)]) (cons result results))))
+     (log-debug "Completed message interpretation")
+     (list chain (reverse content-result))]
 
-      (define agent-result
-        (with-error-handling (with-error-context "agent-chain"
-                                                 (log-debug/ctx "Interpreting agent chain...")
-                                                 (let ([result (interpret-agent-chain chain env)])
-                                                   (log-debug/ctx "Agent chain result: ~a" result)
-                                                   result))
-                             (begin
-                               (log-error/ctx "Failed to interpret agent chain")
-                               #f)))
+    [(context-message data)
+     (log-debug/ctx "Interpreting context message with TOML data")
+     (log-debug/ctx "Setting variables from TOML data (~a entries)" (hash-count data))
+     (for ([(key value) (in-hash data)])
+       (with-error-context (format "variable:~a" key)
+                           (with-error-handling (begin
+                                                  (log-debug/ctx "Setting ~a = ~a" key value)
+                                                  (set-variable! (if (symbol? key)
+                                                                     (symbol->string key)
+                                                                     key)
+                                                                 value
+                                                                 env))
+                                                (log-warning/ctx "Failed to set variable ~a" key))))
+     data]
 
-      (define content-result
-        (for/fold ([results '()])
-                  ([item content]
-                   [index (in-naturals)])
-          (with-error-context (format "content-item[~a]" index)
-                              (log-debug/ctx "Interpreting item: ~a"
-                                             (cond
-                                               [(text-content? item) "text"]
-                                               [(link? item) "link"]
-                                               [(image? item) "image"]
-                                               [(llm-md-command? item) "command"]
-                                               [(comment? item) "comment"]
-                                               [(newline-content? item) "newline"]
-                                               [else (format "unknown:~a" item)]))
-                              (with-error-handling
-                               (let ([result (interpret-content-item item env)])
-                                 (cons result results))
-                               (begin
-                                 (log-warning/ctx "Failed to interpret content item - skipping")
-                                 results)))))
-
-      (log-debug/ctx "Completed message interpretation")
-      (list agent-result (reverse content-result))]
-
-     [(context-message data)
-      (log-debug/ctx "Interpreting context message with TOML data")
-      (log-debug/ctx "Setting variables from TOML data (~a entries)" (hash-count data))
-      (for ([(key value) (in-hash data)])
-        (with-error-context (format "variable:~a" key)
-                            (with-error-handling (begin
-                                                   (log-debug/ctx "Setting ~a = ~a" key value)
-                                                   (set-variable! (if (symbol? key)
-                                                                      (symbol->string key)
-                                                                      key)
-                                                                  value
-                                                                  env))
-                                                 (log-warning/ctx "Failed to set variable ~a" key))))
-      data]
-
-     [_ (raise-interpret-error (format "Invalid message structure: ~a" msg))])))
+    [_ (log-error (format "Invalid message structure: ~a" msg))]))
 
 ;; @function interpret-content-item
 ;; @description Interprets a content item in a message
@@ -231,6 +195,7 @@
 ;; @param env The current environment
 ;; @return The interpreted content
 (define (interpret-content-item item env)
+  (log-debug "interpret item")
   (match item
     [(text-content text) text]
     [(string-text text) text]
