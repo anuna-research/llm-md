@@ -14,6 +14,7 @@
          racket/format
          racket/file
          racket/path
+         racket/exn
          json
          racket/list
          rackunit
@@ -72,17 +73,35 @@
 
 ;; Function to parse a context file and return its TOML data
 (define (read-context-file path)
-  (log-debug "Reading context from file: ~a" path)
-  (define file-path (resolve-file-path path))
+  (log-debug "read-context-file: Called for path: ~s" path)
+  (define file-path (resolve-file-path path)) ; resolve-file-path is in src/interpreter/utils.rkt
+  (log-debug "read-context-file: Resolved path for '~s' to '~s'" path file-path)
 
   (if file-path
-      (with-handlers ([exn:fail?
-                       (lambda (e)
-                         (log-error "Error reading context file ~a: ~a" file-path (exn-message e))
-                         (make-hash))])
-        (log-info "Parsing context file: ~a" file-path)
+      (with-handlers
+          ([#t ; Catch any error, not just exn:fail?
+            (lambda (e)
+              (log-error
+               "!!! CRITICAL ERROR during read-context-file for ~a (resolved: ~a): ~s. Stacktrace: ~a"
+               path
+               file-path
+               (exn-message e)
+               (exn->string e)) ; Log full stacktrace
+              (make-hash))]) ; Return empty hash to allow continuation if possible
+        (log-info "Parsing context file: ~a (exists: ~s)" file-path (file-exists? file-path))
+
+        (log-debug "read-context-file: Attempting to read content of ~s into string..." file-path)
+        (define content (file->string file-path))
+        (log-debug "read-context-file: Successfully read ~a chars from ~s. Content (first 200): ~s"
+                   (string-length content)
+                   file-path
+                   (substring content 0 (min 200 (string-length content))))
+
+        (log-debug "read-context-file: About to call parse-llm-md for the content of ~s" file-path)
         (define-values (ast start end)
-          (with-input-from-file file-path (lambda () (parse-llm-md (current-input-port)))))
+          (with-input-from-string content (lambda () (parse-llm-md (current-input-port)))))
+        (log-debug "read-context-file: Successfully parsed AST from ~s" file-path)
+
         (define context-msg
           (let ([contexts (filter context-message? (llm-md-file-messages ast))])
             (and (pair? contexts) (first contexts))))
@@ -94,7 +113,7 @@
               (log-debug "No context message found in file: ~a" file-path)
               (make-hash))))
       (begin
-        (log-error "Context file not found: ~a" path)
+        (log-error "Context file not found (original path: ~a, resolved: ~s)" path file-path)
         (make-hash))))
 
 ;; Function to process context files

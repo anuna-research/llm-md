@@ -18,8 +18,15 @@
 ;; This ensures its messages are only processed by receivers attached directly to it.
 (define llm-md-logger (make-logger 'llm-md #f))
 
-;; Parameter to hold the current log level dynamically
-(define current-log-level (make-parameter 'info)) ; Default to 'info
+;; Global mutable variable to store the effective log level for llm-md-logger
+;; This replaces the parameter for internal state management of the log level.
+(define llm-md-effective-log-level 'info) ; Default to 'info
+
+;; Function to get the current log level.
+;; This makes the 'current-log-level' export a function,
+;; which is a compatible change for reading the level.
+(define (current-log-level)
+  llm-md-effective-log-level)
 
 ;; ANSI color codes for message formatting
 (define color-codes
@@ -50,7 +57,7 @@
       (string-append (hash-ref color-codes color "") text (hash-ref color-codes 'reset ""))
       text))
 
-;; Log functions that use our logger and current-log-level parameter
+;; Log functions that use our logger
 (define (log-debug fmt . args)
   (log-message llm-md-logger 'debug (apply format fmt args) #f #f))
 
@@ -87,13 +94,16 @@
 
 (define (setup-logging! #:verbose [verbose-logging? #f])
   (define target-log-level (if verbose-logging? 'debug 'info))
-  (current-log-level target-log-level) ; Set the desired log level parameter
+
+  ;; Set the shared mutable variable for the log level.
+  ;; The logging thread will read this directly.
+  (set! llm-md-effective-log-level target-log-level)
 
   (unless logging-system-initialized?
     (set! logging-system-initialized? #t)
 
     ;; Create a receiver that gets all messages from 'debug' up for llm-md-logger.
-    ;; The actual printing will be filtered by (current-log-level) in the thread.
+    ;; The actual printing will be filtered by llm-md-effective-log-level in the thread.
     (define receiver (make-log-receiver llm-md-logger 'debug))
 
     (set! log-processing-thread
@@ -105,8 +115,9 @@
                       ;; msg-logger-name is (vector-ref msg-vec 2), usually 'llm-md
                       ;; msg-srcloc is (vector-ref msg-vec 3)
 
-                      ;; Only print if message's level is appropriate for the current setting
-                      (when (level>=? msg-level (current-log-level))
+                      ;; Only print if message's level is appropriate for the current setting.
+                      ;; CRITICAL CHANGE: Read the shared llm-md-effective-log-level directly.
+                      (when (level>=? msg-level llm-md-effective-log-level)
                         (define colored-prefix
                           (case msg-level
                             [(debug) (colored-text "[DEBUG]" 'cyan)]
@@ -137,4 +148,12 @@
     (check-false (level>=? 'debug 'info))
     (check-true (level>=? 'fatal 'debug))
     (check-true (level>=? 'none 'fatal))
-    (check-false (level>=? 'info 'warning))))
+    (check-false (level>=? 'info 'warning)))
+
+  (test-case "Log level setting and getting"
+    (setup-logging! #:verbose #f)
+    (check-equal? (current-log-level) 'info)
+    (setup-logging! #:verbose #t)
+    (check-equal? (current-log-level) 'debug)
+    (setup-logging! #:verbose #f)
+    (check-equal? (current-log-level) 'info)))

@@ -160,12 +160,24 @@
 
 ;; Parse a context message (TOML parser)
 (define (parse-context-message content)
-  (with-handlers ([exn:fail? (λ (e)
-                               (log-error "TOML parse error: ~a\n" (exn-message e))
-                               (context-message (hash)))])
+  (log-debug "parse-context-message: Received content (first 200 chars): ~s"
+             (substring content 0 (min 200 (string-length content))))
+  (with-handlers
+      ([exn:fail?
+        (λ (e)
+          (log-error
+           "TOML parse error in parse-context-message: ~a\nProblematic TOML Content was (first 500 chars): ~s"
+           (exn-message e)
+           (substring content 0 (min 500 (string-length content))))
+          (context-message (hash)))])
     (define toml-string
       (string-join (map (λ (line) (string-trim line)) (string-split content "\n")) "\n"))
-    (context-message (parse-toml toml-string))))
+    (log-debug "parse-context-message: Processed TOML string for parsing (first 200): ~s"
+               (substring toml-string 0 (min 200 (string-length toml-string))))
+    (define parsed-toml (parse-toml toml-string))
+    (log-debug "parse-context-message: Successfully parsed TOML. Result keys: ~s"
+               (hash-keys parsed-toml))
+    (context-message parsed-toml)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helpers
