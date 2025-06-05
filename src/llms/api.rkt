@@ -53,13 +53,16 @@
 ;; @example (make-conversation (list (hash 'role "user" 'content "Hi")) "Be helpful")
 (define/contract (make-conversation messages system-message)
   (-> (listof hash?) string? conversation?)
+  (with-handlers ([exn:fail? (lambda (e)
+                               (log-error "Error in make-conversation: ~a\nStacktrace:\n~a"
+                                          (exn-message e)
+                                          (exn->string e)))])
+    ;; Validate message format
+    (for ([msg messages])
+      (unless (and (hash-has-key? msg 'role) (hash-has-key? msg 'content))
+        (raise-argument-error 'make-conversation "message hash with 'role and 'content keys" msg)))
 
-  ;; Validate message format
-  (for ([msg messages])
-    (unless (and (hash-has-key? msg 'role) (hash-has-key? msg 'content))
-      (raise-argument-error 'make-conversation "message hash with 'role and 'content keys" msg)))
-
-  (conversation messages system-message))
+    (conversation messages system-message)))
 
 ;; @function format-provider-error
 ;; @description Formats provider-specific error responses to standard error objects

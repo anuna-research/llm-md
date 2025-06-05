@@ -259,6 +259,8 @@
     (define-values (initial-conversation populated-env)
       (evaluate-llm-md ast initial-env #:input-content splice-content))
 
+    (log-debug "Initial conversation = ~a" initial-conversation)
+
     (log-info "Initial conversation built from document evaluation.")
     (log-debug "Initial conversation messages: ~s" (conversation-messages initial-conversation))
     (log-debug "Initial conversation system message: ~s"

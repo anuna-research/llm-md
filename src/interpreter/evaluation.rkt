@@ -388,11 +388,33 @@
          (register-agent-from-context main-toml-data populated-env))
 
        (log-debug "Processing non-context (agent) messages.")
-       (define message-hashes
+       (define (message-hashes)
          (for/list ([msg (llm-md-file-messages ast)]
+                    [idx (in-naturals)] ; For logging index
                     #:when (not (context-message? msg)))
-           (let* ([result (interpret-message msg populated-env)]
-                  [agent-part (if (list? result)
+           (log-debug "evaluate-llm-md -> message-hashes: Processing message #~a: ~s"
+                      idx
+                      (if (agent-message? msg)
+                          (agent-message-agent-chain msg)
+                          msg))
+           (define result
+             (with-handlers
+                 ([exn?
+                   (lambda (e)
+                     (log-error
+                      "evaluate-llm-md -> message-hashes: ERROR in interpret-message for msg #~a: ~a. Stack: ~a"
+                      idx
+                      (exn-message e)
+                      (exn->string e))
+                     (list "error-in-interpret-message"
+                           (format "Error interpreting message %s" idx)))])
+               (interpret-message msg populated-env)))
+           (log-debug "evaluate-llm-md -> message-hashes: Result for message #~a: ~s"
+                      idx
+                      (if (list? result)
+                          (take result 2)
+                          result))
+           (let* ([agent-part (if (list? result)
                                   (first result)
                                   result)]
                   [content-part (if (and (list? result) (pair? (rest result)))
@@ -425,9 +447,61 @@
              (hash 'role role 'content processed-content))))
 
        (log-debug
-        "evaluate-llm-md: Finished evaluating llm-md. Returning conversation and populated environment.")
-       (pretty-print message-hashes)
-       (values (make-conversation message-hashes system-msg) populated-env)))))
+        "evaluate-llm-md: Finished evaluating llm-md. Returning conversation and populated environment.") ; This is the last line you saw
+
+       ;; --- Start of more detailed logging for the critical section ---
+       (log-debug "evaluate-llm-md: About to call the (message-hashes) thunk.")
+       (define messages-list-val #f)
+       (with-handlers
+           ([exn?
+             (lambda (e)
+               (log-error
+                "evaluate-llm-md: CRITICAL ERROR during (message-hashes) thunk execution: ~a. Stack: ~a"
+                (exn-message e)
+                (exn->string e))
+               (set! messages-list-val
+                     (list (hash 'role
+                                 "error"
+                                 'content
+                                 (format "Error in message-hashes thunk: %s" (exn-message e))))))])
+         (set! messages-list-val (message-hashes))) ; Execute the thunk
+       (log-debug
+        "evaluate-llm-md: (message-hashes) thunk call completed. Result has ~a items. First item (if any): ~s"
+        (length messages-list-val)
+        (if (pair? messages-list-val)
+            (car messages-list-val)
+            "empty-list"))
+
+       (log-debug "evaluate-llm-md: System message for make-conversation is (first 100 chars): ~s"
+                  (substring system-msg 0 (min 100 (string-length system-msg))))
+
+       (log-debug "evaluate-llm-md: About to call make-conversation.")
+       (define returned-conversation-val #f)
+       (with-handlers
+           ([exn?
+             (lambda (e)
+               (log-error "evaluate-llm-md: CRITICAL ERROR during make-conversation: ~a. Stack: ~a"
+                          (exn-message e)
+                          (exn->string e))
+               (set! returned-conversation-val
+                     (make-conversation '()
+                                        (format "Error in make-conversation: %s" (exn-message e)))))])
+         (set! returned-conversation-val (make-conversation messages-list-val system-msg)))
+       (log-debug "evaluate-llm-md: make-conversation call completed.")
+
+       (define conversation-log-str
+         (with-handlers ([exn? (lambda (e)
+                                 (format "ERROR formatting conversation for log: ~a"
+                                         (exn-message e)))])
+           (format "~s" returned-conversation-val)))
+       (log-debug "returned conversation (as string for logging): ~a"
+                  conversation-log-str) ; This is the log that was missing
+
+       (log-debug
+        "evaluate-llm-md: About to return values from evaluate-llm-md. Conversation is conversation?: ~s. Populated-env is environment?: ~s"
+        (conversation? returned-conversation-val)
+        (environment? populated-env))
+       (values returned-conversation-val populated-env)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Function: conversation->json

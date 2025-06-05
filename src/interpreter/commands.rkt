@@ -253,34 +253,51 @@
 
 (define (read-folder-content hash-data [prefix ""])
   (with-handlers ([exn:fail? (λ (e)
-                               (log-error "read-file-content: Error reading file: ~a\n"
+                               (log-error "read-folder-content: Error: ~a\n" ; Corrected log source
                                           (exn-message e))
                                #f)])
-    (define result "")
-    (for ([(key value) (in-hash hash-data)])
-      (define key-str
-        (if (symbol? key)
-            (symbol->string key)
-            (format "~a" key)))
-      (define path-prefix
-        (if (string=? prefix "")
-            ""
-            (string-append prefix ".")))
+    (define result-parts '()) ; Accumulate parts in a list
 
-      (cond
-        ;; If value is a hash (nested table), recursively process it
-        [(hash? value)
-         (set! result
-               (string-append result
-                              (read-folder-content value (string-append path-prefix key-str))))]
+    ;; Get sorted keys for deterministic order
+    (define sorted-keys
+      (sort (hash-keys hash-data)
+            (lambda (k1 k2)
+              (let ([s1 (if (symbol? k1)
+                            (symbol->string k1)
+                            (format "~s" k1))]
+                    [s2 (if (symbol? k2)
+                            (symbol->string k2)
+                            (format "~s" k2))])
+                (string<? s1 s2)))))
 
-        ;; If value is a string (likely a file path), attempt to read it
-        [(string? value)
-         (define file-content (read-file-content value))
-         ;; Only include if it's actually a file (not just a string value)
-         (when (not (equal? file-content value))
-           (set! result (string-append result (format "\n~a\n" file-content))))]))
-    result))
+    (for ([key sorted-keys]) ; Iterate over sorted keys
+      (let ([value (hash-ref hash-data key)])
+        (define key-str
+          (if (symbol? key)
+              (symbol->string key)
+              (format "~a" key)))
+        (define path-prefix
+          (if (string=? prefix "")
+              ""
+              (string-append prefix ".")))
+
+        (cond
+          ;; If value is a hash (nested table), recursively process it
+          [(hash? value)
+           (set! result-parts
+                 (cons (read-folder-content value (string-append path-prefix key-str)) result-parts))]
+
+          ;; If value is a string (likely a file path), attempt to read it
+          [(string? value)
+           (define file-content (read-file-content value))
+           ;; Only include if it's actually a file (not just a string value that didn't resolve)
+           ;; and if read-file-content didn't return an error string.
+           (when (and (string? file-content)
+                      (not (equal? file-content value))
+                      (not (string-prefix? file-content "ERROR: File not found:")))
+             (set! result-parts (cons (format "\n~a\n" file-content) result-parts)))])))
+    ;; Join the parts in reverse order (due to cons) to maintain sorted key order
+    (string-join (reverse result-parts) "")))
 
 ;; Unit Tests for Shell Command Execution
 (module+ test
