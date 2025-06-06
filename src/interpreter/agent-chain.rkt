@@ -29,6 +29,12 @@
                         (->* (any/c environment?) (exact-nonnegative-integer?) (or/c hash? #f))]
                        [execute-agent-element (-> agent-element? any/c environment? any/c)]))
 
+;; ===== Parameters for Testing =====
+
+;; These parameters allow tests to mock external dependencies
+(define current-send-prompt-proc (make-parameter send-prompt))
+(define current-get-agent-definition-proc (make-parameter get-agent-definition))
+
 ;; ===== Constants =====
 
 (define MAX-AGENT-RESOLUTION-DEPTH 5)
@@ -239,7 +245,7 @@
                #f))))]
 
     ;; Case 3: Agent name is explicitly defined in context (e.g., from [[agents]] table)
-    [(let ([agent-def (get-agent-definition name env)])
+    [(let ([agent-def ((current-get-agent-definition-proc) name env)])
        (and agent-def
             (begin
               (log-debug "Resolved agent '~a' from context definition (depth ~a)" name depth)
@@ -426,7 +432,7 @@
                       agent-model
                       agent-parameters)
 
-            (apply send-prompt
+            (apply (current-send-prompt-proc)
                    agent-provider
                    agent-conversation
                    #:model agent-model
@@ -545,19 +551,14 @@
 ;; ===== Tests =====
 (module+ test
   (require rackunit
-           "environment.rkt" ; Provides make-environment, define-variable
-           "../parser/ast.rkt" ; Provides agent, agent-id, node-reference, etc.
-           "../llms/api.rkt" ; For current-send-prompt-proc (parameter)
-           "agent-definitions.rkt" ; For current-get-agent-definition-proc (parameter)
-           ;; For current-log-level parameter used in parameterize:
-           "../logging.rkt" ; << This is where current-log-level is expected
-           )
+           "environment.rkt"
+           "../parser/ast.rkt")
 
   ;; Helper functions for testing
   (define (make-test-environment [variables (hash)])
     (define env (make-environment #f))
-    (for ([(k v) (in-hash variables)]) ; Ensure racket/for is required
-      (define-variable! k v env)) ; Ensure environment.rkt is required
+    (for ([(k v) (in-hash variables)])
+      (define-variable! k v env))
     env)
 
   (define (mock-send-prompt provider conv #:model [model #f] . rest)
@@ -592,18 +593,16 @@
     (check-equal? (hash-ref result 'model) "claude-3-opus-20240229"))
 
   (test-case "resolve-agent-specification for URN"
-    (parameterize ([current-log-level 'error]) ; This parameter needs to be available
-      (define env (make-environment #f))
-      (define result (resolve-agent-specification "urn:llm:openai:gpt-4" env))
-      (check-true (hash? result))
-      (check-equal? (hash-ref result 'provider) 'openai)
-      (check-equal? (hash-ref result 'model) "gpt-4")))
+    (define env (make-environment #f))
+    (define result (resolve-agent-specification "urn:llm:openai:gpt-4" env))
+    (check-true (hash? result))
+    (check-equal? (hash-ref result 'provider) 'openai)
+    (check-equal? (hash-ref result 'model) "gpt-4"))
 
   ;; Agent chain execution tests
   (test-case "execute-agent-element basic test"
-    (parameterize ([send-prompt mock-send-prompt]
-                   [get-agent-definition mock-get-agent-definition]
-                   [current-log-level 'error])
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-definition])
       (define env (make-environment #f))
       (define element (agent-element (agent (agent-id "test-agent")) #f #f))
       (define result (execute-agent-element element "Test input" env))
@@ -611,8 +610,7 @@
       (check-equal? result "Response from anthropic using model test-agent")))
 
   (test-case "execute-agent-chain with sequential agents"
-    (parameterize ([send-prompt mock-send-prompt]
-                   [current-log-level 'error])
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
       (define env (make-environment #f))
       (define chain
         (agent-chain (list (agent-element (agent (agent-id "agent1")) #f #f)
@@ -622,16 +620,15 @@
       (check-equal? result "Response from anthropic using model agent2")))
 
   (test-case "execute-agent-chain with fan-out and fan-in"
-    (parameterize ([send-prompt mock-send-prompt]
-                   [current-log-level 'error])
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
       (define env (make-environment #f))
       (define chain
         (agent-chain
          (list (agent-element (agent (agent-id "agent1")) #f #f)
-               (agent-element (agent (agent-id "agent2")) 'fan-out #f)
+               (agent-element (agent (agent-id "agent2")) (operation 'fan-out) #f)
                (agent-element (agent (agent-id "agent3")) #f #f) ; Input to agent3 is output of agent2
                (agent-element (agent (agent-id "agent4"))
-                              'fan-in
+                              (operation 'fan-in)
                               #f)))) ; Input to agent4 is combination of agent2 & agent3 outputs
       (define result (execute-agent-chain chain "Initial input" env))
       (check-pred string? result)
@@ -640,8 +637,7 @@
       (check-equal? result "Response from anthropic using model agent4")))
 
   (test-case "execute-agent-chain with nested chain"
-    (parameterize ([send-prompt mock-send-prompt]
-                   [current-log-level 'error])
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
       (define env (make-environment #f))
       (define nested-chain
         (agent-chain (list (agent-element (agent (agent-id "nested1")) #f #f)
@@ -659,7 +655,7 @@
   ;; New tests for missing functions
   (test-case "get-default-model-for-provider returns expected models"
     (check-equal? (get-default-model-for-provider 'openai) "gpt-4-turbo")
-    (check-equal? (get-default-model-for-provider 'anthropic) "claude-3-opus-20240229")
+    (check-equal? (get-default-model-for-provider 'anthropic) "claude-sonnet-4-20250514")
     (check-equal? (get-default-model-for-provider 'google) "gemini-1.5-pro")
     (check-equal? (get-default-model-for-provider 'mistral) "mistral-large")
     (check-equal? (get-default-model-for-provider 'unknown) "claude-3-opus-20240229"))
