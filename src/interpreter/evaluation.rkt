@@ -29,6 +29,7 @@
          "../llms/api.rkt" ; Defines conversation struct, conversation? predicate, and make-conversation
          "../llms/custom-providers.rkt"
          "constants.rkt"
+         "agent-definitions.rkt"
          "environment.rkt" ; Provides environment? and make-environment
          "types.rkt" ; Provides type predicates
          "utils.rkt")
@@ -168,7 +169,7 @@
                              (values (make-conversation '() "Unexpected error in evaluation")
                                      (or initial-env (make-environment))))])
        (log-debug "evaluate-llm-md: Entered top-level thunk.")
-       (define populated-env (execution-context-variables (current-execution-context)))
+       (define populated-env initial-env)
        (log-debug "evaluate-llm-md: Initial populated-env (from execution-context) obtained.")
 
        ;; --- Stage 1: Base Environment Setup ---
@@ -199,18 +200,18 @@
 
        ;; --- Stage 3: Early `root-dir` Processing (from main file's TOML) ---
        (log-debug "evaluate-llm-md: Stage 3 - Early 'root-dir' processing from main TOML")
-       (define root_dir_from_main_toml (get-hash-value main-toml-data "root-dir" #f))
-       (when (and root_dir_from_main_toml (string? root_dir_from_main_toml))
+       (define root-dir-from-main-toml (get-hash-value main-toml-data "root-dir" #f))
+       (when (and root-dir-from-main-toml (string? root-dir-from-main-toml))
          (log-info
           "Found 'root-dir' in main TOML: ~s. Attempting to set current-root-directory parameter."
-          root_dir_from_main_toml)
+          root-dir-from-main-toml)
          (let* ([base-for-main-file-root-dir
                  (current-root-directory)] ; Could be CWD or set by CLI/parent
                 [new-abs-root-for-main-file
-                 (path->string (simplify-path (if (relative-path? root_dir_from_main_toml)
+                 (path->string (simplify-path (if (relative-path? root-dir-from-main-toml)
                                                   (build-path base-for-main-file-root-dir
-                                                              root_dir_from_main_toml)
-                                                  (string->path root_dir_from_main_toml))
+                                                              root-dir-from-main-toml)
+                                                  (string->path root-dir-from-main-toml))
                                               #f))])
            (if (directory-exists? new-abs-root-for-main-file)
                (begin
@@ -219,7 +220,7 @@
                            new-abs-root-for-main-file))
                (log-error
                 "Path from main TOML 'root-dir' ('~s' resolved from '~s' to '~s') is not a valid directory. Parameter 'current-root-directory' not changed from '~s'."
-                root_dir_from_main_toml
+                root-dir-from-main-toml
                 base-for-main-file-root-dir
                 new-abs-root-for-main-file
                 (current-root-directory)))))
@@ -312,56 +313,17 @@
 
        ;; --- Stage 8: Associate Parameters with Models ---
        (log-debug "evaluate-llm-md: Stage 8 - Associate Parameters with Models")
-       (define file_top_level_parameters (lookup-variable/default "parameters" populated-env #f))
-       (define file_models_array (lookup-variable/default "models" populated-env '()))
+       ;; Register model aliases from context
+       (when main-context-msg
+         (register-models-from-context main-toml-data populated-env))
 
-       (if cli-model-urn ; If CLI specified a model
-           (log-info
-            "CLI model '~s' is active. Top-level file 'parameters' will be ignored for it unless explicitly matched in a [[models]] entry with the same URN."
-            cli-model-urn)
-           (when (and
-                  effective-model-urn
-                  (string? effective-model-urn) ; If no CLI model, file's default model is effective
-                  (hash? file_top_level_parameters)
-                  (not (hash-empty? file_top_level_parameters))
-                  (regexp-match? #rx"^urn:llm:" effective-model-urn))
-             (log-info "Applying top-level file 'parameters' to file-defined default model '~s'"
-                       effective-model-urn)
-             (let ([match (regexp-match #rx"^urn:llm:([^:]+):(.*)$" effective-model-urn)])
-               (when match
-                 (let ([model-name-from-urn (list-ref match 2)])
-                   (unless (string=? model-name-from-urn "")
-                     (set-model-parameters! model-name-from-urn file_top_level_parameters)))))))
+       ;; Apply model parameters based on context and CLI settings
+       (when main-context-msg
+         (apply-model-parameters-from-context main-toml-data
+                                              populated-env
+                                              cli-model-urn
+                                              effective-model-urn))
 
-       (when (and (list? file_models_array) (not (null? file_models_array)))
-         (log-debug "Processing 'models' array from context for aliases and specific parameters.")
-         (for ([model-def file_models_array])
-           (when (hash? model-def)
-             (with-handlers ([exn:fail?
-                              (lambda (e)
-                                (log-error "Error processing model definition from 'models' array: ~a"
-                                           (exn-message e)))])
-               (define model-alias-name (get-hash-value model-def "name" #f))
-               (define model-urn-val (get-hash-value model-def "urn" #f))
-               (define model-specific-params (get-hash-value model-def "parameters" #f))
-               (when (and model-alias-name model-urn-val)
-                 (log-debug "Defining model alias in populated-env: ~a = ~s"
-                            model-alias-name
-                            model-urn-val)
-                 (define-variable! model-alias-name model-urn-val populated-env)
-                 (when (and (hash? model-specific-params)
-                            (not (hash-empty? model-specific-params))
-                            (regexp-match? #rx"^urn:llm:" model-urn-val))
-                   (let ([match (regexp-match #rx"^urn:llm:([^:]+):(.*)$" model-urn-val)])
-                     (when match
-                       (let ([model-id-for-params (list-ref match 2)])
-                         (unless (string=? model-id-for-params "")
-                           (log-info
-                            "Associating 'parameters' from 'models' array entry for alias '~a' with model ~s (URN ~s)"
-                            model-alias-name
-                            model-id-for-params
-                            model-urn-val)
-                           (set-model-parameters! model-id-for-params model-specific-params)))))))))))
        (log-debug "evaluate-llm-md: Model parameters associated.")
 
        ;; --- Stage 9: Finalize System Message and Interpret Messages ---
