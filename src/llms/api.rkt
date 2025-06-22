@@ -226,6 +226,8 @@
                                        model-name-for-error
                                        (exn-message e)))])
 
+    (log-debug "Send prompt initiated")
+
     ;; Get provider info
     (define-values (provider model-name)
       (if (llm-urn? provider-or-urn)

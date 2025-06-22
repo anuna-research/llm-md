@@ -22,18 +22,34 @@
          "../parser/parser.rkt" ; For parse-llm-md
          "agent-definitions.rkt" ; For get-agent-definition
          net/http-client ; For fetching URLs
-         net/url) ; For parsing URL strings
+         net/url ; For parsing URL strings
+         racket/exn ; For exn->string
+         racket/hash) ; For hash-union
 
-(provide (contract-out [execute-agent-chain (-> agent-chain? any/c environment? any/c)]
-                       [resolve-agent-specification
-                        (->* (any/c environment?) (exact-nonnegative-integer?) (or/c hash? #f))]
-                       [execute-agent-element (-> agent-element? any/c environment? any/c)]))
+(provide (contract-out
+          [execute-agent-chain (-> agent-chain? any/c environment? any/c)]
+          [resolve-agent-specification
+           (->* (any/c environment?) (exact-nonnegative-integer? (or/c string? #f)) (or/c hash? #f))]
+          [execute-agent-element (-> agent-element? any/c environment? any/c)]))
 
 ;; ===== Parameters for Testing =====
 
 ;; These parameters allow tests to mock external dependencies
 (define current-send-prompt-proc (make-parameter send-prompt))
 (define current-get-agent-definition-proc (make-parameter get-agent-definition))
+
+;; ===== Helpers   =====
+
+;; content->string : any -> string
+(define (content->string x)
+  (cond
+    [(conversation? x) ; you might in the future feed a whole
+     (string-join ; conversation down the chain – support it
+      (for/list ([m (conversation-messages x)])
+        (format "~a: ~a" (hash-ref m 'role) (hash-ref m 'content)))
+      "\n")]
+    [(list? x) (string-join (map content->string x) "\n")]
+    [else (format "~a" x)]))
 
 ;; ===== Constants =====
 
@@ -110,78 +126,101 @@
 
 ;; ===== Agent Resolution =====
 
-;; @function{resolve-llm-md-source}
-;; @description{Resolves an LLM-MD source (file or URL) to a configuration}
-;; @param[source-string]{string?} The source to resolve
-;; @param[env]{environment?} The environment in which to resolve the source
-;; @param[is-url?]{boolean?} Whether the source is a URL (#t) or a file path (#f)
-;; @param[depth]{exact-nonnegative-integer?} The current resolution depth
-;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
-(define (resolve-llm-md-source source-string env is-url? depth)
-  (log-debug "Resolving LLM-MD source (~a): ~s (depth ~a)"
-             (if is-url? "URL" "File")
+;; ---------------------------------------------------------------------------
+;; resolve-llm-md-source
+;; ---------------------------------------------------------------------------
+;; Read a file/URL that contains an LLM-MD document, evaluate it (so that it
+;; can in turn register models, providers, …) and return an agent-config hash.
+;;
+;; NOTE:  Requires ‘parse-llm-md’  ‘evaluate-llm-md’  ‘fetch-url-content’
+;;        ‘resolve-file-path’  ‘make-environment’  and the env helpers that
+;;        already exist in the project.
+;; ---------------------------------------------------------------------------
+(define (resolve-llm-md-source source-string ; file path or URL
+                               parent-env ; environment we came from
+                               is-url? ; #t => URL  #f => file
+                               depth
+                               [input-str #f]) ; text provided to @input
+  (log-debug "Resolving LLM-MD source (~a) «~a» depth=~a"
+             (if is-url? "URL" "file")
              source-string
              depth)
 
+  ;; -- 1 --------------------------------------------------------------------
+  ;; fetch the raw text ------------------------------------------------------
   (define content
-    (if is-url?
-        (fetch-url-content source-string)
-        (let ([resolved-path (resolve-file-path source-string)])
-          (if (and resolved-path (file-exists? resolved-path))
-              (with-input-from-file resolved-path port->string)
-              (begin
-                (log-warning "File not found for agent source: ~a (resolved to ~s)"
-                             source-string
-                             resolved-path)
-                #f)))))
+    (cond
+      [is-url? (fetch-url-content source-string)]
+      [else
+       (define p (resolve-file-path source-string))
+       (and p (file-exists? p) (with-input-from-file p port->string))]))
 
   (unless content
-    (log-error "Could not ~a content for agent source: ~a" (if is-url? "fetch" "read") source-string)
+    (log-error "Could not read agent source: ~a" source-string)
     #f)
 
-  (with-handlers
-      ([exn:fail? (lambda (e)
-                    (log-error "Failed to parse LLM-MD source '~a': ~a" source-string (exn-message e))
-                    #f)])
-    (define-values (ast _ __)
-      (with-input-from-string content (lambda () (parse-llm-md (current-input-port)))))
+  ;; -- 2 --------------------------------------------------------------------
+  ;; parse it ----------------------------------------------------------------
+  (define-values (ast _start _end)
+    (with-handlers ([exn:fail? (λ (e)
+                                 (log-error "Failed to parse agent source «~a»: ~a"
+                                            source-string
+                                            (exn-message e))
+                                 #f)])
+      (with-input-from-string content (λ () (parse-llm-md (current-input-port))))))
 
-    (let* ([sub-agent-env (make-environment #f)]
-           [parent-default-sys-msg (lookup-variable/default
-                                    "system_message"
-                                    env
-                                    "You are an agent defined from an external source.")]
-           [parent-default-provider-str (lookup-variable/default "llm-provider" env "anthropic")]
-           [parent-default-provider (if (string? parent-default-provider-str)
-                                        (string->symbol parent-default-provider-str)
-                                        parent-default-provider-str)])
+  ;; -- 3 --------------------------------------------------------------------
+  ;; evaluate it in a fresh child-environment --------------------------------
+  (define sub-env (make-environment #f))
+  (when input-str
+    (define-variable! "input" input-str sub-env))
 
-      (evaluate-llm-md ast sub-agent-env) ; Populates sub-agent-env
+  (define-values (conv _populated)
+    (evaluate-llm-md ast sub-env #:input-content input-str)) ; keep conversation
 
-      (let* ([provider-str (lookup-variable/default "llm-provider" sub-agent-env #f)]
-             [provider (if provider-str
-                           (string->symbol provider-str)
-                           parent-default-provider)]
-             [model (lookup-variable/default "llm-model" sub-agent-env #f)]
-             [system-message
-              (lookup-variable/default
-               "system_message"
-               sub-agent-env
-               (lookup-variable/default "system" sub-agent-env parent-default-sys-msg))]
-             [parameters (lookup-variable/default "parameters" sub-agent-env (make-hash))])
-        (if model
-            (hash 'provider
-                  provider
-                  'model
-                  model
-                  'system_message
-                  system-message
-                  'parameters
-                  parameters)
-            (begin
-              (log-error "LLM-MD source '~a' does not define an 'llm-model' in its context."
-                         source-string)
-              #f))))))
+  ;; -- 4 --------------------------------------------------------------------
+  ;; extract data we need ----------------------------------------------------
+  (define provider-str
+    (lookup-variable/default "llm-provider"
+                             sub-env
+                             (lookup-variable/default "llm-provider" parent-env "anthropic")))
+  (define provider
+    (if (symbol? provider-str)
+        provider-str
+        (string->symbol provider-str)))
+
+  (define model-urn (lookup-variable "llm-model" sub-env))
+  (define model-id
+    (cond
+      [(and model-urn (regexp-match #rx"^urn:llm:[^:]+:(.*)$" model-urn))
+       =>
+       (λ (m) (second m))]
+      [else model-urn]))
+
+  (define system-msg
+    (lookup-variable/default
+     "system_message"
+     sub-env
+     (lookup-variable/default "system" sub-env "You are a helpful assistant.")))
+
+  (define params (lookup-variable/default "parameters" sub-env (make-hash)))
+
+  (unless model-id
+    (log-error "Agent source «~a» does not define a model." source-string)
+    #f)
+
+  ;; -- 5 --------------------------------------------------------------------
+  ;; build configuration hash -------------------------------------------------
+  (hash 'provider
+        provider
+        'model
+        model-id
+        'system_message
+        system-msg
+        'parameters
+        params
+        'conversation
+        conv))
 
 ;; @function{resolve-agent-name}
 ;; @description{Resolves an agent name (string) to a configuration}
@@ -189,7 +228,7 @@
 ;; @param[env]{environment?} The environment in which to resolve the name
 ;; @param[depth]{exact-nonnegative-integer?} The current resolution depth
 ;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
-(define (resolve-agent-name name env depth)
+(define (resolve-agent-name name env depth [input-str #f])
   (cond
     ;; Case 0: "user" agent signifies human input. It doesn't resolve to an LLM config.
     ;; Returning #f will cause execute-agent-element to pass the input through.
@@ -260,16 +299,26 @@
                       (hash-ref agent-def 'system_message "Default system prompt.")
                       'parameters
                       (hash-ref agent-def 'parameters (make-hash)))))))]
+    ;; Case 3.5: Agent name is a variable in the environment
+    [(let ([var-value (lookup-variable name env)])
+       (and var-value
+            (string? var-value)
+            (begin
+              (log-debug "Resolving agent '~a' from environment variable with value: ~s (depth ~a)"
+                         name
+                         var-value
+                         depth)
+              (resolve-agent-name var-value env (+ depth 1) input-str))))]
 
     ;; Case 4: spec is a URL string
     [(is-url-string? name)
      (log-debug "Attempting to resolve agent from URL: ~a (depth ~a)" name depth)
-     (resolve-llm-md-source name env #t depth)]
+     (resolve-llm-md-source name env #t depth input-str)]
 
     ;; Case 5: spec is a file path string
     [(is-file-path-string? name)
      (log-debug "Attempting to resolve agent from file path: ~a (depth ~a)" name depth)
-     (resolve-llm-md-source name env #f depth)]
+     (resolve-llm-md-source name env #f depth input-str)]
 
     ;; Case 6: Fallback - treat 'name' as a model ID using default provider
     [else
@@ -299,7 +348,7 @@
 ;; @param[env]{environment?} The environment in which to resolve the specification
 ;; @param[depth]{exact-nonnegative-integer? = 0} The current resolution depth
 ;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
-(define (resolve-agent-specification spec env [depth 0])
+(define (resolve-agent-specification spec env [depth 0] [input #f])
   (log-debug "Resolving agent specification: ~s (depth ~a)" spec depth)
 
   (when (> depth MAX-AGENT-RESOLUTION-DEPTH)
@@ -312,7 +361,7 @@
     [(agent? spec)
      (let ([agent-name (agent-id-name (agent-identifier spec))])
        (log-debug "Resolving agent struct with name: ~a" agent-name)
-       (resolve-agent-name agent-name env (+ depth 1)))]
+       (resolve-agent-name agent-name env (+ depth 1) input))]
 
     [(node-reference? spec)
      (let* ([var-name (agent-id-name (node-reference-identifier spec))]
@@ -321,8 +370,8 @@
            (begin
              (log-debug "Resolving agent from variable '@~a' which has value: ~s" var-name var-value)
              (if (string? var-value)
-                 (resolve-agent-name var-value env (+ depth 1))
-                 (resolve-agent-specification var-value env (+ depth 1))))
+                 (resolve-agent-name var-value env (+ depth 1) input)
+                 (resolve-agent-specification var-value env (+ depth 1) input)))
            (begin
              (log-error "Variable '@~a' not found for agent specification." var-name)
              #f)))]
@@ -332,7 +381,7 @@
      (hash 'nested-chain spec)]
 
     ; Handle if spec is already a string
-    [(string? spec) (resolve-agent-name spec env (+ depth 1))]
+    [(string? spec) (resolve-agent-name spec env (+ depth 1) input)]
 
     [(terminator? spec)
      (log-debug "Found terminator spec.")
@@ -359,35 +408,30 @@
 ;; @param[params-hash]{hash?} The parameters hash
 ;; @returns{list?} A list of keyword arguments for send-prompt
 (define (resolved-params->send-prompt-keywords params-hash)
-  (define keywords '())
+  (define kws '())
 
-  ;; Standard parameters accepted by send-prompt
-  (when (hash-try-ref params-hash 'temperature "temperature" #f)
-    (set! keywords
-          (list* '#:temperature (hash-try-ref params-hash 'temperature "temperature" #f) keywords)))
+  ;; helper
+  (define (add kw key1 key2)
+    (define v (hash-try-ref params-hash key1 key2 #f))
+    (when v
+      (set! kws (append kws (list kw v)))))
 
-  (when (hash-try-ref params-hash 'max_tokens "max_tokens" #f)
-    (set! keywords
-          (list* '#:max-tokens (hash-try-ref params-hash 'max_tokens "max_tokens" #f) keywords)))
+  (add '#:temperature 'temperature "temperature")
+  (add '#:max-tokens 'max_tokens "max_tokens")
+  (add '#:max-tokens 'max-tokens "max-tokens") ; alias
 
-  (when (hash-try-ref params-hash 'max-tokens "max-tokens" #f) ; common alias
-    (set! keywords
-          (list* '#:max-tokens (hash-try-ref params-hash 'max-tokens "max-tokens" #f) keywords)))
-
-  ;; Log warning for unsupported parameters
+  ;; any unknown parameters are only warned about – unchanged code
   (hash-for-each
    params-hash
-   (lambda (key value)
-     (let ([key-str (if (symbol? key)
-                        (symbol->string key)
-                        key)])
-       (unless (member key-str '("temperature" "max_tokens" "max-tokens"))
-         (log-warning
-          "Agent parameter '~s' with value '~s' is not directly passed to send-prompt by default."
-          key
-          value)))))
+   (lambda (k v)
+     (define s
+       (if (symbol? k)
+           (symbol->string k)
+           k))
+     (unless (member s '("temperature" "max_tokens" "max-tokens"))
+       (log-warning "Agent parameter '~a' with value '~a' is not passed to send-prompt" k v))))
 
-  (reverse keywords))
+  kws)
 
 ;; ===== Agent Execution =====
 
@@ -398,45 +442,89 @@
 ;; @param[env]{environment?} The environment in which to execute the agent
 ;; @returns{any/c} The output from the agent
 (define (execute-agent-element element-ast current-input-for-agent env)
-  (define agent-ast (agent-element-agent element-ast))
-  (define agent-config (resolve-agent-specification agent-ast env 0))
+  (with-handlers ([exn:fail? (lambda (e)
+                               (log-error "Error executing agent element: ~a" (exn->string e))
+                               current-input-for-agent)])
+    (define agent-ast (agent-element-agent element-ast))
+    (define agent-config
+      (resolve-agent-specification agent-ast env 0 (content->string current-input-for-agent)))
 
-  (if (not agent-config)
-      (begin
-        (log-warning "Could not resolve agent specification, skipping: ~s" agent-ast)
-        current-input-for-agent)
+    (if (not agent-config)
+        (begin
+          (log-warning "Could not resolve agent specification, skipping: ~s" agent-ast)
+          current-input-for-agent)
 
-      (if (hash-ref agent-config 'nested-chain #f)
-          (let ([nested-chain (hash-ref agent-config 'nested-chain)])
-            (log-debug "Executing nested agent chain")
-            (execute-agent-chain nested-chain current-input-for-agent env))
+        (if (hash-ref agent-config 'nested-chain #f)
+            (let ([nested-chain (hash-ref agent-config 'nested-chain)])
+              (log-debug "Executing nested agent chain")
+              (execute-agent-chain nested-chain current-input-for-agent env))
 
-          (let* ([agent-provider (hash-ref agent-config 'provider)]
-                 [agent-model (hash-ref agent-config 'model)]
-                 [agent-system-prompt (hash-ref agent-config 'system_message)]
-                 [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
+            (let* ([agent-provider (hash-ref agent-config 'provider)]
+                   [agent-model (hash-ref agent-config 'model)]
+                   [agent-system-prompt (hash-ref agent-config 'system_message)]
+                   [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
 
-                 [agent-conversation
-                  (make-conversation (list (hash 'role "user" 'content current-input-for-agent))
-                                     agent-system-prompt)]
+                   [agent-conversation
+                    (if (hash-has-key? agent-config 'conversation)
+                        ;; conversation came from external llm-md file
+                        (hash-ref agent-config 'conversation)
+                        (make-conversation (list (hash 'role "user" 'content current-input-for-agent))
+                                           agent-system-prompt))]
 
-                 [send-prompt-keywords (resolved-params->send-prompt-keywords agent-parameters)])
+                   [param-keywords (resolved-params->send-prompt-keywords agent-parameters)])
 
-            (log-info "Sending prompt to agent: ~a (~a/~a) with effective params: ~s"
-                      (cond
-                        [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
-                        [(node-reference? agent-ast)
-                         (format "@~a" (agent-id-name (node-reference-identifier agent-ast)))]
-                        [else (format "~s" agent-ast)])
-                      agent-provider
-                      agent-model
-                      agent-parameters)
+              (log-info "Sending prompt to agent: ~a (~a/~a) with effective params: ~s"
+                        (cond
+                          [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
+                          [(node-reference? agent-ast)
+                           (format "@~a" (agent-id-name (node-reference-identifier agent-ast)))]
+                          [else (format "~s" agent-ast)])
+                        agent-provider
+                        agent-model
+                        agent-parameters)
 
-            (apply (current-send-prompt-proc)
-                   agent-provider
-                   agent-conversation
-                   #:model agent-model
-                   send-prompt-keywords)))))
+              ;; Convert agent parameters to hash for easier manipulation
+              (define agent-params-hash
+                (with-handlers ([exn:fail? (lambda (e)
+                                             (error 'execute-agent-element
+                                                    "malformed param-keywords list: ~a"
+                                                    param-keywords))])
+                  (apply hash param-keywords)))
+
+              ;; Default parameters (agent params take precedence if specified)
+              (define default-params-hash (hash '#:model agent-model))
+
+              ;; Merge using hash-union with agent params taking precedence
+              (define final-params-hash
+                (hash-union default-params-hash
+                            agent-params-hash
+                            #:combine (lambda (default-val agent-val) agent-val)))
+
+              ;; Convert back to parallel lists for keyword-apply
+              (define final-params-pairs (hash->list final-params-hash))
+              (define final-kw-list (map car final-params-pairs))
+              (define final-val-list (map cdr final-params-pairs))
+
+              ;; Sort keywords as required by keyword-apply
+              (define sorted-kw-indices
+                (sort (range (length final-kw-list))
+                      (lambda (i j)
+                        (keyword<? (list-ref final-kw-list i) (list-ref final-kw-list j)))))
+              (define sorted-kw-list (map (lambda (i) (list-ref final-kw-list i)) sorted-kw-indices))
+              (define sorted-val-list
+                (map (lambda (i) (list-ref final-val-list i)) sorted-kw-indices))
+
+              (log-debug "execute-agent-element kw-list: ~a\n  val-list: ~a"
+                         sorted-kw-list
+                         sorted-val-list)
+
+              (log-debug "About to call keyword-apply...")
+
+              ;; finally call the provider
+              (keyword-apply send-prompt
+                             sorted-kw-list
+                             sorted-val-list
+                             (list agent-provider agent-conversation)))))))
 
 ;; @function{combine-responses}
 ;; @description{Combines multiple responses into a single string}
@@ -452,101 +540,113 @@
 ;; @param env [environment?] The environment in which to execute the chain
 ;; @returns [any/c] The final output from the chain
 (define (execute-agent-chain chain-ast initial-input env)
-  (log-debug "Executing agent chain: ~s with initial input: ~s" chain-ast initial-input)
+  (log-debug "Executing agent chain")
 
-  (define elements-wrapper (agent-chain-elements chain-ast))
-  ;; Flatten in case parser returned nested lists (multiple agents in TEXT)
-  (define elements (flatten elements-wrapper))
+  (with-handlers
+      ([exn:fail:user? (lambda (e)
+                         (log-error "User error in agent element execution: ~a" (exn-message e))
+                         (format "Error: ~a" (exn-message e)))]
+       [exn:fail:network? (lambda (e)
+                            (log-error "Network error in agent element execution: ~a" (exn-message e))
+                            (format "Network Error: ~a" (exn-message e)))]
+       [exn:fail? (lambda (e)
+                    (log-error "Error executing agent element: ~a" (exn->string e))
+                    initial-input)])
 
-  (log-debug "Flattened elements for chain: ~s" elements)
+    (define elements-wrapper (agent-chain-elements chain-ast))
+    ;; Flatten in case parser returned nested lists (multiple agents in TEXT)
+    (define elements (flatten elements-wrapper))
 
-  (unless (andmap agent-element? elements)
-    (log-error "Agent chain AST has non-agent-element items after flattening: ~s" elements)
-    (error 'execute-agent-chain "Invalid agent chain structure after flattening."))
+    (log-debug "Flattened elements for chain: ~s" elements)
 
-  ;; Check if we have a single "user" agent - if so, implicitly add "assistant"
-  (define effective-elements
-    (if (and (= (length elements) 1)
-             (agent-element? (car elements))
-             (agent? (agent-element-agent (car elements)))
-             (string=? (agent-id-name (agent-identifier (agent-element-agent (car elements))))
-                       "user"))
-        ;; Add an implicit assistant agent to respond to the user
-        (begin
-          (log-debug "Single 'user' agent detected, adding implicit 'assistant' agent")
-          (list (car elements) ; Keep the user element
-                (agent-element (agent (agent-id "assistant")) #f #f))) ; Add assistant
-        elements))
+    (unless (andmap agent-element? elements)
+      (log-error "Agent chain AST has non-agent-element items after flattening: ~s" elements)
+      (error 'execute-agent-chain "Invalid agent chain structure after flattening."))
 
-  (if (null? effective-elements)
-      initial-input
+    ;; Check if we have a single "user" agent - if so, implicitly add "assistant"
+    (define effective-elements
+      (if (and (= (length elements) 1)
+               (agent-element? (car elements))
+               (agent? (agent-element-agent (car elements)))
+               (string=? (agent-id-name (agent-identifier (agent-element-agent (car elements))))
+                         "user"))
+          ;; Add an implicit assistant agent to respond to the user
+          (begin
+            (log-debug "Single 'user' agent detected, adding implicit 'assistant' agent")
+            (list (car elements) ; Keep the user element
+                  (agent-element (agent (agent-id "assistant")) #f #f))) ; Add assistant
+          elements))
 
-      (let* ([first-element (car effective-elements)]
-             [rest-elements (cdr effective-elements)]
-             [first-result (execute-agent-element first-element initial-input env)])
+    (if (null? effective-elements)
+        initial-input
 
-        (if (null? rest-elements)
-            first-result
+        (let* ([first-element (car effective-elements)]
+               [rest-elements (cdr effective-elements)]
+               [first-result (execute-agent-element first-element initial-input env)])
 
-            (let process-rest ([current-input first-result]
-                               [remaining-elements rest-elements]
-                               [fan-out-mode? #f]
-                               [fan-out-results '()])
+          (if (null? rest-elements)
+              first-result
 
-              (if (null? remaining-elements)
-                  (if fan-out-mode?
-                      (combine-responses (append fan-out-results (list current-input)))
-                      current-input)
+              (let process-rest ([current-input first-result]
+                                 [remaining-elements rest-elements]
+                                 [fan-out-mode? #f]
+                                 [fan-out-results '()])
 
-                  (let* ([current-element (car remaining-elements)]
-                         [next-elements (cdr remaining-elements)]
-                         [operation-struct (agent-element-operation current-element)]
-                         [operation (if operation-struct
-                                        (operation-type operation-struct)
-                                        'sequential)])
+                (if (null? remaining-elements)
+                    (if fan-out-mode?
+                        (combine-responses (append fan-out-results (list current-input)))
+                        current-input)
 
-                    (log-debug "Processing element ~s with operation: ~a, fan-out-mode: ~a"
-                               (agent-element-agent current-element)
-                               operation
-                               fan-out-mode?)
+                    (let* ([current-element (car remaining-elements)]
+                           [next-elements (cdr remaining-elements)]
+                           [operation-struct (agent-element-operation current-element)]
+                           [operation (if operation-struct
+                                          (operation-type operation-struct)
+                                          'sequential)])
 
-                    (case operation
-                      [(sequential)
-                       (define result (execute-agent-element current-element current-input env))
-                       (if fan-out-mode?
-                           (process-rest result
-                                         next-elements
-                                         #t
-                                         (append fan-out-results (list result)))
-                           (process-rest result next-elements #f '()))]
+                      (log-debug "Processing element ~s with operation: ~a, fan-out-mode: ~a"
+                                 (agent-element-agent current-element)
+                                 operation
+                                 fan-out-mode?)
 
-                      [(fan-out)
-                       (define result (execute-agent-element current-element current-input env))
-                       (process-rest result
-                                     next-elements
-                                     #t
-                                     (if fan-out-mode?
-                                         (append fan-out-results (list result))
-                                         (list result)))]
+                      (case operation
+                        [(sequential)
+                         (define result (execute-agent-element current-element current-input env))
+                         (if fan-out-mode?
+                             (process-rest result
+                                           next-elements
+                                           #t
+                                           (append fan-out-results (list result)))
+                             (process-rest result next-elements #f '()))]
 
-                      [(fan-in)
-                       (if fan-out-mode?
-                           (let* ([all-results (append fan-out-results (list current-input))]
-                                  [merged-input (combine-responses all-results)]
-                                  [result (execute-agent-element current-element merged-input env)])
-                             (process-rest result next-elements #f '()))
-                           (begin
-                             (log-warning
-                              "Fan-in operation with no prior fan-out. Using current input.")
-                             (let ([result (execute-agent-element current-element current-input env)])
-                               (process-rest result next-elements #f '()))))]
+                        [(fan-out)
+                         (define result (execute-agent-element current-element current-input env))
+                         (process-rest result
+                                       next-elements
+                                       #t
+                                       (if fan-out-mode?
+                                           (append fan-out-results (list result))
+                                           (list result)))]
 
-                      [else
-                       (log-error "Unknown operation: ~a" operation)
-                       (process-rest current-input
-                                     next-elements
-                                     fan-out-mode?
-                                     fan-out-results)]))))))))
+                        [(fan-in)
+                         (if fan-out-mode?
+                             (let* ([all-results (append fan-out-results (list current-input))]
+                                    [merged-input (combine-responses all-results)]
+                                    [result (execute-agent-element current-element merged-input env)])
+                               (process-rest result next-elements #f '()))
+                             (begin
+                               (log-warning
+                                "Fan-in operation with no prior fan-out. Using current input.")
+                               (let ([result
+                                      (execute-agent-element current-element current-input env)])
+                                 (process-rest result next-elements #f '()))))]
+
+                        [else
+                         (log-error "Unknown operation: ~a" operation)
+                         (process-rest current-input
+                                       next-elements
+                                       fan-out-mode?
+                                       fan-out-results)])))))))))
 
 ;; ===== Tests =====
 (module+ test

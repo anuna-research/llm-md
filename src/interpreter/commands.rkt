@@ -193,37 +193,29 @@
 ;; @desc Reads file content if value is a valid file path
 (define (read-file-content value #:add-line-numbers? [add-line-numbers? #t])
   (with-handlers ([exn:fail? (λ (e)
-                               (log-error "read-file-content: Error reading file: ~a\n"
-                                          (exn-message e))
-                               #f)])
+                               (log-error "read-file-content: ~a" (exn-message e))
+                               value)]) ; fall back to raw value on error
     (cond
-      [(not (string? value)) value] ;; Return non-string values unchanged
+      [(not (string? value)) value] ; non–strings stay unchanged
 
+      ;; ------------------------------------------------------------------
+      ;; Does VALUE correspond to a _real file_?
+      ;; ------------------------------------------------------------------
       [else
-       (log-debug "read-file-content: Attempting to read file: ~a\n" value)
+       (define resolved (resolve-file-path value)) ; may return #f
+       (cond
+         [(and resolved
+               (file-exists? resolved) ; true file?
+               (not (directory-exists? resolved))) ; … but not a dir
+          (define content (file->string resolved))
+          (log-debug "read-file-content: loaded ~a (~a chars)" resolved (string-length content))
+          (string-append (format "From ~a:\n" resolved)
+                         (if add-line-numbers?
+                             (add-line-numbers content)
+                             content))]
 
-       ;; Try to resolve the file path
-       (define file-path (resolve-file-path value))
-
-       (if file-path
-           (with-handlers ([exn:fail? (λ (e)
-                                        (log-error "read-file-content: Error reading file: ~a\n"
-                                                   (exn->string e))
-                                        #f)])
-             (define content (file->string file-path))
-             (log-debug "read-file-content: Successfully read ~a characters from ~a\n"
-                        (string-length content)
-                        file-path)
-             ;; Add file metadata as prefix to content
-             (string-append (format "From ~a:\n" file-path)
-                            (if add-line-numbers?
-                                (add-line-numbers content)
-                                content)))
-           (begin
-             ;; Change from log-debug to log-error for visibility
-             (log-error "File not found: ~a\n" value)
-             ;; Return a formatted error message instead of the original value
-             (format "ERROR: File not found: ~a" value)))])))
+         ;; Not a file – treat VALUE as ordinary text
+         [else value])])))
 
 ; @function add-line-numbers
 ;; @description Adds line numbers to content

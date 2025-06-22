@@ -20,6 +20,15 @@ hello = "echo 'hello world'"
 list-files = "ls -la"
 joker = "llm-md/conversations/test-agent.md"
 
+### user >>> @joker
+
+Tell me a joke about vibe coding
+
+### @joker >>>
+Why did the programmer start using "vibe coding"?
+
+Because regular debugging was giving them bad energy! Now they just write code that "feels right" and hope the compiler catches their positive vibes instead of syntax errors.
+
+They say their code doesn't run... it *grooves*! 🕺💻
 ### user >>>
 
-Tell me a joke about vibe coding.

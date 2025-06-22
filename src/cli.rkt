@@ -200,11 +200,11 @@
 (define/contract (format-assistant-response conv)
   (-> conversation? string?)
   (string-join (for/list ([msg (conversation-messages conv)]
-                          #:when (equal? (hash-ref msg 'role) "assistant"))
-                 ;; Handle content which might be a list with images
+                          #:when (not (equal? (hash-ref msg 'role) "user"))) ; <── changed
+                 (define role (hash-ref msg 'role))
                  (define content (hash-ref msg 'content))
-                 (define formatted-content (format-mixed-content content))
-                 (format "\n\n### Assistant >>>\n\n~a\n\n### user >>>\n\n" formatted-content))
+                 (define pretty-text (format-mixed-content content))
+                 (format "\n### ~a >>>\n~a\n### user >>>\n\n" role pretty-text))
                ""))
 
 ;; @function format--output-file-response
@@ -266,33 +266,60 @@
     (log-debug "Initial conversation messages: ~s" (conversation-messages initial-conversation))
     (log-debug "Initial conversation system message: ~s"
                (conversation-system-message initial-conversation))
-    (log-debug "Populated environment from evaluation (first 5 bindings): ~s"
-               (take (hash->list (get-all-bindings populated-env)) 5))
+    ;; (log-debug "Populated environment from evaluation: ~a" initial-env)
 
     ;; --- Stage 2: Identify and execute the chain of the LAST agent-message ---
+    (log-info "Stage 2: Identify and execute the chain of the LAST agent-message")
     (define all-ast-messages (llm-md-file-messages ast))
     (define last-agent-message-ast
       (for/last ([msg (reverse all-ast-messages)]
                  #:when (agent-message? msg))
         msg))
 
+    (log-debug "process-llm-md-ast: all-ast-messages count: ~a" (length all-ast-messages))
+    (log-debug "process-llm-md-ast: all-ast-messages types: ~a"
+               (map (lambda (msg)
+                      (cond
+                        [(agent-message? msg) 'agent-message]
+                        [(context-message? msg) 'context-message]
+                        [else 'unknown]))
+                    all-ast-messages))
+
+    (log-debug "process-llm-md-ast: last-agent-message-ast found: ~a"
+               (if last-agent-message-ast "yes" "no"))
+    (when last-agent-message-ast
+      (log-debug "process-llm-md-ast: last-agent-message-ast is agent-message?: ~a"
+                 (agent-message? last-agent-message-ast)))
+
     (if (not last-agent-message-ast)
         ;; No agent messages, return the conversation as is
-        initial-conversation
+        (begin
+          (log-debug "process-llm-md-ast: No agent messages found, returning initial conversation")
+          initial-conversation)
         ;; Last message is an agent message. Execute its chain.
         (begin
           (log-info "Last message is an agent message. Executing its chain.")
           (let* ([chain-to-execute (agent-message-agent-chain last-agent-message-ast)]
-                 [chain-initial-content-ast (agent-message-content last-agent-message-ast)]
-                 ;; Use the populated-env for interpreting content
-                 [chain-input (interpret-content-list->string chain-initial-content-ast
-                                                              populated-env)])
-            (log-debug "Chain to execute: ~s" chain-to-execute)
-            (log-debug "Initial input for this chain: ~s" chain-input)
+                 [chain-initial-content-ast (agent-message-content last-agent-message-ast)])
+
+            (log-debug "process-llm-md-ast: About to interpret content list")
+            ;; Use the populated-env for interpreting content
+            ;; TODO - should we not pass in the entire conversation? then decide if the agent should process it all, or just the last message?
+            (define chain-input
+              (interpret-content-list->string chain-initial-content-ast populated-env))
+            (log-debug "Chain to execute has ~a elements"
+                       (length (agent-chain-elements chain-to-execute)))
+
+            (log-debug "Chain input: ~a" chain-input)
+
+            (log-debug "process-llm-md-ast: About to execute agent chain")
+            ;; Execute the chain using the populated-env
+            (define chain-output (execute-agent-chain chain-to-execute chain-input populated-env))
+
+            (log-debug "process-llm-md-ast: Agent chain execution completed")
 
             ;; Execute the chain using the populated-env
-            (let* ([chain-output (execute-agent-chain chain-to-execute chain-input populated-env)]
-                   [response-role-raw
+            (let* ([response-role-raw
                     (if (agent-chain? chain-to-execute)
                         (let* ([elements (agent-chain-elements chain-to-execute)]
                                [last-element-wrapper (if (pair? elements)

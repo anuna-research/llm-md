@@ -17,6 +17,7 @@
          racket/match
          racket/string
          racket/pretty
+         racket/exn
          net/url
          html-parsing
          sxml)
@@ -108,17 +109,32 @@
           [initialize-interpreter! (-> void?)]
           [shutdown-interpreter! (-> void?)]))
 
-;; Helper to interpret content items into a single string for the chain's initial input.
+;; @function{interpret-content-list->string}
+;; @description{Interprets a list of content items into a single string for agent chain input}
+;; @param[content-items-ast]{(listof any/c)} List of content items to interpret
+;; @param[env]{environment?} The environment for variable lookup and interpretation
+;; @returns{string?} A single string with content items joined by newlines
+;; @note{Handles errors gracefully by logging and including error messages in output}
 (define (interpret-content-list->string content-items-ast env)
-  (string-join
-   (map (lambda (item)
-          (let ([res (interpret-content-item item env)])
-            ;; Ensure the result is a string, format if not (e.g., if a command returns a number)
-            (if (string? res)
-                res
-                (format "~s" res))))
-        content-items-ast)
-   "\n"))
+  (with-handlers ([exn:fail? (lambda (e)
+                               (let ([error-msg (exn->string e)])
+                                 (log-error "Error interpreting content list: ~a" error-msg)
+                                 (format "Error interpreting content: ~a" error-msg)))])
+    (log-debug "Interpreting ~a content items for agent chain input" (length content-items-ast))
+    (string-join
+     (map (lambda (item)
+            (with-handlers ([exn:fail? (lambda (e)
+                                         (let ([error-msg (exn->string e)])
+                                           (log-warning "Error interpreting content item: ~a"
+                                                        error-msg)
+                                           (format "[Error: ~a]" error-msg)))])
+              (let ([res (interpret-content-item item env)])
+                ;; Ensure the result is a string, format if not (e.g., if a command returns a number)
+                (if (string? res)
+                    res
+                    (format "~s" res)))))
+          content-items-ast)
+     "\n")))
 
 ;; Agent role from its AST specification
 (define (get-agent-role-from-spec agent-spec)
