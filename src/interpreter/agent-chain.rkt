@@ -461,6 +461,11 @@
 
             (let* ([agent-provider (hash-ref agent-config 'provider)]
                    [agent-model (hash-ref agent-config 'model)]
+                   ;; Parse model if it's a URN string
+                   [parsed-model
+                    (if (and (string? agent-model) (string-prefix? agent-model "urn:llm:"))
+                        (let ([parsed-urn (parse-llm-urn agent-model)]) (llm-urn-model parsed-urn))
+                        agent-model)]
                    [agent-system-prompt (hash-ref agent-config 'system_message)]
                    [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
 
@@ -480,7 +485,7 @@
                            (format "@~a" (agent-id-name (node-reference-identifier agent-ast)))]
                           [else (format "~s" agent-ast)])
                         agent-provider
-                        agent-model
+                        parsed-model
                         agent-parameters)
 
               ;; Convert agent parameters to hash for easier manipulation
@@ -492,7 +497,7 @@
                   (apply hash param-keywords)))
 
               ;; Default parameters (agent params take precedence if specified)
-              (define default-params-hash (hash '#:model agent-model))
+              (define default-params-hash (hash '#:model parsed-model))
 
               ;; Merge using hash-union with agent params taking precedence
               (define final-params-hash

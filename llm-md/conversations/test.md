@@ -20,15 +20,8 @@ hello = "echo 'hello world'"
 list-files = "ls -la"
 joker = "llm-md/conversations/test-agent.md"
 
-### user >>>
+### user >>> @joker
 
 Tell me a joke about vibe coding
 
-### assistant >>>
-Why did the Racket programmer code by moonlight?
-
-Because they heard that's when the functional vibes are at their most pure! 
-
-(λ (mood) (if (equal? mood 'chill) "Let the code flow, man..." "Time to debug with good vibes!"))
-### user >>>
 
