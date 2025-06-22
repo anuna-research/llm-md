@@ -298,6 +298,7 @@
     ; For Anthropic: validate the model against known models
     (when (eq? provider 'anthropic)
       (define valid-models (get-available-models 'anthropic))
+      (log-debug "VALID MODELS ~a" valid-models)
       (log-debug (format "Checking model '~a' against valid models: ~a"
                          (hash-ref request-data 'model)
                          valid-models))

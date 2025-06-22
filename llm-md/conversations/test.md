@@ -20,15 +20,15 @@ hello = "echo 'hello world'"
 list-files = "ls -la"
 joker = "llm-md/conversations/test-agent.md"
 
-### user >>> @joker
+### user >>>
 
 Tell me a joke about vibe coding
 
-### @joker >>>
-Why did the programmer start using "vibe coding"?
+### assistant >>>
+Why did the Racket programmer code by moonlight?
 
-Because regular debugging was giving them bad energy! Now they just write code that "feels right" and hope the compiler catches their positive vibes instead of syntax errors.
+Because they heard that's when the functional vibes are at their most pure! 
 
-They say their code doesn't run... it *grooves*! 🕺💻
+(λ (mood) (if (equal? mood 'chill) "Let the code flow, man..." "Time to debug with good vibes!"))
 ### user >>>
 

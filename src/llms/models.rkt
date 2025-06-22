@@ -33,6 +33,11 @@
         128000
         "o1-2024-12-17"
         200000
+        ;; Anthropic Models - Claude 4
+        "claude-opus-4-20250514"
+        200000
+        "claude-sonnet-4-20250514"
+        200000
         ;; Anthropic Models - Claude 3.7
         "claude-3-7-sonnet-20250219"
         200000
@@ -40,19 +45,19 @@
         "claude-3-5-sonnet-20241022"
         200000
         "claude-3-5-haiku-20241022"
-        100000
+        200000
         "claude-3-5-sonnet-20240620"
         200000
         ;; Anthropic Models - Claude 3
         "claude-3-haiku-20240307"
-        100000
+        200000
         "claude-3-opus-20240229"
         200000
         "claude-3-sonnet-20240229"
         200000
         ;; Anthropic Models - Claude 2
         "claude-2.1"
-        100000
+        200000
         "claude-2.0"
         100000
         ;; Google Models
@@ -84,6 +89,11 @@
         (model-pricing 0.0005 0.0015 'USD)
         "o3-mini-2025-01-31"
         (model-pricing 0.0011 0.0044 'USD)
+        ;; Anthropic Pricing - Claude 4
+        "claude-opus-4-20250514"
+        (model-pricing 0.015 0.075 'USD)
+        "claude-sonnet-4-20250514"
+        (model-pricing 0.003 0.015 'USD)
         ;; Anthropic Pricing - Claude 3.7
         "claude-3-7-sonnet-20250219"
         (model-pricing 0.003 0.015 'USD)
@@ -91,7 +101,7 @@
         "claude-3-5-sonnet-20241022"
         (model-pricing 0.003 0.015 'USD)
         "claude-3-5-haiku-20241022"
-        (model-pricing 0.00025 0.00125 'USD)
+        (model-pricing 0.0008 0.004 'USD)
         "claude-3-5-sonnet-20240620"
         (model-pricing 0.003 0.015 'USD)
         ;; Anthropic Pricing - Claude 3
@@ -103,9 +113,9 @@
         (model-pricing 0.003 0.015 'USD)
         ;; Anthropic Pricing - Claude 2
         "claude-2.1"
-        (model-pricing 0.002 0.01 'USD)
+        (model-pricing 0.008 0.024 'USD)
         "claude-2.0"
-        (model-pricing 0.002 0.01 'USD)))
+        (model-pricing 0.008 0.024 'USD)))
 
 ;; @section Provider Models
 ;; Maps providers to their available models
@@ -155,6 +165,27 @@
                         "2023-03-14"
                         #f
                         "1.0")
+        ;; Claude 4 Models
+        "claude-opus-4-20250514"
+        (model-metadata "claude-opus-4-20250514"
+                        'anthropic
+                        '(text-to-text image-to-text multimodal)
+                        200000
+                        (hash-ref model-pricing-table "claude-opus-4-20250514")
+                        (model-io '(text image) '(text) 200000 200000)
+                        "2025-05-14"
+                        #f
+                        "4.0")
+        "claude-sonnet-4-20250514"
+        (model-metadata "claude-sonnet-4-20250514"
+                        'anthropic
+                        '(text-to-text image-to-text multimodal)
+                        200000
+                        (hash-ref model-pricing-table "claude-sonnet-4-20250514")
+                        (model-io '(text image) '(text) 200000 200000)
+                        "2025-05-14"
+                        #f
+                        "4.0")
         ;; Claude 3.7 Models
         "claude-3-7-sonnet-20250219"
         (model-metadata "claude-3-7-sonnet-20250219"
@@ -181,9 +212,9 @@
         (model-metadata "claude-3-5-haiku-20241022"
                         'anthropic
                         '(text-to-text image-to-text multimodal)
-                        100000
+                        200000
                         (hash-ref model-pricing-table "claude-3-5-haiku-20241022")
-                        (model-io '(text image) '(text) 100000 100000)
+                        (model-io '(text image) '(text) 200000 200000)
                         "2024-10-22"
                         #f
                         "3.5")
@@ -202,9 +233,9 @@
         (model-metadata "claude-3-haiku-20240307"
                         'anthropic
                         '(text-to-text image-to-text multimodal)
-                        100000
+                        200000
                         (hash-ref model-pricing-table "claude-3-haiku-20240307")
-                        (model-io '(text image) '(text) 100000 100000)
+                        (model-io '(text image) '(text) 200000 200000)
                         "2024-03-07"
                         #f
                         "3.0")
@@ -233,9 +264,9 @@
         (model-metadata "claude-2.1"
                         'anthropic
                         '(text-to-text)
-                        100000
+                        200000
                         (hash-ref model-pricing-table "claude-2.1")
-                        (model-io '(text) '(text) 100000 100000)
+                        (model-io '(text) '(text) 200000 200000)
                         "2023-11-21"
                         #f
                         "2.1")
@@ -256,7 +287,9 @@
   (hash 'gpt
         (list "gpt-4" "gpt-4-turbo-preview" "gpt-3.5-turbo")
         'claude
-        (list "claude-3-7-sonnet-20250219"
+        (list "claude-opus-4-20250514"
+              "claude-sonnet-4-20250514"
+              "claude-3-7-sonnet-20250219"
               "claude-3-5-sonnet-20241022"
               "claude-3-5-haiku-20241022"
               "claude-3-5-sonnet-20240620"
