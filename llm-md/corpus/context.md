@@ -1,5 +1,6 @@
 ### context >>>
 test-file = "llm-md/corpus/test.txt"
+hugo = "llm-md/corpus/hugo.md"
 
 [src]
 
