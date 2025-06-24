@@ -20,9 +20,11 @@
          "enhanced-providers.rkt"
          "types.rkt"
          "utils.rkt")
+(define current-send-prompt-proc (make-parameter #f))
 
 (provide (contract-out (struct conversation ([messages (listof hash?)] [system-message string?]))
                        [make-conversation (-> (listof hash?) string? conversation?)]
+                       [current-send-prompt-proc (parameter/c (or/c #f procedure?))]
                        [send-prompt
                         (->* ((or/c symbol? llm-urn?) conversation?)
                              (#:model string?
@@ -203,177 +205,200 @@
                 #:temperature (or/c #f (real-in 0 1))
                 #:max-tokens (or/c #f exact-positive-integer?))
        (or/c string? async-channel?))
+  ;; Check if we're in a test environment with a mocked send-prompt function
+  (define send-prompt-fn
+    (if (parameter? current-send-prompt-proc)
+        (current-send-prompt-proc)
+        #f))
 
-  (with-handlers ([exn:fail? (λ (e)
-                               (define provider-name-for-error
-                                 (if (llm-urn? provider-or-urn)
-                                     (llm-urn-provider provider-or-urn)
-                                     provider-or-urn))
-                               (define model-name-for-error
-                                 (or model
-                                     (if (llm-urn? provider-or-urn)
-                                         (llm-urn-model provider-or-urn)
-                                         #f)
-                                     "default"))
-                               (define error-msg-detail (exn->string e))
-                               (log-error "send-prompt failed for provider ~s model ~s: ~a"
-                                          provider-name-for-error
-                                          model-name-for-error
-                                          error-msg-detail)
-                               ;; Return a descriptive error string to satisfy the contract
-                               (format "ERROR: LLM call failed for provider ~a model ~a. Details: ~a"
-                                       provider-name-for-error
-                                       model-name-for-error
-                                       (exn-message e)))])
+  ;; If we have a mock function, use it and return early
+  (if send-prompt-fn
+      (send-prompt-fn provider-or-urn
+                      conv
+                      #:model model
+                      #:streaming? streaming?
+                      #:temperature temperature
+                      #:max-tokens max-tokens)
 
-    (log-debug "Send prompt initiated")
+      ;; Otherwise, proceed with normal implementation
+      (with-handlers ([exn:fail?
+                       (λ (e)
+                         (define provider-name-for-error
+                           (if (llm-urn? provider-or-urn)
+                               (llm-urn-provider provider-or-urn)
+                               provider-or-urn))
+                         (define model-name-for-error
+                           (or model
+                               (if (llm-urn? provider-or-urn)
+                                   (llm-urn-model provider-or-urn)
+                                   #f)
+                               "default"))
+                         (define error-msg-detail (exn->string e))
+                         (log-error "send-prompt failed for provider ~s model ~s: ~a"
+                                    provider-name-for-error
+                                    model-name-for-error
+                                    error-msg-detail)
+                         ;; Return a descriptive error string to satisfy the contract
+                         (format "ERROR: LLM call failed for provider ~a model ~a. Details: ~a"
+                                 provider-name-for-error
+                                 model-name-for-error
+                                 (exn-message e)))])
 
-    ;; Get provider info
-    (define-values (provider model-name)
-      (if (llm-urn? provider-or-urn)
-          (values (llm-urn-provider provider-or-urn) (or model (llm-urn-model provider-or-urn)))
-          (values provider-or-urn model)))
+        (log-debug "Send prompt initiated")
 
-    ;; Get the effective model
-    (define effective-model
-      (or model (and (llm-urn? provider-or-urn) (llm-urn-model provider-or-urn))))
+        ;; Get provider info
+        (define-values (provider model-name)
+          (if (llm-urn? provider-or-urn)
+              (values (llm-urn-provider provider-or-urn) (or model (llm-urn-model provider-or-urn)))
+              (values provider-or-urn model)))
 
-    ;; Get the provider config, passing the model so parameters can be included
-    (define config (get-enhanced-provider-config provider-or-urn effective-model))
+        ;; Get the effective model
+        (define effective-model
+          (or model (and (llm-urn? provider-or-urn) (llm-urn-model provider-or-urn))))
 
-    (log-debug "send-prompt received model: ~a" model-name)
+        ;; Get the provider config, passing the model so parameters can be included
+        (define config (get-enhanced-provider-config provider-or-urn effective-model))
 
-    ;; Check if streaming is requested but not supported
-    (when (and streaming? (not (provider-config-supports-streaming? config)))
-      (raise-user-error 'send-prompt "Provider ~a does not support streaming responses" provider))
+        (log-debug "send-prompt received model: ~a" model-name)
 
-    ;; Validate provider and model
-    (define urn (llm-urn provider (or model-name "")))
-    (unless (validate-urn urn)
-      (raise-user-error 'send-prompt "Invalid provider or model: ~a/~a" provider (or model-name "")))
+        ;; Check if streaming is requested but not supported
+        (when (and streaming? (not (provider-config-supports-streaming? config)))
+          (raise-user-error 'send-prompt "Provider ~a does not support streaming responses" provider))
 
-    ;; Get API key from environment
-    (define api-key-env (provider-config-api-key-env config))
-    (define api-key (getenv api-key-env))
+        ;; Validate provider and model
+        (define urn (llm-urn provider (or model-name "")))
+        (unless (validate-urn urn)
+          (raise-user-error 'send-prompt
+                            "Invalid provider or model: ~a/~a"
+                            provider
+                            (or model-name "")))
 
-    (unless api-key
-      (log-error "Environment variable ~a is not set – aborting request." api-key-env)
-      (raise-user-error 'send-prompt "API key not found in environment: ~a" api-key-env))
+        ;; Get API key from environment
+        (define api-key-env (provider-config-api-key-env config))
+        (define api-key (getenv api-key-env))
 
-    ; Format request data
-    (define request-fn (provider-config-format-request-fn config))
-    (define messages (conversation-messages conv))
-    (define system-message (conversation-system-message conv))
+        (unless api-key
+          (log-error "Environment variable ~a is not set – aborting request." api-key-env)
+          (raise-user-error 'send-prompt "API key not found in environment: ~a" api-key-env))
 
-    ;; Get the original request data with custom parameters
-    (define original-request-data (request-fn messages system-message (or model-name "")))
+        ; Format request data
+        (define request-fn (provider-config-format-request-fn config))
+        (define messages (conversation-messages conv))
+        (define system-message (conversation-system-message conv))
 
-    (log-debug "Model after request formatting: ~a" (hash-ref original-request-data 'model))
+        ;; Get the original request data with custom parameters
+        (define original-request-data (request-fn messages system-message (or model-name "")))
 
-    ;; Ensure we have a mutable hash to work with
-    (define request-data (make-hash (hash->list original-request-data)))
+        (log-debug "Model after request formatting: ~a" (hash-ref original-request-data 'model))
 
-    ;; Check if we have custom parameters already set
-    (define has-custom-temperature? (hash-has-key? request-data 'temperature))
-    (define has-custom-max-tokens? (hash-has-key? request-data 'max_tokens))
+        ;; Ensure we have a mutable hash to work with
+        (define request-data (make-hash (hash->list original-request-data)))
 
-    ;; Prefer custom temperature if it exists
-    (if (and has-custom-temperature? (not (false? temperature)))
-        (begin
-          (log-debug "Setting temperature in send-prompt to: ~a" temperature)
-          (hash-set! request-data 'temperature temperature))
-        (log-debug "temperature not set"))
+        ;; Check if we have custom parameters already set
+        (define has-custom-temperature? (hash-has-key? request-data 'temperature))
+        (define has-custom-max-tokens? (hash-has-key? request-data 'max_tokens))
 
-    ;; Prefer custom max_tokens if it exists, otherwise use provided value if any
-    (if has-custom-max-tokens?
-        (log-debug "Using custom max_tokens: ~a" (hash-ref request-data 'max_tokens))
-        (when max-tokens
-          (log-debug "Setting max_tokens to: ~a" max-tokens)
-          (hash-set! request-data 'max_tokens max-tokens)))
+        ;; Prefer custom temperature if it exists
+        (if (and has-custom-temperature? (not (false? temperature)))
+            (begin
+              (log-debug "Setting temperature in send-prompt to: ~a" temperature)
+              (hash-set! request-data 'temperature temperature))
+            (log-debug "temperature not set"))
 
-    ;; Add streaming flag if supported and requested
-    (when (and streaming? (provider-config-supports-streaming? config))
-      (hash-set! request-data 'stream #t))
+        ;; Prefer custom max_tokens if it exists, otherwise use provided value if any
+        (if has-custom-max-tokens?
+            (log-debug "Using custom max_tokens: ~a" (hash-ref request-data 'max_tokens))
+            (when max-tokens
+              (log-debug "Setting max_tokens to: ~a" max-tokens)
+              (hash-set! request-data 'max_tokens max-tokens)))
 
-    ; For Anthropic: validate the model against known models
-    (when (eq? provider 'anthropic)
-      (define valid-models (get-available-models 'anthropic))
-      (log-debug "VALID MODELS ~a" valid-models)
-      (log-debug (format "Checking model '~a' against valid models: ~a"
-                         (hash-ref request-data 'model)
-                         valid-models))
-      (unless (member (hash-ref request-data 'model) valid-models)
-        (log-debug (format "Warning: Model '~a' is not in the list of known Anthropic models."
-                           (hash-ref request-data 'model)))
-        ;; If model is invalid, fall back to a known model
-        (hash-set! request-data 'model "claude-3-7-sonnet-20250219")))
+        ;; Add streaming flag if supported and requested
+        (when (and streaming? (provider-config-supports-streaming? config))
+          (hash-set! request-data 'stream #t))
 
-    (log-debug "Request data: ~a \n" request-data) ;; Debug output to verify final parameters
-    (define request-body (jsexpr->string request-data))
+        ; For Anthropic: validate the model against known models
+        (when (eq? provider 'anthropic)
+          (define valid-models (get-available-models 'anthropic))
+          (log-debug "VALID MODELS ~a" valid-models)
+          (log-debug (format "Checking model '~a' against valid models: ~a"
+                             (hash-ref request-data 'model)
+                             valid-models))
+          (unless (member (hash-ref request-data 'model) valid-models)
+            (log-debug (format "Warning: Model '~a' is not in the list of known Anthropic models."
+                               (hash-ref request-data 'model)))
+            ;; If model is invalid, fall back to a known model
+            (hash-set! request-data 'model "claude-3-7-sonnet-20250219")))
 
-    ;; Debug output for troubleshooting
-    (log-debug "Sending request to ~a API with model: ~a\n" provider (hash-ref request-data 'model))
+        (log-debug "Request data: ~a \n" request-data) ;; Debug output to verify final parameters
+        (define request-body (jsexpr->string request-data))
 
-    ;; Make HTTP request
-    (define endpoint-url (string->url (provider-config-endpoint config)))
-    (define host (url-host endpoint-url))
-    (define path-string
-      (string-join (map path/param-path (url-path endpoint-url)) "/" #:before-first "/"))
+        ;; Debug output for troubleshooting
+        (log-debug "Sending request to ~a API with model: ~a\n"
+                   provider
+                   (hash-ref request-data 'model))
 
-    (log-debug "Endpoint: ~a \n" endpoint-url)
-    (log-debug "Request body: ~a \n" request-body)
+        ;; Make HTTP request
+        (define endpoint-url (string->url (provider-config-endpoint config)))
+        (define host (url-host endpoint-url))
+        (define path-string
+          (string-join (map path/param-path (url-path endpoint-url)) "/" #:before-first "/"))
 
-    (define-values (status headers in)
-      (http-sendrecv host
-                     path-string
-                     #:ssl? #t
-                     #:method "POST"
-                     #:headers ((provider-config-headers-fn config) api-key)
-                     #:data request-body))
+        (log-debug "Endpoint: ~a \n" endpoint-url)
+        (log-debug "Request body: ~a \n" request-body)
 
-    ;; Read the response body regardless of status code
-    (define response-body (port->string in))
+        (define-values (status headers in)
+          (http-sendrecv host
+                         path-string
+                         #:ssl? #t
+                         #:method "POST"
+                         #:headers ((provider-config-headers-fn config) api-key)
+                         #:data request-body))
 
-    ;; Try to parse the response as JSON
-    (define response-data
-      (with-handlers ([exn:fail? (λ (e)
-                                   (log-error "Failed to parse response body as JSON: ~a\n"
-                                              (exn->string e))
-                                   #f)])
-        (string->jsexpr response-body)))
+        ;; Read the response body regardless of status code
+        (define response-body (port->string in))
 
-    ;; Print the response for debugging
-    (log-debug "Response data: ~a \n\n" (pretty-format response-data))
+        ;; Try to parse the response as JSON
+        (define response-data
+          (with-handlers ([exn:fail? (λ (e)
+                                       (log-error "Failed to parse response body as JSON: ~a\n"
+                                                  (exn->string e))
+                                       #f)])
+            (string->jsexpr response-body)))
 
-    ;; Get the response parser from the provider config
-    (define parse-response-fn (provider-config-parse-response-fn config))
+        ;; Print the response for debugging
+        (log-debug "Response data: ~a \n\n" (pretty-format response-data))
 
-    ;; If we have a valid JSON response with content, use it
-    (define result
-      (cond
-        ;; Handle streaming response
-        [(and streaming? (provider-config-supports-streaming? config))
-         (define channel (make-async-channel))
-         (define in-port (open-input-string response-body))
-         (thread (λ () (parse-streaming-response in-port provider channel)))
-         (log-debug "Stream response initiated")
-         channel]
+        ;; Get the response parser from the provider config
+        (define parse-response-fn (provider-config-parse-response-fn config))
 
-        ;; Use the provider's response parser for non-streaming responses
-        [(hash? response-data)
-         (with-handlers ([exn:fail?
-                          (λ (e)
-                            (log-error
-                             "Failed to parse response with provider parser: ~a \n Response-body: ~a"
-                             (exn-message e)
-                             (pretty-format response-body)))])
-           (parse-response-fn response-data))]
+        ;; If we have a valid JSON response with content, use it
+        (define result
+          (cond
+            ;; Handle streaming response
+            [(and streaming? (provider-config-supports-streaming? config))
+             (define channel (make-async-channel))
+             (define in-port (open-input-string response-body))
+             (thread (λ () (parse-streaming-response in-port provider channel)))
+             (log-debug "Stream response initiated")
+             channel]
 
-        ;; If we can't parse it as JSON, handle as error
-        [else (log-error "API request failed, response body: ~a \n" (pretty-format response-body))]))
+            ;; Use the provider's response parser for non-streaming responses
+            [(hash? response-data)
+             (with-handlers
+                 ([exn:fail?
+                   (λ (e)
+                     (log-error
+                      "Failed to parse response with provider parser: ~a \n Response-body: ~a"
+                      (exn-message e)
+                      (pretty-format response-body)))])
+               (parse-response-fn response-data))]
 
-    ;; Make sure we return something that matches the contract
-    (if result result "Error: No response from provider")))
+            ;; If we can't parse it as JSON, handle as error
+            [else
+             (log-error "API request failed, response body: ~a \n" (pretty-format response-body))]))
+
+        ;; Make sure we return something that matches the contract
+        (if result result "Error: No response from provider"))))
 
 ;; @function send-prompt/stream
 ;; @description Convenience function for sending streaming requests

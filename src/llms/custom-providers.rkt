@@ -25,6 +25,8 @@
                        [remove-custom-model! (-> string? boolean?)]
                        [lookup-provider-by-reference (-> symbol? (or/c symbol? #f))]
                        [lookup-model-by-reference (-> symbol? (or/c string? #f))]
+                       [clear-custom-providers! (-> void?)]
+                       [set-model-parameters-from-urn! (-> hash? string? void?)]
                        ;; Add these two new functions
                        [set-model-parameters! (-> string? hash? void?)]
                        [get-model-parameters (-> string? (or/c hash? #f))]))
@@ -39,6 +41,51 @@
 
 (define (get-model-parameters model-name)
   (hash-ref custom-model-request-params model-name #f))
+;; @function clear-custom-providers!
+;; @description Clears all custom provider and model data for test isolation
+;; @return void
+(define (clear-custom-providers!)
+  (hash-clear! custom-providers)
+  (hash-clear! custom-models)
+  (hash-clear! custom-provider-configs)
+  (hash-clear! custom-provider-models)
+  (hash-clear! custom-model-context-windows)
+  (hash-clear! custom-model-pricing-table)
+  (hash-clear! custom-model-capabilities)
+  (hash-clear! custom-provider-request-params)
+  (hash-clear! custom-model-request-params)
+  (hash-clear! custom-provider-references)
+  (hash-clear! custom-model-references))
+
+;; @function set-model-parameters-from-urn!
+;; @description Sets model parameters from context data using a model URN
+;; @param context-data [hash?] Context data containing parameters
+;; @param model-urn [string?] URN of the model to apply parameters to
+;; @return [void?]
+(define (set-model-parameters-from-urn! context-data model-urn)
+  (when (hash? context-data)
+    ;; Extract parameters from context
+    (define params
+      (cond
+        [(hash-has-key? context-data 'parameters) (hash-ref context-data 'parameters)]
+        [(hash-has-key? context-data "parameters") (hash-ref context-data "parameters")]
+        [else #f]))
+
+    (when (hash? params)
+      ;; Parse the URN to get the model name
+      (define model-name
+        (cond
+          [(string-prefix? model-urn "urn:llm:")
+           ;; Extract model name from URN like "urn:llm:provider:model"
+           (let ([parts (string-split (substring model-urn 8) ":")])
+             (if (> (length parts) 1)
+                 (second parts)
+                 #f))]
+          [else model-urn]))
+
+      (when model-name
+        ;; Apply the parameters to the model
+        (set-model-parameters! model-name params)))))
 
 ;; Define overlay structures for the immutable ones from providers.rkt
 (define custom-providers (make-hash))

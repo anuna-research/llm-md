@@ -87,3 +87,23 @@ scribble-common = "docs/scribble-common.js"
 
 [docs.man.man1]
 llm-md.1 = "docs/man/man1/llm-md.1.gz"
+
+[tests]
+
+parser-tests = "tests/parser-tests.rkt"
+parser-debug = "tests/parser-debug.txt"
+
+[tests.examples]
+basic-messages = "tests/examples/basic-messages.md"
+shell-commands = "tests/examples/shell-commands.md"
+variables = "tests/examples/variables.md"
+links-and-images = "tests/examples/links-and-images.md"
+basic-interpreter = "tests/examples/basic-interpreter.md"
+complex-chains = "tests/examples/complex-chains.md"
+control-flow = "tests/examples/control-flow.md"
+escaped-text = "tests/examples/escaped-text.md"
+
+[tests.llms]
+test-context-parameters = "tests/llms/test-context-parameters.rkt"
+test-agent-chain-custom-provider = "tests/llms/test-agent-chain-custom-provider.rkt"
+test-provider-integration = "tests/llms/test-provider-integration.rkt"

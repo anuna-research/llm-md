@@ -30,7 +30,9 @@
           [execute-agent-chain (-> agent-chain? any/c environment? any/c)]
           [resolve-agent-specification
            (->* (any/c environment?) (exact-nonnegative-integer? (or/c string? #f)) (or/c hash? #f))]
-          [execute-agent-element (-> agent-element? any/c environment? any/c)]))
+          [execute-agent-element (-> agent-element? any/c environment? any/c)]
+          [current-get-agent-definition-proc
+           (parameter/c (-> string? environment? (or/c hash? #f)))]))
 
 ;; ===== Parameters for Testing =====
 
@@ -526,7 +528,7 @@
               (log-debug "About to call keyword-apply...")
 
               ;; finally call the provider
-              (keyword-apply send-prompt
+              (keyword-apply (current-send-prompt-proc)
                              sorted-kw-list
                              sorted-val-list
                              (list agent-provider agent-conversation)))))))
