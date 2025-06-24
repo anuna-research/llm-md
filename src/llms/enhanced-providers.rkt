@@ -63,7 +63,8 @@
                         (when params
                           (log-info "Applying custom parameters: ~a" params)
                           (for ([(k v) (in-hash params)])
-                            (hash-set! enhanced-request k v)))
+                            (hash-set! enhanced-request k v))
+                          (log-debug "Enhanced request with custom parameters: ~a" enhanced-request))
 
                         enhanced-request)]))
 

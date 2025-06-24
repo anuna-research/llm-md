@@ -84,8 +84,10 @@
           [else model-urn]))
 
       (when model-name
+        (log-debug "Applying parameters to model ~a: ~a" model-name params)
         ;; Apply the parameters to the model
-        (set-model-parameters! model-name params)))))
+        (set-model-parameters! model-name params)
+        (log-debug "Model parameters applied successfully")))))
 
 ;; Define overlay structures for the immutable ones from providers.rkt
 (define custom-providers (make-hash))

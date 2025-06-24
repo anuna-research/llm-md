@@ -15,8 +15,8 @@
          (only-in "../../src/llms/api.rkt"
                   conversation?
                   conversation-system-message
-                  conversation-messages
-                  current-send-prompt-proc)
+                  current-send-prompt-proc
+                  conversation-messages)
          "../../src/llms/types.rkt"
          "../../src/llms/utils.rkt"
          "../../src/interpreter/agent-definitions.rkt"
@@ -95,7 +95,7 @@
 
     (define provider-sym (register-custom-provider! test-provider-config))
     (check-equal? provider-sym 'test-provider)
-    (check-true (member provider-sym (list-custom-providers)))
+    (check-not-false (member provider-sym (list-custom-providers)))
 
     ;; 2. Define and register a model for this provider
     (define test-model-config
@@ -110,7 +110,7 @@
 
     (define model-name (register-custom-model! provider-sym test-model-config))
     (check-equal? model-name "test-model")
-    (check-true (member model-name (list-custom-models provider-sym)))
+    (check-not-false (member model-name (list-custom-models provider-sym)))
 
     ;; 3. Create agent definition in environment
     (define env (make-environment #f))
@@ -182,6 +182,16 @@
   ;; Test model-specific parameters
   (test-case "Model-specific parameters"
     (clear-custom-providers!)
+    ;; Register the test provider first
+    (define test-provider-config
+      (hash 'name
+            "test-provider"
+            'endpoint
+            "https://test-provider.example/api"
+            'api_key_env
+            "TEST_PROVIDER_API_KEY"))
+    (register-custom-provider! test-provider-config)
+
     ;; Register model with specific parameters
     (define model-with-params-config
       (hash 'name

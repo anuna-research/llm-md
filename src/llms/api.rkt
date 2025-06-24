@@ -18,6 +18,7 @@
          "../logging.rkt"
          "providers.rkt"
          "enhanced-providers.rkt"
+         "custom-providers.rkt"
          "types.rkt"
          "utils.rkt")
 (define current-send-prompt-proc (make-parameter #f))
@@ -205,6 +206,28 @@
                 #:temperature (or/c #f (real-in 0 1))
                 #:max-tokens (or/c #f exact-positive-integer?))
        (or/c string? async-channel?))
+
+  ;; Extract model parameters before proceeding
+  (define-values (provider-sym model-name)
+    (if (llm-urn? provider-or-urn)
+        (values (llm-urn-provider provider-or-urn) (or model (llm-urn-model provider-or-urn)))
+        (values provider-or-urn model)))
+
+  (define effective-model
+    (or model
+        (if (llm-urn? provider-or-urn)
+            (llm-urn-model provider-or-urn)
+            #f)))
+
+  ;; Get model parameters and merge with provided parameters
+  (define model-params (and effective-model (get-model-parameters effective-model)))
+  (define final-temperature
+    (or temperature (and model-params (hash-ref model-params 'temperature #f))))
+  (define final-max-tokens
+    (or max-tokens
+        (and model-params (hash-ref model-params 'max_tokens #f))
+        (and model-params (hash-ref model-params 'max-tokens #f))))
+
   ;; Check if we're in a test environment with a mocked send-prompt function
   (define send-prompt-fn
     (if (parameter? current-send-prompt-proc)
@@ -217,8 +240,8 @@
                       conv
                       #:model model
                       #:streaming? streaming?
-                      #:temperature temperature
-                      #:max-tokens max-tokens)
+                      #:temperature final-temperature
+                      #:max-tokens final-max-tokens)
 
       ;; Otherwise, proceed with normal implementation
       (with-handlers ([exn:fail?
@@ -294,23 +317,14 @@
         ;; Ensure we have a mutable hash to work with
         (define request-data (make-hash (hash->list original-request-data)))
 
-        ;; Check if we have custom parameters already set
-        (define has-custom-temperature? (hash-has-key? request-data 'temperature))
-        (define has-custom-max-tokens? (hash-has-key? request-data 'max_tokens))
+        ;; Apply explicit parameters if provided, overriding model defaults
+        (when final-temperature
+          (log-debug "Setting temperature from parameter to: ~a" final-temperature)
+          (hash-set! request-data 'temperature final-temperature))
 
-        ;; Prefer custom temperature if it exists
-        (if (and has-custom-temperature? (not (false? temperature)))
-            (begin
-              (log-debug "Setting temperature in send-prompt to: ~a" temperature)
-              (hash-set! request-data 'temperature temperature))
-            (log-debug "temperature not set"))
-
-        ;; Prefer custom max_tokens if it exists, otherwise use provided value if any
-        (if has-custom-max-tokens?
-            (log-debug "Using custom max_tokens: ~a" (hash-ref request-data 'max_tokens))
-            (when max-tokens
-              (log-debug "Setting max_tokens to: ~a" max-tokens)
-              (hash-set! request-data 'max_tokens max-tokens)))
+        (when final-max-tokens
+          (log-debug "Setting max_tokens from parameter to: ~a" final-max-tokens)
+          (hash-set! request-data 'max_tokens final-max-tokens))
 
         ;; Add streaming flag if supported and requested
         (when (and streaming? (provider-config-supports-streaming? config))

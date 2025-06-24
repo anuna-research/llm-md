@@ -115,7 +115,8 @@
 (define (apply-model-parameters-from-context context-data env cli-model-urn effective-model-urn)
   (log-debug "Applying model parameters from context")
 
-  (define file-top-level-parameters (get-hash-value context-data "parameters" #f))
+  (define file-top-level-parameters
+    (or (get-hash-value context-data "parameters" #f) (get-hash-value context-data 'parameters #f)))
 
   (if cli-model-urn ; If CLI specified a model
       (log-info
