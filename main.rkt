@@ -5,7 +5,7 @@
 ;; @author Anuna Research
 ;; @version 0.1.0-alpha.45
 
-(require "cli.rkt"
+(require "src/cli.rkt"
          racket/contract
          (only-in "src/llms/api.rkt" conversation? conversation-messages)
          (only-in "src/parser/parser.rkt" parse-llm-md exn:fail:llm-md exn:fail:llm-md?)
