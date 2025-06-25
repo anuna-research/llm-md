@@ -200,11 +200,11 @@
 (define/contract (format-assistant-response conv)
   (-> conversation? string?)
   (string-join (for/list ([msg (conversation-messages conv)]
-                          #:when (not (equal? (hash-ref msg 'role) "user"))) ; <── changed
+                          #:when (not (equal? (hash-ref msg 'role) "user")))
                  (define role (hash-ref msg 'role))
                  (define content (hash-ref msg 'content))
                  (define pretty-text (format-mixed-content content))
-                 (format "\n### ~a >>>\n~a\n### user >>>\n\n" role pretty-text))
+                 (format "\n\n### ~a >>>\n\n~a\n\n### user >>>\n\n" role pretty-text))
                ""))
 
 ;; @function format--output-file-response
@@ -933,7 +933,7 @@
   (test-case "format-assistant-response extracts assistant messages"
     (define conv (make-test-conversation))
     (define result (format-assistant-response conv))
-    (check-equal? result "\n\n### Assistant >>>\n\nHi there\n\n### user >>>\n\n"))
+    (check-equal? result "\n\n### assistant >>>\n\nHi there\n\n### user >>>\n\n"))
 
   ;; Tests for parse-and-print-llm-md
   (test-case "parse-and-print-llm-md fails on non-existent file"

@@ -33,6 +33,7 @@
 
 ;; Add these implementations to custom-providers.rkt
 (define (set-model-parameters! model-name parameters)
+  (log-debug "Setting model parameters for '~a': ~a" model-name parameters)
   (hash-set! custom-model-request-params
              model-name
              (if (hash? parameters)
@@ -40,7 +41,9 @@
                  parameters)))
 
 (define (get-model-parameters model-name)
-  (hash-ref custom-model-request-params model-name #f))
+  (define result (hash-ref custom-model-request-params model-name #f))
+  (log-debug "Getting model parameters for '~a': ~a" model-name result)
+  result)
 ;; @function clear-custom-providers!
 ;; @description Clears all custom provider and model data for test isolation
 ;; @return void

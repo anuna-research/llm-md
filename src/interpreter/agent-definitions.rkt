@@ -9,11 +9,12 @@
          "../llms/custom-providers.rkt"
          "../logging.rkt")
 
-(provide (contract-out [register-agent-from-context (-> hash? environment? void?)]
-                       [get-agent-definition (-> string? environment? (or/c hash? #f))]
-                       [register-models-from-context (-> hash? environment? void?)]
-                       [apply-model-parameters-from-context
-                        (-> hash? environment? (or/c string? #f) (or/c string? #f) void?)]))
+(provide (contract-out
+          [register-agent-from-context (-> hash? environment? void?)]
+          [get-agent-definition (-> string? environment? (or/c hash? #f))]
+          [register-models-from-context (-> hash? environment? void?)]
+          [apply-model-parameters-from-context
+           (-> hash? environment? (or/c string? #f) (or/c string? #f) (or/c string? #f) void?)]))
 
 ;; Register agents from context TOML data
 (define (register-agent-from-context context-data env)
@@ -73,7 +74,11 @@
   (log-debug "Registering models from context")
 
   ;; Process models array for aliases and parameters
-  (define models-array (hash-ref context-data 'models '()))
+  (define models-array
+    (cond
+      [(hash-has-key? context-data 'models) (hash-ref context-data 'models)]
+      [(hash-has-key? context-data "models") (hash-ref context-data "models")]
+      [else '()]))
 
   (when (and (list? models-array) (not (null? models-array)))
     (log-debug "Processing 'models' array from context for aliases and specific parameters.")
@@ -94,16 +99,19 @@
             (when (and (hash? model-specific-params)
                        (not (hash-empty? model-specific-params))
                        (regexp-match? #rx"^urn:llm:" model-urn-val))
-              (let ([match (regexp-match #rx"^urn:llm:([^:]+):(.*)$" model-urn-val)])
-                (when match
-                  (let ([model-id-for-params (list-ref match 2)])
-                    (unless (string=? model-id-for-params "")
-                      (log-info
-                       "Associating 'parameters' from 'models' array entry for alias '~a' with model ~s (URN ~s)"
-                       model-alias-name
-                       model-id-for-params
-                       model-urn-val)
-                      (set-model-parameters! model-id-for-params model-specific-params))))))))))))
+              (with-handlers ([exn:fail? (lambda (e)
+                                           (log-warning "Could not parse URN '~a': ~a"
+                                                        model-urn-val
+                                                        (exn-message e)))])
+                (let* ([parsed-urn (parse-llm-urn model-urn-val)]
+                       [model-id-for-params (llm-urn-model parsed-urn)])
+                  (unless (string=? model-id-for-params "")
+                    (log-info
+                     "Associating 'parameters' from 'models' array entry for alias '~a' with model ~s (URN ~s)"
+                     model-alias-name
+                     model-id-for-params
+                     model-urn-val)
+                    (set-model-parameters! model-id-for-params model-specific-params)))))))))))
 
 ;; @function apply-model-parameters-from-context
 ;; @description Apply top-level parameters to models based on context and CLI settings
@@ -111,35 +119,52 @@
 ;; @param env The environment containing model settings
 ;; @param cli-model-urn The model URN specified via CLI (or #f)
 ;; @param effective-model-urn The effective model URN being used
+;; @param file-model-urn The model URN specified in the file's context
 ;; @return void
-(define (apply-model-parameters-from-context context-data env cli-model-urn effective-model-urn)
+(define (apply-model-parameters-from-context context-data
+                                             env
+                                             cli-model-urn
+                                             effective-model-urn
+                                             file-model-urn)
   (log-debug "Applying model parameters from context")
 
-  (define file-top-level-parameters
-    (or (get-hash-value context-data "parameters" #f) (get-hash-value context-data 'parameters #f)))
+  (define file-top-level-parameters (get-hash-value context-data "parameters" #f))
 
-  (if cli-model-urn ; If CLI specified a model
-      (log-info
-       "CLI model '~s' is active. Top-level file 'parameters' will be ignored for it unless explicitly matched in a [[models]] entry with the same URN."
-       cli-model-urn)
-      (when (and effective-model-urn
-                 (string? effective-model-urn) ; If no CLI model, file's default model is effective
-                 (hash? file-top-level-parameters)
-                 (not (hash-empty? file-top-level-parameters))
-                 (regexp-match? #rx"^urn:llm:" effective-model-urn))
-        (log-info "Applying top-level file 'parameters' to file-defined default model '~s'"
-                  effective-model-urn)
-        (let ([match (regexp-match #rx"^urn:llm:([^:]+):(.*)$" effective-model-urn)])
-          (when match
-            (let ([model-name-from-urn (list-ref match 2)])
-              (unless (string=? model-name-from-urn "")
-                (set-model-parameters! model-name-from-urn file-top-level-parameters))))))))
+  ;; Always apply file's top-level parameters to the file-defined model, if it exists.
+  ;; This ensures the file's model is always configured, even if not the effective model for this run.
+  (when (and file-model-urn
+             (string? file-model-urn)
+             (hash? file-top-level-parameters)
+             (not (hash-empty? file-top-level-parameters))
+             (regexp-match? #rx"^urn:llm:" file-model-urn))
+    (log-info "Applying top-level file 'parameters' to file-defined default model '~s'"
+              file-model-urn)
+    (with-handlers ([exn:fail?
+                     (lambda (e)
+                       (log-warning "Could not parse URN '~a': ~a" file-model-urn (exn-message e)))])
+      (let* ([parsed-urn (parse-llm-urn file-model-urn)]
+             [model-name-from-urn (llm-urn-model parsed-urn)])
+        (unless (string=? model-name-from-urn "")
+          (set-model-parameters! model-name-from-urn file-top-level-parameters)))))
 
-;; Helper function to get hash value with type checking
-(define (get-hash-value hash-table key default)
-  (if (hash? hash-table)
-      (hash-ref hash-table key default)
-      default))
+  (when cli-model-urn
+    (log-info
+     "CLI model '~s' is active. Top-level file 'parameters' will be ignored for it unless explicitly matched in a [[models]] entry with the same URN."
+     cli-model-urn)))
+
+;; Helper function to get hash value supporting string or symbol keys
+(define (get-hash-value h k default)
+  (if (not (hash? h))
+      default
+      (if (hash-has-key? h k)
+          (hash-ref h k)
+          (let ([other-k (cond
+                           [(string? k) (string->symbol k)]
+                           [(symbol? k) (symbol->string k)]
+                           [else #f])])
+            (if (and other-k (hash-has-key? h other-k))
+                (hash-ref h other-k)
+                default)))))
 
 (module+ test
   (require rackunit)
@@ -209,8 +234,12 @@
     (when (get-model-parameters "claude-3")
       (set-model-parameters! "claude-3" (make-hash)))
 
-    ;; Test applying to effective model when no CLI model
-    (apply-model-parameters-from-context context-data env #f "urn:llm:anthropic:claude-3")
+    ;; Test applying to file's default model
+    (apply-model-parameters-from-context context-data
+                                         env
+                                         #f
+                                         "urn:llm:anthropic:claude-3"
+                                         "urn:llm:anthropic:claude-3")
 
     ;; Verify parameters were applied
     (define model-params (get-model-parameters "claude-3"))

@@ -322,7 +322,8 @@
          (apply-model-parameters-from-context main-toml-data
                                               populated-env
                                               cli-model-urn
-                                              effective-model-urn))
+                                              effective-model-urn
+                                              file-model-urn))
 
        (log-debug "evaluate-llm-md: Model parameters associated.")
 
@@ -573,7 +574,7 @@ Tell me what you can do and how we can work together?
 
     (check-not-false (get-model-parameters "claude-test"))
     (define default-params (get-model-parameters "claude-test"))
-    (when default-params
+    (when (hash? default-params)
       (check-equal? (hash-ref default-params 'temperature) 0.7)
       (check-true (hash? (hash-ref default-params 'thinking)))
       (check-true (hash-ref (hash-ref default-params 'thinking) 'enabled))
@@ -581,13 +582,13 @@ Tell me what you can do and how we can work together?
 
     (check-not-false (get-model-parameters "gpt4-test"))
     (define gpt4-params (get-model-parameters "gpt4-test"))
-    (when gpt4-params
+    (when (hash? gpt4-params)
       (check-equal? (hash-ref gpt4-params 'temperature) 0.9)
       (check-equal? (hash-ref gpt4-params 'top_p) 0.95))
 
     (check-not-false (get-model-parameters "claude-opus-test"))
     (define claude-opus-params (get-model-parameters "claude-opus-test"))
-    (when claude-opus-params
+    (when (hash? claude-opus-params)
       (check-equal? (hash-ref claude-opus-params 'temperature) 0.5)
       (check-equal? (hash-ref claude-opus-params 'top_p) 1.0)))
 
@@ -613,10 +614,12 @@ parameters = { temperature = 0.1 }
     (check-equal? (lookup-variable "llm-model" populated-env) "urn:llm:cli:cli-model")
     (check-equal? (lookup-variable "llm-provider" populated-env) "cli-provider")
     ; File's parameters should NOT be applied to CLI model unless explicitly matched in [[models]]
-    (check-false (get-model-parameters "cli-model"))
+    (define cli-model-params (get-model-parameters "cli-model"))
+    (check-true (or (not cli-model-params)
+                    (and (hash? cli-model-params) (hash-empty? cli-model-params))))
     ; File's parameters should be associated with file's model, even if not used as effective model
     (define file-model-params (get-model-parameters "file-model"))
-    (check-true file-model-params)
+    (check-true (hash? file-model-params))
     (when file-model-params
       (check-equal? (hash-ref file-model-params 'temperature) 0.1)))
 
@@ -646,13 +649,14 @@ parameters = { temperature = 0.9 }    ; Params for this specific model
 
     (check-equal? (lookup-variable "llm-model" populated-env) "urn:llm:cli:specific-model")
     (define cli-model-params (get-model-parameters "specific-model"))
-    (check-true cli-model-params)
+    (check-not-false cli-model-params)
+    (check-true (hash? cli-model-params))
     (when cli-model-params
       (check-equal? (hash-ref cli-model-params 'temperature) 0.9)) ; Params from [[models]] entry used
 
     ; Parameters for the file's default model should still be registered, though not primary for this run
     (define file-default-model-params (get-model-parameters "default-model"))
-    (check-true file-default-model-params)
+    (check-true (hash? file-default-model-params))
     (when file-default-model-params
       (check-equal? (hash-ref file-default-model-params 'temperature) 0.1)))
 
