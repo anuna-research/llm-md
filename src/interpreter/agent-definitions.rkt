@@ -158,18 +158,14 @@
       [(hash-has-key? context-data 'models) (hash-ref context-data 'models)]
       [else #f]))
 
+  (log-debug "Found models list: ~a" models-list)
+
   (when (list? models-list)
-    (log-debug "Processing ~a [[models]] entries for parameters" (length models-list))
     (for ([model-data models-list])
       (when (hash? model-data)
         (define model-name (get-hash-value model-data "name" #f))
         (define model-urn (get-hash-value model-data "urn" #f))
         (define model-params (get-hash-value model-data "parameters" #f))
-
-        (log-debug "Processing model entry: name=~a, urn=~a, has-params=~a"
-                   model-name
-                   model-urn
-                   (and model-params #t))
 
         (when (and model-urn model-params)
           (with-handlers ([exn:fail?
@@ -187,12 +183,26 @@
                 ;; Also apply to the model name alias if different
                 (when (and model-name (not (equal? model-name extracted-model-name)))
                   (log-debug "Also applying parameters to model alias ~a" model-name)
-                  (set-model-parameters! model-name model-params)))))))))
+                  (set-model-parameters! model-name model-params))))))
 
-  (when cli-model-urn
-    (log-info
-     "CLI model '~s' is active. Top-level file 'parameters' will be ignored for it unless explicitly matched in a [[models]] entry with the same URN."
-     cli-model-urn)))
+        ;; Debug logging for CLI model parameter application
+        (when cli-model-urn
+          (log-debug "CLI model URN: ~a" cli-model-urn)
+          (when (regexp-match? #rx"^urn:llm:" cli-model-urn)
+            (with-handlers ([exn:fail? (lambda (e)
+                                         (log-warning "Could not parse CLI model URN '~a': ~a"
+                                                      cli-model-urn
+                                                      (exn-message e)))])
+              (let* ([parsed-urn (parse-llm-urn cli-model-urn)]
+                     [cli-model-name (llm-urn-model parsed-urn)])
+                (log-debug "Extracted CLI model name: ~a" cli-model-name)
+                (define cli-params (get-model-parameters cli-model-name))
+                (log-debug "CLI model parameters: ~a" cli-params))))))
+
+      (when cli-model-urn
+        (log-info
+         "CLI model '~s' is active. Top-level file 'parameters' will be ignored for it unless explicitly matched in a [[models]] entry with the same URN."
+         cli-model-urn)))))
 
 ;; Helper function to get hash value supporting string or symbol keys
 (define (get-hash-value h k default)

@@ -543,8 +543,7 @@
   (test-case "Round-trip evaluation and serialization"
     (define-values (conv env) (evaluate-llm-md dummy-ast dummy-env))
     (define json-str (conversation->json conv))
-    (check-true (string? json-str))
-    (printf "Round-trip JSON output: ~a\n" json-str))
+    (check-true (string? json-str)))
 
   (test-case "Error in evaluate-llm-md for invalid AST"
     (check-exn exn:fail? (lambda () (evaluate-llm-md "invalid" dummy-env))))
@@ -612,8 +611,8 @@ parameters = { temperature = 0.1 }
     (define-variable! "llm-model" "urn:llm:cli:cli-model" cli-env) ; Simulate CLI --model
     (define-variable! "llm-provider" "cli-provider" cli-env) ; Simulate CLI --provider
 
-    (set-model-parameters! "default-model" (make-hash))
-    (set-model-parameters! "specific-model" (make-hash))
+    ;; Clear ALL model parameters to ensure clean test state
+    (clear-custom-providers!)
 
     (define-values (conv populated-env) (evaluate-llm-md ast cli-env))
 
@@ -631,34 +630,44 @@ parameters = { temperature = 0.1 }
 
   (test-case "evaluate-llm-md with CLI model matching [[models]] entry"
     (define test-llm-md-content
-      "### context >>>
-system = \"Test\"
-model = \"urn:llm:file:default-model\" ; File default model
-parameters = { temperature = 0.1 }     ; Params for file default model
+      #<<EOF
+### context >>>
+system = "Test"
+model = "urn:llm:file:default-model"
+parameters = { temperature = 0.1 }
 
 [[models]]
-name = \"cli_target_alias\"
-urn = \"urn:llm:cli:specific-model\"   ; Model that CLI will specify
-parameters = { temperature = 0.9 }    ; Params for this specific model
+name = "cli_target_alias"
+urn = "urn:llm:cli:specific-model"
+parameters = { temperature = 0.9 }
 
-### user >>> Test")
+### user >>> Test
+
+EOF
+      )
     (define-values (ast _ __) (parse-llm-md (open-input-string test-llm-md-content)))
     (define cli-env (make-environment))
     (define-variable! "llm-model" "urn:llm:cli:specific-model" cli-env)
 
-    (when (get-model-parameters "default-model")
-      (set-model-parameters! "default-model" (make-hash)))
-    (when (get-model-parameters "specific-model")
-      (set-model-parameters! "specific-model" (make-hash)))
+    ;; Clear ALL model parameters to ensure clean test state
+    (clear-custom-providers!)
 
     (define-values (conv populated-env) (evaluate-llm-md ast cli-env))
 
     (check-equal? (lookup-variable "llm-model" populated-env) "urn:llm:cli:specific-model")
+    ;; Check that parameters were applied correctly - the CLI model should get params from [[models]] entry
+    ;; The model name extracted from "urn:llm:cli:specific-model" should be "specific-model"
     (define cli-model-params (get-model-parameters "specific-model"))
-    (check-not-false cli-model-params)
-    (check-true (hash? cli-model-params))
-    (when cli-model-params
-      (check-equal? (hash-ref cli-model-params 'temperature) 0.9)) ; Params from [[models]] entry used
+    (check-not-false cli-model-params "Expected model parameters to be set for specific-model")
+    (check-true (hash? cli-model-params) "Expected model parameters to be a hash")
+
+    ;; If the hash is empty or missing temperature, try to get more debug info
+    (when (and cli-model-params (hash? cli-model-params))
+      (if (hash-has-key? cli-model-params 'temperature)
+          (check-equal? (hash-ref cli-model-params 'temperature) 0.9)
+          ;; Debug: check what keys are actually present
+          (let ([available-keys (hash-keys cli-model-params)])
+            (fail (format "Temperature key not found. Available keys: ~a" available-keys)))))
 
     ; Parameters for the file's default model should still be registered, though not primary for this run
     (define file-default-model-params (get-model-parameters "default-model"))
