@@ -28,8 +28,9 @@
          "agent-definitions.rkt"
          "../llms/api.rkt" ; Defines conversation struct, conversation? predicate, and make-conversation
          "../llms/custom-providers.rkt"
+         "../llms/utils.rkt" ; For parse-llm-urn
+         "../llms/types.rkt"
          "constants.rkt"
-         "agent-definitions.rkt"
          "environment.rkt" ; Provides environment? and make-environment
          "types.rkt" ; Provides type predicates
          "utils.rkt")
@@ -60,6 +61,13 @@
       (begin
         (log-debug "TOML file not found: ~a" path)
         (make-hash))))
+;; Helper function to safely get a value from a hash with different key formats (string/symbol)
+(define (get-hash-value h key default)
+  (cond
+    [(hash-has-key? h key) (hash-ref h key)]
+    [(and (string? key) (hash-has-key? h (string->symbol key))) (hash-ref h (string->symbol key))]
+    [(and (symbol? key) (hash-has-key? h (symbol->string key))) (hash-ref h (symbol->string key))]
+    [else default]))
 
 ;; Function to read global config from ~/.llmmdrc
 (define (read-global-config)
@@ -604,10 +612,8 @@ parameters = { temperature = 0.1 }
     (define-variable! "llm-model" "urn:llm:cli:cli-model" cli-env) ; Simulate CLI --model
     (define-variable! "llm-provider" "cli-provider" cli-env) ; Simulate CLI --provider
 
-    (when (get-model-parameters "file-model")
-      (set-model-parameters! "file-model" (make-hash)))
-    (when (get-model-parameters "cli-model")
-      (set-model-parameters! "cli-model" (make-hash)))
+    (set-model-parameters! "default-model" (make-hash))
+    (set-model-parameters! "specific-model" (make-hash))
 
     (define-values (conv populated-env) (evaluate-llm-md ast cli-env))
 

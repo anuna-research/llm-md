@@ -126,7 +126,11 @@
                                              cli-model-urn
                                              effective-model-urn
                                              file-model-urn)
-  (log-debug "Applying model parameters from context")
+  (log-debug
+   "apply-model-parameters-from-context: cli-model-urn=~a, effective-model-urn=~a, file-model-urn=~a"
+   cli-model-urn
+   effective-model-urn
+   file-model-urn)
 
   (define file-top-level-parameters (get-hash-value context-data "parameters" #f))
 
@@ -146,6 +150,44 @@
              [model-name-from-urn (llm-urn-model parsed-urn)])
         (unless (string=? model-name-from-urn "")
           (set-model-parameters! model-name-from-urn file-top-level-parameters)))))
+
+  ;; Process [[models]] entries to apply their parameters
+  (define models-list
+    (cond
+      [(hash-has-key? context-data "models") (hash-ref context-data "models")]
+      [(hash-has-key? context-data 'models) (hash-ref context-data 'models)]
+      [else #f]))
+
+  (when (list? models-list)
+    (log-debug "Processing ~a [[models]] entries for parameters" (length models-list))
+    (for ([model-data models-list])
+      (when (hash? model-data)
+        (define model-name (get-hash-value model-data "name" #f))
+        (define model-urn (get-hash-value model-data "urn" #f))
+        (define model-params (get-hash-value model-data "parameters" #f))
+
+        (log-debug "Processing model entry: name=~a, urn=~a, has-params=~a"
+                   model-name
+                   model-urn
+                   (and model-params #t))
+
+        (when (and model-urn model-params)
+          (with-handlers ([exn:fail?
+                           (lambda (e)
+                             (log-warning "Could not parse URN '~a': ~a" model-urn (exn-message e)))])
+            (let* ([parsed-urn (parse-llm-urn model-urn)]
+                   [extracted-model-name (llm-urn-model parsed-urn)])
+              (log-debug "Extracted model name from URN ~a: ~a" model-urn extracted-model-name)
+              (when (and extracted-model-name (not (string=? extracted-model-name "")))
+                (log-debug "Applying parameters from [[models]] entry to model ~a: ~a"
+                           extracted-model-name
+                           model-params)
+                (set-model-parameters! extracted-model-name model-params)
+
+                ;; Also apply to the model name alias if different
+                (when (and model-name (not (equal? model-name extracted-model-name)))
+                  (log-debug "Also applying parameters to model alias ~a" model-name)
+                  (set-model-parameters! model-name model-params)))))))))
 
   (when cli-model-urn
     (log-info
