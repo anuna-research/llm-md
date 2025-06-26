@@ -461,6 +461,7 @@
                                (log-error "Error executing agent element: ~a" (exn->string e))
                                current-input-for-agent)])
     (define agent-ast (agent-element-agent element-ast))
+    (printf "agent-ast ~a\n" agent-ast)
     (define agent-config
       (resolve-agent-specification agent-ast env 0 (content->string current-input-for-agent)))
 
