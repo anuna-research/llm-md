@@ -231,6 +231,7 @@
 ;; @param[depth]{exact-nonnegative-integer?} The current resolution depth
 ;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
 (define (resolve-agent-name name env depth [input-str #f])
+  (log-debug "resolve-agent-name called with name=~a, depth=~a" name depth)
   (cond
     ;; Case 0: "user" agent signifies human input. It doesn't resolve to an LLM config.
     ;; Returning #f will cause execute-agent-element to pass the input through.
@@ -286,68 +287,70 @@
                #f))))]
 
     ;; Case 3: Agent name is explicitly defined in context (e.g., from [[agents]] table)
-    [((current-get-agent-definition-proc) name env)
-     =>
-     (lambda (agent-def)
-       (log-debug "Resolved agent '~a' from context definition (depth ~a)" name depth)
-       (let ([provider-val (hash-ref agent-def 'provider)])
-         (hash 'provider
-               (if (string? provider-val)
-                   (string->symbol provider-val)
-                   provider-val)
-               'model
-               (hash-ref agent-def 'model)
-               'system_message
-               (hash-ref agent-def 'system_message "Default system prompt.")
-               'parameters
-               (hash-ref agent-def 'parameters (make-hash)))))]
-
-    ;; Case 3.5: Agent name is a variable in the environment
-    [(lookup-variable name env)
-     =>
-     (lambda (var-value)
-       (cond
-         [(string? var-value)
-          (log-debug "Resolving agent '~a' from environment variable with value: ~s (depth ~a)"
-                     name
-                     var-value
-                     depth)
-          (resolve-agent-name var-value env (+ depth 1) input-str)]
-         [else
-          (log-debug "Environment variable '~a' is not a string: ~s" name var-value)
-          #f]))]
-
-    ;; Case 4: spec is a URL string
-    [(is-url-string? name)
-     (log-debug "Attempting to resolve agent from URL: ~a (depth ~a)" name depth)
-     (resolve-llm-md-source name env #t depth input-str)]
-
-    ;; Case 5: spec is a file path string
-    [(is-file-path-string? name)
-     (log-debug "Attempting to resolve agent from file path: ~a (depth ~a)" name depth)
-     (resolve-llm-md-source name env #f depth input-str)]
-
-    ;; Case 6: Fallback - treat 'name' as a model ID using default provider
     [else
-     (log-warning
-      "Agent specification '~s' (depth ~a) not found as defined agent, URN, file, or URL. Treating as model name."
-      name
-      depth)
-     (let* ([default-provider-str (lookup-variable/default "llm-provider" env "anthropic")]
-            [default-provider (if (string? default-provider-str)
-                                  (string->symbol default-provider-str)
-                                  default-provider-str)])
-       (hash 'provider
-             default-provider
-             'model
-             name ; Treat the name as the model ID
-             'system_message
-             (lookup-variable/default
-              "system_message"
-              env
-              (lookup-variable/default "system" env "You are a helpful assistant."))
-             'parameters
-             (make-hash)))]))
+     (let ([agent-def ((current-get-agent-definition-proc) name env)])
+       (cond
+         [agent-def
+          (log-debug "Resolved agent '~a' from context definition (depth ~a)" name depth)
+          (let ([provider-val (hash-ref agent-def 'provider)])
+            (let ([final-hash (hash 'provider
+                                    (if (string? provider-val)
+                                        (string->symbol provider-val)
+                                        provider-val)
+                                    'model
+                                    (hash-ref agent-def 'model)
+                                    'system_message
+                                    (hash-ref agent-def 'system_message "Default system prompt.")
+                                    'parameters
+                                    (hash-ref agent-def 'parameters (make-hash)))])
+              final-hash))]
+
+         ;; Case 3.5: Agent name is a variable in the environment
+         [(lookup-variable name env)
+          =>
+          (lambda (var-value)
+            (cond
+              [(string? var-value)
+               (log-debug "Resolving agent '~a' from environment variable with value: ~s (depth ~a)"
+                          name
+                          var-value
+                          depth)
+               (resolve-agent-name var-value env (+ depth 1) input-str)]
+              [else
+               (log-debug "Environment variable '~a' is not a string: ~s" name var-value)
+               #f]))]
+
+         ;; Case 4: spec is a URL string
+         [(is-url-string? name)
+          (log-debug "Attempting to resolve agent from URL: ~a (depth ~a)" name depth)
+          (resolve-llm-md-source name env #t depth input-str)]
+
+         ;; Case 5: spec is a file path string
+         [(is-file-path-string? name)
+          (log-debug "Attempting to resolve agent from file path: ~a (depth ~a)" name depth)
+          (resolve-llm-md-source name env #f depth input-str)]
+
+         ;; Case 6: Fallback - treat 'name' as a model ID using default provider
+         [else
+          (log-warning
+           "Agent specification '~s' (depth ~a) not found as defined agent, URN, file, or URL. Treating as model name."
+           name
+           depth)
+          (let* ([default-provider-str (lookup-variable/default "llm-provider" env "anthropic")]
+                 [default-provider (if (string? default-provider-str)
+                                       (string->symbol default-provider-str)
+                                       default-provider-str)])
+            (hash 'provider
+                  default-provider
+                  'model
+                  name ; Treat the name as the model ID
+                  'system_message
+                  (lookup-variable/default
+                   "system_message"
+                   env
+                   (lookup-variable/default "system" env "You are a helpful assistant."))
+                  'parameters
+                  (make-hash)))]))]))
 
 ;; @function{resolve-agent-specification}
 ;; @description{Resolves an agent specification to a concrete configuration}
@@ -367,8 +370,6 @@
      #f]
     [else
      ;; Ensure fresh resolution for each specification - don't reuse previous state
-     (printf "Fresh agent resolution for spec: ~s at depth ~a\n" spec depth)
-
      (cond
        [(agent? spec)
         (let ([agent-name (agent-id-name (agent-identifier spec))])
@@ -544,7 +545,6 @@
                                            sorted-kw-list
                                            sorted-val-list
                                            (list agent-provider agent-conversation))])
-                (printf "Provider returned: ~a\n" result)
                 result))))))
 
 ;; @function{combine-responses}
@@ -682,7 +682,12 @@
       (define-variable! k v env))
     env)
 
-  (define (mock-send-prompt provider conv #:model [model #f] . rest)
+  (define (mock-send-prompt provider
+                            conv
+                            #:model [model #f]
+                            #:temperature [temperature #f]
+                            #:max-tokens [max-tokens #f]
+                            . rest)
     (format "Response from ~a using model ~a" provider model))
 
   (define (mock-get-agent-definition name env)
@@ -758,7 +763,6 @@
       (for ([msg-pair messages-and-expected]
             [i (in-naturals)])
 
-        (printf "msg-pair ~a\n" msg-pair)
         (define agent-name (car msg-pair))
         (define expected-response (cdr msg-pair))
 
@@ -843,6 +847,53 @@
     (check-equal? (get-default-model-for-provider 'google) "gemini-1.5-pro")
     (check-equal? (get-default-model-for-provider 'mistral) "mistral-large")
     (check-equal? (get-default-model-for-provider 'unknown) "claude-3-opus-20240229"))
+
+  ;; Test with realistic LLM-MD conversation patterns
+  (test-case "llm-md style multi-turn conversation"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-definition])
+      (let ([env (make-environment #f)])
+        ;; Simulate an LLM-MD document with multiple agents in conversation:
+        ;; user: "Tell me a joke"
+        ;; @joker
+        ;; user: "Now something sad"
+        ;; @sad-ai
+
+        ;; Each message is processed independently as would happen in LLM-MD
+        (let* ([turn1-user-element (agent-element (agent (agent-id "user")) #f #f)]
+               [turn1-joker-element (agent-element (agent (agent-id "joker")) #f #f)]
+               [turn2-user-element (agent-element (agent (agent-id "user")) #f #f)]
+               [turn2-sad-ai-element (agent-element (agent (agent-id "sad-ai")) #f #f)])
+
+          ;; Process turn 1: user input passes through
+          (let ([user1-result (execute-agent-element turn1-user-element "Tell me a joke" env)])
+            (check-equal? user1-result "Tell me a joke"))
+
+          ;; Process turn 1: joker responds
+          (let ([joker-result (execute-agent-element turn1-joker-element "Tell me a joke" env)])
+            (check-equal? joker-result "Response from anthropic using model claude-3-opus"))
+
+          ;; Process turn 2: user input passes through
+          (let ([user2-result (execute-agent-element turn2-user-element "Now something sad" env)])
+            (check-equal? user2-result "Now something sad"))
+
+          ;; Process turn 2: sad-ai responds (should not use joker's config)
+          (let ([sad-ai-result (execute-agent-element turn2-sad-ai-element "Now something sad" env)])
+            (check-equal? sad-ai-result "Response from openai using model gpt-4"))))))
+  (test-case "llm-md style agent chain execution"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-definition])
+      (let ([env (make-environment #f)])
+        ;; Simulate a chain like: user: "input" -> @joker -> @sad-ai
+        (let* ([chain-elements (list (agent-element (agent (agent-id "user")) #f #f)
+                                     (agent-element (agent (agent-id "joker")) #f #f)
+                                     (agent-element (agent (agent-id "sad-ai")) #f #f))]
+               [conversation-chain (agent-chain chain-elements)])
+
+          (let ([final-result (execute-agent-chain conversation-chain "What's up?" env)])
+            (check-pred string? final-result)
+            ;; Final result should be from sad-ai (last in chain)
+            (check-equal? final-result "Response from openai using model gpt-4"))))))
 
   (test-case "get-default-system-message-for-model returns appropriate messages"
     (define env (make-environment #f))

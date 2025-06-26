@@ -12,9 +12,7 @@ context = "llm-md/corpus/context.md"
 
 ### user >>> 
 
-Your task is to review how we might incorporate git worktrees to parralelise our llm-md workflow;
-
-[](https://ainativedev.io/news/how-to-parallelize-ai-coding-agents)
+Your task is to review how we might incorporate key abstractions to allow agentic use of llm-md.
 
 Here is the documentation for llm-md;
 
@@ -34,1356 +32,1159 @@ Here is our DSL guide;
 
 ```thinking
 
-I'm tasked with reviewing how we might incorporate git worktrees to parallelize the llm-md workflow, based on the article from ainativedev.io and the existing documentation for llm-md.
+Alright, I'm being asked to review how we might incorporate key abstractions to allow "agentic use" of llm-md. Based on the provided documentation, I see that llm-md is a markdown-based domain-specific language for defining and managing conversations with Large Language Models (LLMs). The goal is to think about how to enhance it for agentic use - which I understand to mean making it more suitable for autonomous agents to use it as a tool.
 
-Let's first summarize the key points from the article about parallelizing AI coding agents:
+Let me review the current command-line interface as described in the documentation:
 
-1. Parallel execution can provide both speed (completing multiple tasks in parallel) and exploration (trying different approaches to the same problem).
-2. Git worktrees enable parallel development by creating multiple working directories from the same repository.
-3. This approach allows different AI agents to work on different tasks or explore different solutions to the same problem simultaneously.
-4. The article mentions several tools and workflows around this concept, including Claude Code, AI Code King, Async Code Agent, etc.
+Current CLI structure:
+- Modern command usage: `llm-md <command> [ <option> ... ] [<file>]`
+- Commands include: parse, evaluate/run, create, validate, update, version, help
+- Options include various flags for input/output, configuration, etc.
 
-Now, looking at the llm-md documentation, it's a tool for defining and managing conversations with Large Language Models (LLMs) through a markdown-inspired syntax. The tool allows for:
-- Agent-based conversations with multiple participants
-- Orchestrating directed graphs of messages between agents
-- Managing context and state
-- Processing embedded commands and shell operations
-- Working with various LLM providers
+I also have guidelines for CLI design from the provided CLI guide and DSL design principles from the DSL guide. Let me use these to inform my recommendations.
 
-The CLI documentation provides guidelines for good command-line interface design, focusing on human-first design, modularity, consistency, and clear error messaging.
+First, let's consider what "agentic use" might require:
+1. Programmatic invocation - agents need clear, consistent ways to call llm-md
+2. Structured output - agents need machine-readable responses
+3. Error handling - agents need clear error signals and recovery paths
+4. State management - agents may need to manage context across multiple interactions
+5. Composability - agents need to chain llm-md with other tools
 
-The DSL guide emphasizes language purpose, realization, content, and syntax design principles.
+Based on the documentation and these requirements, here are some potential abstractions and enhancements for llm-md to better support agentic use:
 
-Based on this information, I need to design a CLI extension for llm-md that incorporates git worktrees to enable parallel execution of LLM conversations. This would allow users to run multiple LLM agents simultaneously, each in its own worktree, and then merge the results.
+1. **Uniform Command Structure**:
+   - Ensure all commands follow a consistent pattern
+   - Standardize input/output formats
+   - Provide machine-readable output options (JSON)
 
-Here's my approach:
+2. **Explicit Agent Interface**:
+   - Add commands specifically designed for agent interaction
+   - Consider an `agent` subcommand with operations tailored for automated use
 
-1. **Understand the current llm-md CLI structure**: The current CLI has commands like parse, evaluate, create, validate, etc. We need to integrate git worktree functionality in a way that's consistent with this structure.
+3. **State Management**:
+   - Provide ways to persist and retrieve conversation state
+   - Enable session management across multiple invocations
 
-2. **Define the new functionality**: We need commands for creating worktrees, assigning tasks to them, running LLM agents in parallel, and merging results.
+4. **Enhanced JSON Support**:
+   - Ensure all commands can output structured JSON
+   - Allow JSON input for complex parameters
+   - Support streaming JSON for real-time processing
 
-3. **Design the CLI interface**: Following the CLI design guidelines, we'll create intuitive, human-friendly commands with appropriate options and documentation.
+5. **Error Handling Improvements**:
+   - Standardize error codes and formats
+   - Provide machine-readable error details
+   - Add recovery suggestions where possible
 
-4. **Consider implementation details**: While we're focusing on the CLI design, we should keep in mind how this would be implemented, especially regarding integration with git and managing parallel LLM processes.
+6. **Context Management**:
+   - Expand the context creation capabilities
+   - Allow dynamic context updates from agents
+   - Support context inheritance and composition
 
-Let's design the extension:
+Let me draft some specific CLI design recommendations that incorporate these abstractions:
 
-## Command Structure
+1. Command Structure
+2. Machine-Readable I/O
+3. Session and State Management
+4. Error Handling
+5. Agent-Specific Features
+6. Configuration for Agents
 
-I'm thinking of adding a new top-level command called `parallel` with subcommands for managing parallel execution using git worktrees:
-
-```
-llm-md parallel [subcommand] [options]
-```
-
-Subcommands would include:
-- `init`: Initialize a repository for parallel processing
-- `create`: Create a new worktree with a task
-- `list`: List all active worktrees and their tasks
-- `run`: Run tasks in all worktrees in parallel
-- `merge`: Merge completed tasks back to the main branch
-- `cleanup`: Remove worktrees and temporary branches
-
-## Detailed Command Design
-
-### 1. Initialize for Parallel Processing
-
-```
-llm-md parallel init [--dir <directory>]
-```
-
-Options:
-- `--dir <directory>`: The directory to initialize for parallel processing (defaults to current directory)
-
-This would:
-- Ensure the directory is a git repository (or initialize one if not)
-- Create a configuration file for parallel processing (.llm-md-parallel.yml)
-- Set up any necessary git hooks or configuration
-
-### 2. Create a Worktree
-
-```
-llm-md parallel create [--name <name>] [--task <task-file>] [--template <template>]
+I'll now elaborate on each of these categories and provide specific command examples and implementation details.
 ```
 
-Options:
-- `--name <name>`: Name for the worktree/branch (defaults to task-NNNN)
-- `--task <task-file>`: Path to a file containing the task description
-- `--template <template>`: Template to use for creating the task file
+# Review: Incorporating Key Abstractions for Agentic Use of llm-md
 
-This would:
-- Create a new git branch for the task
-- Create a new worktree for that branch
-- Set up the task file in the worktree
+After reviewing the provided documentation for llm-md, I can see there's significant potential for enhancing its capabilities to support agentic use cases. Here's my analysis and recommendations for incorporating key abstractions to enable autonomous agents to effectively leverage llm-md.
 
-### 3. List Worktrees
+## Current State Assessment
 
-```
-llm-md parallel list [--status] [--output <format>]
-```
+llm-md already has several strengths that make it suitable for agentic use:
 
-Options:
-- `--status`: Show the status of each worktree (running, completed, error)
-- `--output <format>`: Output format (text, json, yaml)
+- A well-defined AST structure for representing conversations
+- Support for agent chains and messaging patterns (sequential, fan-out, fan-in)
+- Context management capabilities
+- Extensible provider configurations
+- Command-line interface with various subcommands
 
-This would:
-- List all worktrees with their names, locations, and associated tasks
-- Optionally show their current status
+However, to fully enable agentic use, we should enhance the command-line interface to better support programmatic invocation, structured data exchange, and stateful operations.
 
-### 4. Run Tasks in Parallel
+## Recommended Abstractions and Enhancements
+
+### 1. Agent-Oriented Command Structure
+
+Introduce a dedicated `agent` subcommand with operations specifically designed for autonomous agents:
 
 ```
-llm-md parallel run [--worktrees <worktree-list>] [--max-parallel <n>] [--timeout <seconds>]
+llm-md agent [<subcommand>] [<options>]
 ```
 
-Options:
-- `--worktrees <worktree-list>`: Comma-separated list of worktrees to run (defaults to all)
-- `--max-parallel <n>`: Maximum number of parallel processes (defaults to number of CPU cores)
-- `--timeout <seconds>`: Timeout for each task (defaults to no timeout)
-
-This would:
-- Start the llm-md process in each specified worktree
-- Monitor progress and report results
-
-### 5. Merge Results
+Key subcommands could include:
 
 ```
-llm-md parallel merge [--worktrees <worktree-list>] [--strategy <strategy>]
+llm-md agent invoke     Execute a conversation with structured I/O
+llm-md agent continue   Continue an existing conversation
+llm-md agent inspect    Examine conversation state
+llm-md agent transform  Convert between formats (markdown/JSON/etc.)
 ```
 
-Options:
-- `--worktrees <worktree-list>`: Comma-separated list of worktrees to merge (defaults to all)
-- `--strategy <strategy>`: Merge strategy (select, combine, manual)
+### 2. Structured Data Exchange
 
-This would:
-- Merge the results from completed worktrees back to the main branch
-- Use the specified strategy to resolve conflicts
-
-### 6. Cleanup
+Enhance input/output capabilities to better support machine-readable formats:
 
 ```
-llm-md parallel cleanup [--worktrees <worktree-list>] [--force]
+llm-md agent invoke --input-json input.json --output-json output.json
 ```
 
-Options:
-- `--worktrees <worktree-list>`: Comma-separated list of worktrees to clean up (defaults to all)
-- `--force`: Force cleanup even if tasks are still running
+Add a new `--format` option with consistent support across all commands:
 
-This would:
-- Remove specified worktrees and their associated branches
-- Clean up any temporary files
+```
+llm-md [command] --format json|yaml|xml|markdown
+```
 
-## Example Usage
+Example JSON input structure:
+```json
+{
+  "messages": [
+    {"role": "user", "content": "What is the capital of France?"}
+  ],
+  "system_message": "You are a helpful assistant.",
+  "model": "gpt-4",
+  "provider": "openai",
+  "parameters": {
+    "temperature": 0.7,
+    "max_tokens": 500
+  }
+}
+```
 
-Here's how a user might use this extension:
+### 3. Session and State Management
 
+Introduce session management for stateful operations:
+
+```
+llm-md agent session create [--id <session-id>]
+llm-md agent session load <session-id>
+llm-md agent session store <session-id>
+llm-md agent session list
+llm-md agent session delete <session-id>
+```
+
+Example usage:
 ```bash
-# Initialize the repository for parallel processing
-llm-md parallel init
+# Create a new session
+SESSION_ID=$(llm-md agent session create --format json | jq -r '.session_id')
 
-# Create two worktrees for different approaches to the same problem
-llm-md parallel create --name approach1 --task "Implement feature X using approach A"
-llm-md parallel create --name approach2 --task "Implement feature X using approach B"
+# Use the session for a conversation
+llm-md agent invoke --session $SESSION_ID --input "Hello" --format json
 
-# List the created worktrees
-llm-md parallel list
+# Continue the conversation
+llm-md agent invoke --session $SESSION_ID --input "Tell me more" --format json
 
-# Run the tasks in parallel
-llm-md parallel run
-
-# Check the status
-llm-md parallel list --status
-
-# Merge the results (selecting the best approach)
-llm-md parallel merge --strategy select
-
-# Clean up
-llm-md parallel cleanup
+# Store session state
+llm-md agent session store $SESSION_ID
 ```
 
-## Considerations for Implementation
+### 4. Enhanced Context Management
 
-1. **Integration with git**: The commands would need to interact with git to create and manage worktrees. This might require shell commands or a git library.
-
-2. **Task management**: There needs to be a way to define tasks and track their progress. This could be done with a simple YAML file in each worktree.
-
-3. **Process management**: Running multiple LLM processes in parallel requires careful process management to avoid resource contention and provide proper progress reporting.
-
-4. **Result merging**: Merging results might involve complex conflict resolution, especially if different approaches modify the same files.
-
-5. **Error handling**: Robust error handling is crucial, as parallel processing introduces more potential failure points.
-
-Based on this analysis, I'll now design a comprehensive CLI extension for llm-md that incorporates git worktrees for parallel processing. Let me put this together in a formal CLI specification.
-```
-
-# CLI Extension Design: Git Worktree Integration for llm-md
-
-## Overview
-
-This proposal outlines a CLI extension for llm-md that incorporates git worktrees to enable parallel execution of LLM agents. This integration would allow users to explore multiple approaches or complete several tasks simultaneously, improving both throughput and exploration capabilities.
-
-## Motivation
-
-As highlighted in the article, AI coding agents often work better in a parallel, asynchronous model:
-
-1. **Speed** - Complete multiple tasks simultaneously rather than sequentially
-2. **Exploration** - Try different approaches to the same problem in parallel
-3. **Resource Utilization** - Make better use of available compute and API capacity
-
-Git worktrees provide an ideal mechanism for this parallelization, offering:
-- Isolated working directories with shared repository history
-- Built-in versioning and merge capabilities
-- Standard workflows familiar to developers
-
-## Command Structure
-
-I propose adding a new top-level command `worktree` to the llm-md CLI with several subcommands:
+Expand context management capabilities:
 
 ```
-llm-md worktree <subcommand> [options] [arguments]
+llm-md agent context create --from-file <file> [--variables key=value...]
+llm-md agent context update <context-id> --add-var key=value
+llm-md agent context get <context-id>
+llm-md agent context list
 ```
 
-### Subcommands
+### 5. Streaming Support for Agents
 
-#### 1. Create a Worktree
-
-```
-llm-md worktree create [--name <name>] [--base <base-branch>] [--template <template>] [<directory>]
-```
-
-**Options:**
-- `--name <name>`: Branch name for the worktree (defaults to generated name)
-- `--base <base-branch>`: Base branch to create from (defaults to current branch)
-- `--template <template>`: Initialize with template (basic, coding, creative)
-- `<directory>`: Path for the new worktree (defaults to name in parent directory)
-
-**Example:**
-```bash
-llm-md worktree create feature-login --template coding ./worktrees/login
-```
-
-#### 2. List Worktrees
+Add streaming options designed for programmatic consumption:
 
 ```
-llm-md worktree list [--status] [--output <format>]
+llm-md agent invoke --stream --format json-stream
 ```
 
-**Options:**
-- `--status`: Include execution status of LLM processes
-- `--output <format>`: Output format (text, json)
-
-**Example:**
-```bash
-llm-md worktree list --status --output json
+Where the output would be a stream of JSON objects:
+```json
+{"type": "start", "timestamp": "2023-05-01T12:00:00Z"}
+{"type": "token", "content": "Hello", "timestamp": "2023-05-01T12:00:01Z"}
+{"type": "token", "content": " world", "timestamp": "2023-05-01T12:00:02Z"}
+{"type": "finish", "timestamp": "2023-05-01T12:00:03Z"}
 ```
 
-#### 3. Run Tasks in Parallel
+### 6. Consistent Error Handling
+
+Standardize error formats for machine consumption:
 
 ```
-llm-md worktree run [--worktrees <dirs>] [--max-parallel <n>] [--provider <provider>] [--model <model>]
+llm-md [command] --error-format json
 ```
 
-**Options:**
-- `--worktrees <dirs>`: Comma-separated list of worktrees to process
-- `--max-parallel <n>`: Maximum number of parallel processes
-- `--provider <provider>`: Override the LLM provider
-- `--model <model>`: Override the LLM model
-
-**Example:**
-```bash
-llm-md worktree run --max-parallel 3 --provider anthropic
+Example error output:
+```json
+{
+  "error": true,
+  "code": "FILE_NOT_FOUND",
+  "message": "Could not find file 'missing.md'",
+  "details": {
+    "path": "/users/agent/missing.md",
+    "suggestions": ["Check file path and permissions"]
+  }
+}
 ```
 
-#### 4. Compare Results
+### 7. Agent Chain Orchestration
+
+Enhance the ability to define and execute complex agent chains programmatically:
 
 ```
-llm-md worktree compare <worktree1> <worktree2> [--output <file>]
+llm-md agent chain execute --definition chain.json --format json
 ```
 
-**Options:**
-- `--output <file>`: Save comparison to file
-
-**Example:**
-```bash
-llm-md worktree compare ./approach-a ./approach-b --output comparison.md
-```
-
-#### 5. Merge Results
-
-```
-llm-md worktree merge <worktree> [--strategy <strategy>]
-```
-
-**Options:**
-- `--strategy <strategy>`: Merge strategy (ours, theirs, interactive)
-
-**Example:**
-```bash
-llm-md worktree merge ./feature-complete --strategy interactive
-```
-
-#### 6. Clean Up
-
-```
-llm-md worktree clean [--worktrees <dirs>] [--force]
-```
-
-**Options:**
-- `--worktrees <dirs>`: Worktrees to remove
-- `--force`: Force cleanup of running tasks
-
-**Example:**
-```bash
-llm-md worktree clean --worktrees ./old-approach,./test-run
-```
-
-## Usage Examples
-
-### Exploring Multiple Approaches
-
-```bash
-# Create worktrees for different approaches
-llm-md worktree create --name approach-a
-llm-md worktree create --name approach-b
-
-# Create task files in each worktree
-echo "### user
-Create a REST API using Express.js" > approach-a/task.md
-
-echo "### user
-Create a REST API using Fastify" > approach-b/task.md
-
-# Run tasks in parallel
-llm-md worktree run
-
-# Compare results
-llm-md worktree compare approach-a approach-b --output comparison.md
-
-# Merge the chosen approach
-llm-md worktree merge approach-a
-```
-
-### Parallel Task Execution
-
-```bash
-# Create worktrees for different tasks
-llm-md worktree create task1 --template coding
-llm-md worktree create task2 --template coding
-llm-md worktree create task3 --template coding
-
-# Edit the task files in each worktree with specific instructions
-
-# Run all tasks in parallel
-llm-md worktree run --max-parallel 3
-
-# Merge all completed tasks
-for dir in task1 task2 task3; do
-  llm-md worktree merge $dir
-done
-
-# Clean up
-llm-md worktree clean
+Where chain.json might look like:
+```json
+{
+  "agents": {
+    "researcher": {
+      "system_message": "You research facts.",
+      "model": "gpt-4"
+    },
+    "writer": {
+      "system_message": "You write creative content.",
+      "model": "claude-3-opus"
+    }
+  },
+  "flow": [
+    {"from": "user", "to": "researcher", "message": "Find facts about Mars."},
+    {"from": "researcher", "to": "writer", "transform": "summarize"},
+    {"from": "writer", "to": "user"}
+  ]
+}
 ```
 
 ## Implementation Considerations
 
-1. **Git Integration**: Uses the git command-line tool via subprocess calls to manage worktrees
+1. **Backward Compatibility**: Maintain the existing command structure while adding these new capabilities
 
-2. **Process Management**: 
-   - Spawns and monitors separate llm-md processes for each worktree
-   - Provides real-time status updates during parallel execution
-   - Handles resource allocation to prevent API rate limiting
+2. **Progressive Enhancement**: Implement these features incrementally, starting with the most essential (structured I/O, session management)
 
-3. **Result Management**:
-   - Standardized output format for easy comparison
-   - Integrated diff and merge capabilities
-   - Option to generate summaries of different approaches
+3. **Abstraction Layers**: Create clear separation between:
+   - CLI interface layer
+   - Session management layer
+   - Agent orchestration layer
+   - Execution engine
 
-4. **Configuration**:
-   - Worktree-specific configurations for different providers/models
-   - Global settings for parallel execution parameters
+4. **Documentation**: Create specific documentation for agentic use, including:
+   - API reference
+   - Common patterns
+   - Error handling
+   - Example agent implementations
 
-## Benefits
+5. **Testing**: Develop test suites specifically for agent interactions, focusing on:
+   - Idempotency
+   - Error recovery
+   - Performance at scale
+   - Cross-agent communication
 
-1. **Exploration**: Try multiple solutions simultaneously, comparing different approaches
+## Command Line Interface Summary
 
-2. **Efficiency**: Better utilization of available compute and API capacity
+The enhanced CLI would maintain the current structure while adding agent-specific capabilities:
 
-3. **Organization**: Clear separation of tasks in different directories
+```
+llm-md <command> [<options>] [<file>]
 
-4. **Collaboration**: Multiple team members can review different approaches
+Commands:
+  evaluate, run      Process an LLM-MD file
+  parse              Parse and print AST
+  create             Generate new LLM-MD files
+  validate           Check syntax without executing
+  update, version    Version management
+  help               Show help information
+  
+  agent              Agent-oriented operations
+    invoke           Execute a conversation
+    continue         Continue an existing conversation
+    session          Manage persistent sessions
+    context          Manage conversation contexts
+    chain            Orchestrate agent chains
+    transform        Convert between formats
+    inspect          Examine conversation state
 
-5. **Version Control**: Built-in history and auditability through git
+Global Options:
+  --format           Output format (text|json|yaml|xml)
+  --error-format     Error output format (text|json)
+  
+Agent Options:
+  --session          Session identifier
+  --input            Input content or file
+  --input-json       JSON-formatted input
+  --output-json      Write JSON output to file
+  --stream           Enable streaming output
+```
 
-## Future Extensions
-
-1. **Templates**: Pre-configured templates for common parallel workflows
-
-2. **Web Interface**: Visual comparison and management of parallel worktrees
-
-3. **Resource Optimization**: Smart scheduling based on task priority and resource availability
-
-4. **Automated Evaluation**: Objective comparison of results based on metrics
-
-This extension maintains the existing CLI philosophy of llm-md while adding powerful parallelization capabilities that align with modern AI-assisted development workflows.
+This enhanced command structure would provide the abstractions needed for effective agentic use while maintaining compatibility with existing workflows and the human-friendly aspects of the original design.
 
 ### user >>>
 
-Ok, but how can we incoporate this into our agent-chain flow?
+Ok, how about meta-programming features - such that the agent can evaluate llm-md file?
 
-{{@src.readme}}
 
 
 ### Assistant >>>
 
 ```thinking
 
-Let me analyze how to best incorporate git worktrees into the agent-chain flow of llm-md. Based on the provided repository structure and the agent-chain concept in llm-md, I need to design a solution that:
+The question is asking about meta-programming features - enabling agents to programmatically generate, modify, and evaluate llm-md files. This is an important capability for truly autonomous agents, as it would allow them to create and execute their own conversations dynamically.
 
-1. Leverages the existing agent system in llm-md
-2. Integrates git worktrees for parallel execution
-3. Maintains the DSL philosophy and CLI design principles
+Let me think about what this would entail:
 
-From the documentation, I understand that llm-md already has an agent system with:
-- Agent state management
-- Agent chain interpretation
-- Fan-out, fan-in, and sequential operations
-- Agent context and history tracking
+1. **File Generation**: Agents need to be able to create llm-md files programmatically
+2. **Template System**: Agents need to be able to work with templates and fill in variables
+3. **AST Manipulation**: Agents might need to directly modify the Abstract Syntax Tree
+4. **Dynamic Evaluation**: Agents need to execute generated llm-md content and process results
+5. **Self-modification**: In advanced cases, agents might need to modify their own execution flow
 
-The goal is to extend this to work across git worktrees, enabling parallel execution of agent chains.
+Based on the documentation provided, llm-md already has some capabilities in this direction (like the create command and a parser module), but we should enhance these with more explicit meta-programming features.
 
-## Integration Approach
-
-The key insight is that we need to bridge two levels of parallelism:
-
-1. **Agent-level parallelism** - Already supported by llm-md through fan-out operations
-2. **Process-level parallelism** - What we want to add with git worktrees
-
-Here's how I envision the integration:
-
-### 1. Extend the Agent Model
-
-Create a new concept of a "distributed agent" that can operate across worktrees. This would be a higher-level abstraction that coordinates work across multiple physical worktrees.
-
-```racket
-;; In types.rkt - Add a new struct for distributed agents
-(struct distributed-agent (id coordinator-agent worker-agents)
-  #:extra-constructor-name make-distributed-agent)
+Let me draft some recommendations for adding meta-programming capabilities to llm-md that would enable agents to dynamically work with llm-md content:
 ```
 
-### 2. Worktree-Aware Operations
+# Enhancing llm-md with Meta-Programming Features for Agents
 
-Extend the existing fan-out, fan-in, and sequential operations to be aware of worktrees:
+To enable true agentic autonomy with llm-md, we should add meta-programming features that allow agents to dynamically generate, modify, and evaluate llm-md files. Here's how we could expand the CLI to support these capabilities:
 
-```racket
-;; In agents.rkt - Extend the fan-out operation
-(define (interpret-fan-out-chain chain env)
-  (let* ([source (fan-out-chain-source chain)]
-         [targets (fan-out-chain-targets chain)]
-         [source-agent (interpret-agent-element source env)])
-    ;; Check if this is a distributed operation
-    (if (distributed-operation? env)
-        (distribute-fan-out source-agent targets env)
-        (regular-fan-out source-agent targets env))))
+## 1. Dynamic Evaluation Command
 
-;; New function for distributed fan-out
-(define (distribute-fan-out source-agent targets env)
-  (for/list ([target targets])
-    (let* ([target-agent (interpret-agent-element target env)]
-           [worktree (allocate-worktree target-agent env)])
-      ;; Create a task file in the worktree
-      (create-task-file target-agent source-agent worktree)
-      ;; Queue for parallel execution
-      (queue-worktree-task worktree)
-      ;; Return a reference to the distributed task
-      (make-distributed-task target-agent worktree))))
-```
-
-### 3. CLI Commands for Worktree Management
-
-Implement the CLI commands as described in my previous response:
+Add a command that allows evaluating llm-md content from a string rather than a file:
 
 ```
-llm-md worktree create [--name <name>] [--base <base-branch>] [--template <template>] [<directory>]
-llm-md worktree list [--status] [--output <format>]
-llm-md worktree run [--worktrees <dirs>] [--max-parallel <n>] [--provider <provider>] [--model <model>]
-llm-md worktree compare <worktree1> <worktree2> [--output <file>]
-llm-md worktree merge <worktree> [--strategy <strategy>]
-llm-md worktree clean [--worktrees <dirs>] [--force]
+llm-md evaluate-string "<llm-md content>" [options]
 ```
 
-### 4. Distributed Execution Engine
-
-Create a new module `distributed.rkt` that handles the distributed execution:
-
-```racket
-;; In distributed.rkt
-(define (queue-worktree-task worktree)
-  ;; Add task to execution queue
-  (hash-set! execution-queue worktree 'pending))
-
-(define (run-parallel-tasks max-parallel)
-  ;; Execute tasks in parallel up to max-parallel
-  (let ([pending-tasks (filter (lambda (kv) (eq? (cdr kv) 'pending)) 
-                              (hash->list execution-queue))])
-    (for/list ([task (take pending-tasks max-parallel)])
-      (let ([worktree (car task)])
-        (hash-set! execution-queue worktree 'running)
-        (thread (lambda () 
-                 (execute-worktree-task worktree)
-                 (hash-set! execution-queue worktree 'completed)))))))
-
-(define (execute-worktree-task worktree)
-  ;; Run llm-md in the worktree directory
-  (system (format "cd ~a && llm-md run task.md" worktree)))
-```
-
-### 5. Result Collection and Merging
-
-Implement functions to collect and merge results from distributed tasks:
-
-```racket
-;; In distributed.rkt
-(define (collect-results distributed-tasks)
-  (for/list ([task distributed-tasks])
-    (let* ([worktree (distributed-task-worktree task)]
-           [agent (distributed-task-agent task)]
-           [result-file (format "~a/result.md" worktree)])
-      (if (file-exists? result-file)
-          (let ([content (file->string result-file)])
-            (make-agent-result agent content))
-          (make-agent-result agent "Task failed or not completed")))))
-
-(define (merge-results results target-branch strategy)
-  (case strategy
-    [(select) (merge-select-strategy results target-branch)]
-    [(combine) (merge-combine-strategy results target-branch)]
-    [(interactive) (merge-interactive-strategy results target-branch)]
-    [else (error "Unknown merge strategy")]))
-```
-
-### 6. Extended DSL Syntax
-
-Extend the llm-md DSL to support distributed operations:
-
-```
-## user
-Define a distributed task to implement authentication
-
-## distributed-agent auth-implementation >>> 
-Implement user authentication with the following requirements:
-1. Support email/password login
-2. Support OAuth with Google and GitHub
-3. Implement password reset flow
-
-## auth-implementation::approach-a >>= (in-worktree)
-Write the authentication module using JWT and Express.js
-
-## auth-implementation::approach-b >>= (in-worktree)
-Write the authentication module using session cookies and Passport.js
-```
-
-The `(in-worktree)` directive indicates that this branch of the agent chain should be executed in a separate worktree.
-
-## Implementation Plan
-
-1. Create a new module `src/interpreter/distributed.rkt` for distributed execution
-2. Extend `src/interpreter/agents.rkt` to support distributed operations
-3. Extend `src/parser/ast.rkt` with new AST nodes for distributed operations
-4. Update `src/parser/parser.rkt` to parse the extended syntax
-5. Implement the CLI commands in a new file `src/cli/worktree.rkt`
-6. Update `src/cli.rkt` to include the new worktree commands
-
-## Example Usage Scenarios
-
-### Scenario 1: Exploring Different Implementations
-
-```
-### user
-Let's explore different ways to implement a login system
-
-## distributed-agent login-system >>> 
-We need to create a login system with these requirements:
-- Email/password authentication
-- OAuth integration
-- Remember me functionality
-- CSRF protection
-
-## login-system::jwt-approach >>= (in-worktree "./approaches/jwt")
-Implement the login system using JWT tokens
-
-## login-system::session-approach >>= (in-worktree "./approaches/session")
-Implement the login system using server-side sessions
-```
-
-Command:
-```bash
-llm-md worktree run --max-parallel 2
-llm-md worktree compare ./approaches/jwt ./approaches/session
-```
-
-### Scenario 2: Parallel Feature Development
-
-```
-## distributed-agent feature-team >>>
-Let's implement several features in parallel
-
-## feature-team::user-profile >>= (in-worktree "./features/profile")
-Implement a user profile page with edit capabilities
-
-## feature-team::notifications >>= (in-worktree "./features/notifications")
-Implement a notification system with read/unread status
-
-## feature-team::dashboard >>= (in-worktree "./features/dashboard")
-Implement a user dashboard with activity summary
-```
-
-Command:
-```bash
-llm-md worktree run --max-parallel 3
-llm-md worktree merge ./features/profile
-llm-md worktree merge ./features/notifications
-llm-md worktree merge ./features/dashboard
-```
-
-Let me now formalize this integration into a comprehensive command line interface specification.
-```
-
-# Integrating Git Worktrees with llm-md Agent Chains
-
-## Overview
-
-This proposal outlines how to extend llm-md to leverage git worktrees for parallel agent execution, enabling both higher throughput and exploration of alternative approaches.
-
-## Design Philosophy
-
-The integration follows these principles:
-1. **Maintain current DSL semantics** - Preserve the existing agent chain syntax
-2. **Extend rather than modify** - Add new capabilities without breaking existing workflows
-3. **Scalable architecture** - Support from simple to complex parallel scenarios
-4. **Intuitive CLI design** - Follow human-first design principles
-
-## Command Interface
-
-I propose adding a new `worktree` command to llm-md with several subcommands:
-
-```
-llm-md worktree <subcommand> [options] [arguments]
-```
-
-### Core Subcommands
-
-#### 1. Create Worktree
-
-```
-llm-md worktree create [--name <name>] [--from <md-file>] [--agent <agent-id>] [<directory>]
-```
-
-**Options:**
-- `--name <name>`: Branch name for the worktree (default: auto-generated)
-- `--from <md-file>`: Source llm-md file to use as template
-- `--agent <agent-id>`: Extract specific agent's conversation chain
-- `<directory>`: Target directory (default: ./worktrees/<name>)
-
-**Example:**
-```bash
-llm-md worktree create --from main.md --agent auth-service ./worktrees/auth
-```
-
-#### 2. Run Parallel Tasks
-
-```
-llm-md worktree run [--dirs <directories>] [--max <num>] [--provider <provider>] [--model <model>]
-```
-
-**Options:**
-- `--dirs <directories>`: Comma-separated list of worktree directories
-- `--max <num>`: Maximum parallel processes (default: CPU cores)
-- `--provider <provider>`: Override LLM provider
-- `--model <model>`: Override LLM model
-
-**Example:**
-```bash
-llm-md worktree run --max 3 --provider anthropic
-```
-
-#### 3. Status Reporting
-
-```
-llm-md worktree status [--watch] [--output <format>]
-```
-
-**Options:**
-- `--watch`: Continuously update status (like `watch` command)
-- `--output <format>`: Output format (text, json, yaml)
-
-**Example:**
-```bash
-llm-md worktree status --watch
-```
-
-#### 4. Compare and Merge
-
-```
-llm-md worktree compare <dir1> <dir2> [--output <file>]
-llm-md worktree merge <directory> [--strategy <strategy>]
-```
-
-**Options:**
-- `--output <file>`: Save comparison to file
-- `--strategy <strategy>`: Merge strategy (ours, theirs, interactive)
-
-**Example:**
-```bash
-llm-md worktree compare ./approach-a ./approach-b --output comparison.md
-llm-md worktree merge ./approach-a
-```
-
-## Integration with Agent Chains
-
-The real power comes from integrating worktrees with llm-md's agent chain functionality. I propose two approaches:
-
-### 1. Explicit Worktree Directives
-
-Extend the DSL with a new `(in-worktree)` directive:
-
-```markdown
-## agent1 >>> 
-Process this in the main branch
-
-## agent2 >>= (in-worktree)
-Process this in a separate worktree
-
-## agent3 >>= (in-worktree "./custom-path")
-Process this in a specific worktree path
-```
-
-This allows specific agent chains to execute in separate worktrees.
-
-### 2. Distributed Agent Pattern
-
-Introduce a "distributed agent" concept that spans multiple worktrees:
-
-```markdown
-## distributed-agent implementation-team >>>
-We need to implement a user authentication system
-
-## implementation-team::approach-a >>= (in-worktree)
-Implement using JWT and stateless authentication
-
-## implementation-team::approach-b >>= (in-worktree)
-Implement using session cookies and Redis
-```
-
-The parser would recognize this pattern and automatically create the necessary worktree structure.
-
-## Implementation Architecture
-
-This extension would require modifications to several components:
-
-1. **Parser Enhancement**
-   - Add syntax for worktree directives
-   - Extend AST to represent distributed operations
-
-2. **Agent System Extension**
-   - Modify agent chain interpreter to handle distributed execution
-   - Add worktree-aware variants of fan-out and fan-in operations
-
-3. **Process Management**
-   - Add components for spawning and monitoring llm-md processes
-   - Implement status tracking and resource management
-
-4. **Git Integration**
-   - Add utility functions for git worktree operations
-   - Implement merge strategies for combining results
-
-## Example Workflow
+This would let agents generate content on the fly and execute it without writing to disk:
 
 ```bash
-# Create an initial llm-md file with distributed agents
-cat > project.md << 'EOF'
-## context >>>
-system_message = "You are a coding assistant focused on code quality and best practices."
+# Agent generates conversation and evaluates it directly
+CONTENT=$(generate_conversation_content)
+RESULT=$(llm-md evaluate-string "$CONTENT" --format json)
+```
+
+## 2. Template Processing
+
+Enhance the existing `create` command with template manipulation features:
+
+```
+llm-md template render --template base.md --variables vars.json --output result.md
+llm-md template list
+llm-md template create --name "my-template" --content template-content.md
+```
+
+Variables file example (vars.json):
+```json
+{
+  "system_message": "You are a financial analyst.",
+  "user_query": "Analyze this quarterly report.",
+  "model": "gpt-4",
+  "max_tokens": 2000
+}
+```
+
+## 3. AST Manipulation Interface
+
+Add commands to work directly with the Abstract Syntax Tree:
+
+```
+llm-md ast parse --file input.md --output ast.json
+llm-md ast modify --input ast.json --operations ops.json --output modified-ast.json
+llm-md ast generate --input ast.json --output generated.md
+```
+
+Operations file example (ops.json):
+```json
+[
+  {"op": "replace", "path": "/messages/0/content", "value": "New content here"},
+  {"op": "add", "path": "/messages/-", "value": {"role": "user", "content": "Additional question"}}
+]
+```
+
+## 4. File Generation API
+
+Provide a structured way to generate llm-md files programmatically:
+
+```
+llm-md generate --structure structure.json --output generated.md
+```
+
+Structure file example (structure.json):
+```json
+{
+  "context": {
+    "system_message": "You are a coding assistant.",
+    "model": "claude-3-opus",
+    "temperature": 0.7
+  },
+  "conversation": [
+    {
+      "role": "user",
+      "content": "How do I implement a binary search tree in Python?"
+    }
+  ]
+}
+```
+
+## 5. Programmatic Chain Construction
+
+Enable dynamic creation and modification of agent chains:
+
+```
+llm-md chain create --agents agents.json --flow flow.json --output chain.md
+llm-md chain modify --input chain.md --operations chain-ops.json --output modified-chain.md
+```
+
+## 6. Evaluation with Callbacks
+
+Support programmatic hooks during evaluation:
+
+```
+llm-md evaluate file.md --callback http://localhost:3000/callback --format json
+```
+
+This would POST to the specified endpoint at key points during evaluation, allowing agents to monitor and potentially modify the execution flow.
+
+## 7. Composition and Transformation
+
+Add commands for combining and transforming llm-md files:
+
+```
+llm-md transform --input file.md --operations transform.json --output transformed.md
+llm-md compose --files "file1.md,file2.md" --method append --output combined.md
+```
+
+## Implementation Approach
+
+To implement these meta-programming features effectively:
+
+1. **Unified Internal API**: Ensure all CLI commands use a consistent internal API that's accessible programmatically
+
+2. **Serialization/Deserialization**: Provide robust conversion between llm-md text, AST, and JSON representations
+
+3. **Execution Context**: Allow passing and retrieving context between operations
+
+4. **In-Memory Processing**: Optimize for in-memory operations to avoid unnecessary file I/O
+
+5. **Security Considerations**: Add safeguards to prevent unintended command execution or sandbox escapes
+
+## Example Agent Workflow Using Meta-Programming
+
+Here's how an agent might use these meta-programming features to dynamically create and execute a conversation:
+
+```bash
+# 1. Generate a template based on task requirements
+llm-md template create --name "analysis-template" --content "
+### context >>>
+system_message = \"You are an assistant that {{role_description}}\"
+model = \"{{model}}\"
 
 ### user
-Design a REST API for a todo app with these approaches:
-1. Express/MongoDB
-2. FastAPI/PostgreSQL
+{{user_query}}
+"
 
-## distributed-agent api-design >>>
-I'll design both API approaches with attention to best practices.
-
-## api-design::express >>= (in-worktree)
-Design the Express.js and MongoDB implementation
-
-## api-design::fastapi >>= (in-worktree)
-Design the FastAPI and PostgreSQL implementation
+# 2. Prepare variables based on the specific task
+cat > vars.json << EOF
+{
+  "role_description": "analyzes data and provides insights",
+  "model": "gpt-4",
+  "user_query": "What trends do you see in this dataset: {{data}}"
+}
 EOF
 
-# Process the file to create worktrees
-llm-md worktree create --from project.md --agent api-design::express ./worktrees/express
-llm-md worktree create --from project.md --agent api-design::fastapi ./worktrees/fastapi
+# 3. Render the template with variables
+llm-md template render --template analysis-template --variables vars.json --output analysis.md
 
-# Run both implementations in parallel
-llm-md worktree run
+# 4. Modify the template to include additional context
+llm-md ast parse --file analysis.md --output ast.json
+llm-md ast modify --input ast.json --operations add-context.json --output modified-ast.json
+llm-md ast generate --input modified-ast.json --output final-analysis.md
 
-# Compare the results
-llm-md worktree compare ./worktrees/express ./worktrees/fastapi --output comparison.md
+# 5. Execute the generated file and capture structured output
+RESULT=$(llm-md evaluate final-analysis.md --format json)
 
-# Choose one approach and merge it
-llm-md worktree merge ./worktrees/express
+# 6. Process the result and potentially generate follow-up conversation
+FOLLOW_UP=$(generate_follow_up "$RESULT")
+llm-md evaluate-string "$FOLLOW_UP" --format json
 ```
 
-## Benefits
+This workflow demonstrates how an agent could dynamically generate, modify, and execute llm-md files based on its own logic and the results of previous operations.
 
-1. **Increased Throughput**: Run multiple LLM tasks simultaneously
-2. **Exploration**: Compare different approaches to the same problem
-3. **Organization**: Clear separation of work into isolated directories
-4. **Version Control**: Leverage git's powerful branching and merging
-
-## Future Extensions
-
-1. **Automated Testing**: Run tests against multiple implementations
-2. **Interactive Comparison**: Web UI for comparing approaches
-3. **Result Analytics**: Score different approaches on metrics
-4. **CI/CD Integration**: Automate parallel exploration in pipelines
-
-This design maintains the simplicity and power of llm-md while adding significant parallel processing capabilities through git worktrees.
+By implementing these meta-programming features, llm-md would become a powerful tool for autonomous agents to dynamically create and manage their own conversations with LLMs.
 
 ### user >>>
 
-This is still too confusing.
-
-We need an abstraction that can either work inside the agent-chain, or in as a subcommand from the cli.
-
-Refer to;
-
-{{@docs.tech-docs-md}}
+No, they should be able to emit valid llm-md syntax in their response messages, then a certain type of agent should be able to evaluate an llm-md file with certain resource constraints.
 
 
 ### Assistant >>>
 
 ```thinking
 
-You're right, I think my previous approach was too complex. Let's simplify the design and make it more focused.
+Ah, I understand now. The question is asking about features that would allow agents to:
 
-Based on your feedback, I need to:
-1. Create a simpler abstraction that works both in the agent-chain flow and as a CLI subcommand
-2. Focus on the core functionality of git worktrees for parallel LLM executions
-3. Design something that fits naturally with the existing llm-md command structure
+1. Generate valid llm-md syntax in their responses
+2. Evaluate llm-md files with specific resource constraints
 
-The article's core idea is that git worktrees allow multiple instances of an LLM to work on the same codebase in parallel, either exploring different approaches to the same problem or working on different tasks simultaneously.
+So this is about agents that can both produce llm-md content and then execute that content with controlled resources. This is different from the meta-programming approach I was discussing earlier, which was focused on manipulating the syntax and structure of llm-md files.
 
-Let me think about the core functionality we need:
+Let me reconsider the approach with this clarification in mind:
 
-1. A way to create and manage git worktrees
-2. A way to execute llm-md commands in these worktrees
-3. A way to compare and merge results
+For agents to emit valid llm-md syntax:
+- They need clear documentation on the syntax format
+- Potentially templates or examples to follow
+- Validation capabilities to ensure their output is valid
 
-Let's design a simpler approach that focuses on the essential functionality.
+For agents to evaluate llm-md files with resource constraints:
+- They need command options to limit resource usage (memory, tokens, time, etc.)
+- They need secure execution environments
+- They need clear reporting on resource usage
 
-## Core Commands
-
-I think we should add a single `worktree` command with essential subcommands:
-
-```
-llm-md worktree <subcommand> [options]
+Let me redesign my recommendations to focus on these aspects.
 ```
 
-Essential subcommands:
-- `create`: Create a new git worktree
-- `run`: Run llm-md in one or more worktrees
-- `list`: List existing worktrees
-- `merge`: Merge a worktree back into the main branch
+# Enabling Agents to Generate and Evaluate llm-md Content
 
-These four operations cover the basic workflow for parallel execution.
+Based on your clarification, you're looking for two key capabilities:
 
-## Command Designs
+1. Agents should be able to generate valid llm-md syntax in their responses
+2. Specific agent types should be able to evaluate llm-md files with controlled resource constraints
 
-### 1. Create a Worktree
+Let me outline how we could enhance the CLI to support these capabilities:
+
+## 1. Evaluation with Resource Controls
+
+Add resource constraint options to the evaluation command:
 
 ```
-llm-md worktree create [--name <name>] [--prompt <prompt-text>] [<directory>]
+llm-md evaluate [file] --resource-limits <limits-json> --format json
 ```
 
-This creates a new git worktree with:
-- A branch named `<name>` (defaults to a generated name like `worktree-1`)
-- A directory at `<directory>` (defaults to `./<name>`)
-- Optionally adds a user prompt to start the conversation
+Where `limits-json` could be:
+```json
+{
+  "max_tokens": 4000,            // Maximum tokens to generate
+  "max_messages": 10,            // Maximum number of messages in conversation
+  "max_time": 30,                // Maximum execution time in seconds
+  "max_llm_calls": 5,            // Maximum number of LLM API calls
+  "max_cost": 0.50,              // Maximum cost in USD
+  "allowed_models": ["gpt-3.5-turbo", "claude-instant"],  // Allowlist of models
+  "allowed_commands": ["shell:read", "variable:set"],      // Allowlist of commands
+  "sandbox": true                // Run in restricted environment
+}
+```
 
-Example:
+Example usage:
 ```bash
-llm-md worktree create --name approach-a --prompt "Solve the problem using functional programming"
+# Agent runs user-provided llm-md with strict resource limits
+llm-md evaluate user-file.md --resource-limits '{"max_tokens": 1000, "max_llm_calls": 2, "max_cost": 0.10}' --format json
 ```
 
-This would:
-1. Create a git branch named "approach-a"
-2. Create a worktree for that branch at "./approach-a"
-3. Create an llm-md file in that directory with the specified prompt
+## 2. Syntax Validation for Generated Content
 
-### 2. Run in Worktrees
+Add a validation command specifically designed for checking agent-generated content:
 
 ```
-llm-md worktree run [--all | --name <name>] [--parallel <n>] [<other-llm-md-options>]
+llm-md validate-string "<llm-md content>" --format json
 ```
 
-This runs llm-md in one or more worktrees:
-- `--all`: Run in all worktrees
-- `--name <name>`: Run in the specified worktree
-- `--parallel <n>`: Maximum number of parallel processes
-- Additional options are passed to the llm-md command
+This would return validation results with detailed error information:
 
-Example:
-```bash
-llm-md worktree run --all --parallel 3 --provider anthropic
+```json
+{
+  "valid": true|false,
+  "errors": [
+    {
+      "line": 10,
+      "column": 5,
+      "message": "Invalid agent chain syntax",
+      "suggestion": "Use >>> instead of >>"
+    }
+  ],
+  "warnings": [
+    {
+      "line": 15,
+      "message": "Shell command will be ignored in sandbox mode"
+    }
+  ]
+}
 ```
 
-This would:
-1. Find all worktrees
-2. Run `llm-md evaluate task.md --provider anthropic` in each worktree
-3. Limit parallel execution to 3 processes
+## 3. llm-md Syntax Helper for Agents
 
-### 3. List Worktrees
+Add a command that provides syntax guidance for agents:
 
 ```
-llm-md worktree list [--status]
+llm-md syntax-guide [--feature <feature>] --format json
 ```
 
-This lists all worktrees:
-- `--status`: Show execution status (completed, running, pending)
-
-Example:
-```bash
-llm-md worktree list --status
+Example output:
+```json
+{
+  "context_message": {
+    "syntax": "### context >>>\n[section]\nkey = \"value\"",
+    "example": "### context >>>\nsystem_message = \"You are a helpful assistant.\"\nmodel = \"gpt-4\"\ntemperature = 0.7"
+  },
+  "user_message": {
+    "syntax": "### user [<agent-chain>]\n<content>",
+    "example": "### user\nWhat is the capital of France?"
+  },
+  "agent_message": {
+    "syntax": "### <agent-name> [<agent-chain>]\n<content>",
+    "example": "### assistant\nThe capital of France is Paris."
+  },
+  "agent_chain": {
+    "syntax": "<agent> >>> <agent>",
+    "example": "user >>> researcher >>> writer >>> assistant"
+  }
+}
 ```
 
-Output:
-```
-Worktree    Directory      Status     Branch
-approach-a  ./approach-a   Completed  approach-a
-approach-b  ./approach-b   Running    approach-b
-task-1      ./task-1       Pending    task-1
-```
+## 4. Execution Context Inspection
 
-### 4. Merge Worktree
+Allow agents to inspect the execution context:
 
 ```
-llm-md worktree merge <name> [--strategy <strategy>]
+llm-md context inspect --format json
 ```
 
-This merges a worktree back into the main branch:
-- `<name>`: The worktree to merge
-- `--strategy`: Git merge strategy (e.g., ours, theirs)
-
-Example:
-```bash
-llm-md worktree merge approach-a
+Example output:
+```json
+{
+  "environment": {
+    "variables": {
+      "query": "What is the capital of France?",
+      "result": "Paris"
+    },
+    "scopes": ["global", "query_execution"]
+  },
+  "resource_usage": {
+    "tokens_used": 250,
+    "messages_processed": 3,
+    "llm_calls": 1,
+    "estimated_cost": 0.0025
+  },
+  "constraints": {
+    "max_tokens": 4000,
+    "sandbox_mode": true
+  }
+}
 ```
 
-This would:
-1. Switch to the main branch
-2. Merge the "approach-a" branch
-3. Handle conflicts based on the strategy
+## 5. Template System for Valid Generation
 
-## Integration with Agent Chain
-
-For agent-chain integration, we can add a new command in the llm-md DSL:
+Provide templates that agents can use to ensure they generate valid llm-md:
 
 ```
-{{worktree create --name <name> --prompt <prompt>}}
+llm-md template get --name simple-conversation --format json
 ```
 
-This would allow an agent to create a new worktree from within an llm-md file, with a different agent working in that worktree.
-
-Similarly:
-
-```
-{{worktree run --all}}
-{{worktree merge approach-a}}
-```
-
-This allows for orchestrating parallel workstreams from within an agent chain.
-
-## Workflow Example
-
-Here's a simplified workflow:
-
-```bash
-# Create a main task.md file
-llm-md create main-task.md
-
-# Edit main-task.md to set up the problem
-
-# Create worktrees for different approaches
-llm-md worktree create --name approach-a --prompt "Solve using approach A"
-llm-md worktree create --name approach-b --prompt "Solve using approach B"
-
-# Run both approaches in parallel
-llm-md worktree run --all --parallel 2
-
-# Check status
-llm-md worktree list --status
-
-# Compare results (view the files or use git diff)
-git diff approach-a approach-b
-
-# Choose the best approach and merge it
-llm-md worktree merge approach-a
+Example output:
+```json
+{
+  "template": "### context >>>\nsystem_message = \"{{system_message}}\"\nmodel = \"{{model}}\"\n\n### user\n{{user_message}}\n\n### assistant\n",
+  "variables": ["system_message", "model", "user_message"],
+  "example_values": {
+    "system_message": "You are a helpful assistant.",
+    "model": "gpt-4",
+    "user_message": "What is the capital of France?"
+  }
+}
 ```
 
-This simplified design focuses on the core functionality of parallel execution with git worktrees, is consistent with the existing command structure, and should be easy to understand and use.
-```
+## 6. Sandboxed Evaluation Environment
 
-# Git Worktree Integration for llm-md
-
-## Summary
-
-I recommend implementing a simplified `worktree` subcommand for llm-md that leverages git worktrees to enable parallel execution of LLM agents. This approach allows running multiple LLM conversations simultaneously, either exploring different solutions to the same problem or tackling different tasks in parallel.
-
-## Command Structure
+Create a secure sandbox for evaluating potentially untrusted llm-md:
 
 ```
-llm-md worktree <subcommand> [options]
+llm-md evaluate --sandbox --permissions minimal file.md
 ```
 
-### Proposed Subcommands
+Permission levels could include:
+- `none`: No external commands or file access
+- `minimal`: Read-only access to specified files
+- `standard`: Limited command execution and file reading
+- `extended`: Most features enabled with logging
+- `unrestricted`: All features enabled (admin only)
 
-#### 1. Create a Worktree
+## 7. Evaluation with Explanation
 
-```
-llm-md worktree create [--branch <branch>] [--from <file>] [<directory>]
-```
-
-**Options:**
-- `--branch <branch>`: Name of the git branch (defaults to auto-generated name)
-- `--from <file>`: Copy an existing llm-md file as starting point
-- `<directory>`: Location for the worktree (defaults to `./worktrees/<branch>`)
-
-**Example:**
-```bash
-# Create a new worktree for exploring an alternative approach
-llm-md worktree create --branch functional-approach --from main-solution.md
-```
-
-#### 2. Run in Worktrees
+Add an option to explain the evaluation process:
 
 ```
-llm-md worktree run [--all | --worktrees <dirs>] [--parallel <n>] [--options <opts>]
+llm-md evaluate file.md --explain --format json
 ```
 
-**Options:**
-- `--all`: Run in all worktrees
-- `--worktrees <dirs>`: Comma-separated list of specific worktrees to run
-- `--parallel <n>`: Maximum parallel processes (default: available CPU cores)
-- `--options <opts>`: Options to pass to llm-md evaluation (provider, model, etc.)
-
-**Example:**
-```bash
-# Run all worktrees in parallel with specific provider
-llm-md worktree run --all --parallel 3 --options "--provider anthropic"
+Example output:
+```json
+{
+  "steps": [
+    {
+      "type": "parse",
+      "file": "file.md",
+      "success": true
+    },
+    {
+      "type": "message_execution",
+      "message": "user -> assistant",
+      "content": "What is the capital of France?",
+      "llm_call": {
+        "model": "gpt-4",
+        "tokens": 15,
+        "cost": 0.0003
+      }
+    },
+    {
+      "type": "command_execution",
+      "command": "{{ @result = \"Paris\" }}",
+      "success": true
+    }
+  ],
+  "result": "...",
+  "resource_usage": {
+    "tokens": 65,
+    "cost": 0.0013,
+    "time_ms": 1250
+  }
+}
 ```
 
-#### 3. List Worktrees
+## Implementation Considerations
+
+1. **Security First**: Any feature that evaluates agent-generated content must prioritize security to prevent misuse
+
+2. **Clear Documentation**: Provide comprehensive documentation of the llm-md syntax that agents can reference
+
+3. **Progressive Validation**: Check syntax incrementally as it's being generated to catch errors early
+
+4. **Feedback Mechanism**: Give agents clear feedback when they generate invalid syntax
+
+5. **Resource Monitoring**: Implement real-time resource tracking to enforce constraints
+
+6. **Graceful Degradation**: When resource limits are reached, provide clean termination with partial results
+
+## Example Agent Workflow
+
+Here's how an agent might use these features:
 
 ```
-llm-md worktree list [--status]
+1. Agent receives a task requiring generation of an llm-md file
+2. Agent requests syntax guide: llm-md syntax-guide --format json
+3. Agent gets a template: llm-md template get --name chain-conversation --format json
+4. Agent fills template with appropriate values
+5. Agent validates generated content: llm-md validate-string "<generated-content>" --format json
+6. If valid, agent evaluates with constraints: llm-md evaluate --sandbox --resource-limits '{"max_tokens":1000}' --format json
+7. Agent receives and processes results
 ```
 
-**Options:**
-- `--status`: Show execution status of each worktree
+This approach enables agents to safely generate and evaluate llm-md content within controlled resource boundaries while ensuring syntax correctness.
 
-**Example:**
-```bash
-llm-md worktree list --status
+### user >>>
+
+No. this is too much.
+
+
+We want to have a subcommand called 'agent'
+
+The agent subcommand gives new capabilities to the llm agent defined in the llm-md-file.
+
+in the agent mode, our interpreter will evaluate any llm-md syntax emitted by the agent - within some resource constraints.
+
+so the agent could emit a command, then our interpreter will evaluate that command for them. The command could send a reply back to the llm, therefore creating a loop.
+
+
+### Assistant >>>
+
+```thinking
+
+Now I understand better. The requirement is for a simpler but powerful approach:
+
+1. Add an `agent` subcommand to llm-md
+2. This mode would allow the LLM agent defined in an llm-md file to emit llm-md syntax that gets evaluated
+3. There would be resource constraints to prevent runaway execution
+4. This creates a loop where the agent can issue commands and get responses
+
+This is an elegant approach that gives the LLM agency within controlled boundaries. Let me sketch out how this would work in the command line interface.
 ```
 
-#### 4. Merge Worktree
+# Adding Agent Capabilities to llm-md
+
+I understand now - you're looking for a more streamlined approach that enables agents defined in llm-md files to emit commands that get evaluated by the interpreter. Here's a focused proposal for an `agent` subcommand:
+
+## The `agent` Subcommand
 
 ```
-llm-md worktree merge <directory> [--strategy <strategy>]
+llm-md agent [file] [options]
 ```
 
-**Options:**
-- `--strategy <strategy>`: Git merge strategy (ours, theirs, recursive, etc.)
+This subcommand would:
 
-**Example:**
-```bash
-llm-md worktree merge ./worktrees/functional-approach
+1. Process the llm-md file normally until an agent response
+2. When an agent responds, parse the response for llm-md syntax
+3. Evaluate any found syntax within resource constraints
+4. Return the results back to the agent
+5. Continue this loop until completion or limit reached
+
+## Implementation Example
+
+```
+llm-md agent conversation.md --constraints constraints.json --format json
 ```
 
-## Implementation Strategy
+Where `constraints.json` defines execution limits:
+```json
+{
+  "max_iterations": 5,          // Maximum number of agent-interpreter loops
+  "max_tokens": 10000,          // Maximum tokens across all interactions
+  "max_llm_calls": 10,          // Maximum external API calls
+  "allowed_commands": [         // Restrict available commands
+    "variable:*",               // Allow all variable operations
+    "shell:read",               // Allow reading files
+    "shell:http",               // Allow HTTP requests
+    "agent:*"                   // Allow agent operations
+  ],
+  "timeout": 300,               // Maximum execution time in seconds
+  "sandbox": true               // Run in restricted environment
+}
+```
 
-1. **Git Integration**: Use subprocess calls to git for worktree operations
-2. **Process Management**: Spawn separate llm-md processes for each worktree
-3. **State Tracking**: Simple JSON file in each worktree to track execution status
-4. **Command Interface**: Extend llm-md CLI with the new worktree subcommand
+## Command Line Options
 
-## Integration with Agent Chains
+```
+llm-md agent [file] [options]
 
-To support worktrees within agent chains, add a shell command pattern:
+Options:
+  --constraints <file>       JSON file with execution constraints
+  --max-iterations <num>     Maximum agent-interpreter loops
+  --max-tokens <num>         Maximum tokens to consume
+  --timeout <seconds>        Maximum execution time
+  --sandbox                  Run in restricted environment
+  --allow-command <cmd>      Allow specific command (can be repeated)
+  --format <format>          Output format (json|text)
+  --trace                    Output execution trace for debugging
+  --interactive              Allow user to approve agent actions
+```
+
+## How It Works
+
+1. The interpreter processes the llm-md file normally
+2. When an agent response is received, it:
+   - Scans for special syntax markers like `{{` and `}}`
+   - Extracts and evaluates commands within these markers
+   - Replaces the command with its result in the conversation
+   - Sends the updated conversation back to the agent
+
+3. This creates a feedback loop where the agent can:
+   - Query information (e.g., `{{ $curl https://api.weather.gov/points/lat,lon }}`)
+   - Set variables (e.g., `{{ @data = parse_json(response) }}`)
+   - Call other tools (e.g., `{{ $python analyze.py --input data.json }}`)
+   - Even generate and evaluate more llm-md syntax
+
+## Example Agent Conversation
 
 ```markdown
+### context >>>
+system_message = "You are a helpful assistant with tool-using capabilities."
+model = "gpt-4"
+
 ### user
-Let's explore multiple approaches to this problem
+What's the weather in New York today?
 
 ### assistant
-I'll explore two different approaches:
+I'll check the weather for you.
 
-{{!! $ llm-md worktree create --branch approach-a}}
-{{!! $ llm-md worktree create --branch approach-b}}
+{{ $curl https://api.weather.gov/points/40.7128,-74.006 }}
+{{ @location = parse_json(response) }}
+{{ $curl {{location.properties.forecast}} }}
+{{ @forecast = parse_json(response) }}
 
-Now let's run both in parallel:
+Based on the data I found, the weather in New York today is:
+Temperature: {{forecast.properties.periods[0].temperature}}°F
+Conditions: {{forecast.properties.periods[0].shortForecast}}
+Wind: {{forecast.properties.periods[0].windSpeed}} {{forecast.properties.periods[0].windDirection}}
 
-{{!! $ llm-md worktree run --all --parallel 2}}
+Would you like more detailed information?
 ```
 
-## Usage Example
-
-Here's a complete workflow example:
-
-```bash
-# 1. Start with a problem description
-llm-md create problem.md
-echo "Design a REST API for a todo app" >> problem.md
-
-# 2. Create worktrees for different approaches
-llm-md worktree create --branch express-mongo --from problem.md
-llm-md worktree create --branch fastapi-postgres --from problem.md
-
-# 3. Edit the approach-specific files
-echo "Implement using Express and MongoDB" >> worktrees/express-mongo/problem.md
-echo "Implement using FastAPI and PostgreSQL" >> worktrees/fastapi-postgres/problem.md
-
-# 4. Run both approaches in parallel
-llm-md worktree run --all --parallel 2
-
-# 5. Compare the results
-git diff express-mongo fastapi-postgres
-
-# 6. Merge the preferred approach
-llm-md worktree merge worktrees/express-mongo
-```
-
-## Benefits
-
-1. **Exploration**: Run multiple LLM approaches in parallel to explore solution space
-2. **Efficiency**: Better utilize available compute and API capacity
-3. **Organization**: Keep different approaches or tasks cleanly separated
-4. **Integration**: Leverages existing git workflows familiar to developers
-5. **Simplicity**: Focused design with minimal new concepts to learn
-
-This approach provides the parallelization benefits described in the article while maintaining a simple, consistent interface that fits naturally with llm-md's existing command structure.
-
-### user >>>
-
-Would it not be better to implicitly create worktrees based on the context of the llm-md file?
-
-for example, when using the fan-out operator in the agent chain?
-
-
-### Assistant >>>
-
-```thinking
-
-This is a good suggestion. Rather than having separate CLI commands for managing worktrees, we could have the llm-md interpreter automatically create worktrees when it encounters fan-out operations in the agent chain. This would be more integrated with the existing agent chain concept and potentially more intuitive to use.
-
-Let's think about how this would work:
-
-1. When the interpreter encounters a fan-out operation in an agent chain, it could automatically create git worktrees for each target agent.
-2. Each target agent would then execute in its own worktree.
-3. When the fan-in operation is used, the results from each worktree could be merged back.
-
-This is a more elegant solution as it leverages the existing agent chain syntax and semantics, making the parallelization implicit rather than explicit.
-
-Let me sketch how this would work:
-
-### Implicit Worktree Creation with Fan-out/Fan-in
-
-When llm-md encounters a fan-out operation like:
-
-```markdown
-### user
-Let's solve this problem
-
-### agent1 >>= agent2 agent3 agent4
-Here's a problem to solve...
-```
-
-The interpreter would:
-
-1. Create git worktrees for `agent2`, `agent3`, and `agent4`
-2. Copy the prompt from `agent1` to each worktree
-3. Execute each agent in its own worktree in parallel
-4. When execution completes, the results would be available in the worktrees
-
-Similarly, for a fan-in operation:
-
-```markdown
-### agent2 agent3 agent4 =>> agent5
-```
-
-The interpreter would:
-1. Wait for all source agents to complete
-2. Merge the git worktrees back to the main branch
-3. Provide the collected results to `agent5`
-
-### Implementation Approach
-
-To implement this, we would need to:
-
-1. Modify the agent chain interpreter to detect fan-out and fan-in operations
-2. Add git worktree management code to create/delete/merge worktrees
-3. Add parallel execution capabilities to run multiple agent chains simultaneously
-4. Implement result collection and merging for fan-in operations
-
-### Configuration Options
-
-We might want to add some configuration options in the context section:
-
-```markdown
-### context >>>
-[worktree]
-enabled = true
-parallel_limit = 4
-auto_merge = true
-```
-
-### CLI Support
-
-We could still provide CLI commands for inspecting and managing worktrees:
-
-```
-llm-md worktree list
-llm-md worktree prune
-```
-
-But the creation and execution would be handled implicitly by the agent chain interpreter.
-
-This approach has several advantages:
-
-1. **Seamless integration** with the existing agent chain syntax
-2. **Declarative parallelism** - you just express what you want to happen in parallel
-3. **Consistent mental model** - the fan-out/fan-in operators already suggest parallel execution
-
-It does have some challenges too:
-
-1. **Implementation complexity** - we need to carefully handle git operations
-2. **Error handling** - failures in worktrees need to be properly reported
-3. **Resource management** - need to limit parallel execution based on available resources
-
-Let me craft a response that proposes this approach.
-```
-
-# Integrating Git Worktrees with llm-md Agent Chains
-
-You've raised an excellent point. Instead of creating a separate CLI command structure, we can take advantage of llm-md's existing agent chain semantics to implicitly manage git worktrees. This approach would be more elegant and intuitive.
-
-## Implicit Worktree Creation with Fan-Out Operations
-
-The fan-out operator (`>>=`) already conceptually represents parallel execution paths. We can leverage this by having the interpreter automatically create git worktrees when it encounters fan-out operations:
-
-```markdown
-### user
-Let's explore multiple implementations of a sorting algorithm
-
-### designer >>= implementationA implementationB implementationC
-Design three different sorting algorithms:
-1. A quick sort implementation
-2. A merge sort implementation 
-3. A heap sort implementation
-```
-
-When the interpreter processes this, it would:
-
-1. Automatically create a git worktree for each target agent (implementationA, implementationB, implementationC)
-2. Execute each agent's task in its own worktree in parallel
-3. Continue execution in each worktree independently
-
-## Fan-In for Result Collection
-
-Similarly, the fan-in operator (`=>>`) can be used to merge results:
-
-```markdown
-### implementationA implementationB implementationC =>> evaluator
-```
-
-This would:
-1. Wait for all parallel executions to complete
-2. Collect the results from each worktree
-3. Present them to the evaluator agent
-4. Optionally merge the git worktrees back to main
-
-## Configuration in Context
-
-To control this behavior, we could add configuration in the context section:
-
-```markdown
-### context >>>
-[worktree]
-enabled = true
-max_parallel = 4
-worktree_dir = "./worktrees"
-auto_merge = false
-```
-
-## Implementation Details
-
-This approach would require:
-
-1. Enhancing the agent chain interpreter to detect fan-out/fan-in operations and manage git worktrees
-2. Adding parallel execution capabilities to run multiple llm-md processes
-3. Implementing result collection and merging for fan-in operations
+In this example, the agent emits commands to fetch weather data and then displays it, all while maintaining a natural conversation with the user.
 
 ## Benefits of This Approach
 
-1. **Natural integration** with existing llm-md syntax
-2. **Implicit parallelism** without adding new syntax
-3. **Declarative workflow** - just express what should happen in parallel
-4. **Reduced cognitive load** - no separate CLI commands to learn
+1. **Simplicity**: Agents can use a familiar syntax within their responses
+2. **Security**: Resource constraints prevent runaway execution
+3. **Power**: Agents can use the full capabilities of llm-md within bounds
+4. **Flexibility**: Works with any LLM that can follow instructions
+5. **Transparency**: Users can see exactly what commands the agent is running
 
-## CLI Support
+This implementation creates a powerful but controlled feedback loop between the LLM agent and the interpreter, enabling sophisticated agentic behaviors while maintaining appropriate constraints.
 
-We could still provide minimal CLI commands for inspection and management:
+### user >>>
+
+Ok so what if then the evaluation of this agent message is recorded as a self message, but effectively sent to the agent for their next response. The loop terminates when the goal is met, as judge by the agent, or when the resource limit is hit.
+
+
+### Assistant >>>
+
+```thinking
+
+Let me clarify the flow being proposed here:
+
+1. The agent outputs a message containing llm-md syntax (commands, etc.)
+2. The interpreter evaluates this syntax, executing any commands
+3. The results of this evaluation are recorded as a "self message" in the conversation
+4. This message is sent back to the agent for their next response
+5. The loop continues until either:
+   - The agent decides the goal is met and signals completion
+   - Resource limits are reached (tokens, iterations, time, etc.)
+
+This creates a powerful feedback loop where the agent can:
+1. Think about what information it needs
+2. Issue commands to get that information
+3. Receive the results
+4. Process the results and continue
+
+This is similar to "ReAct" patterns or other frameworks that give LLMs the ability to act and observe the results of their actions. The advantage here is that it's built into the llm-md system rather than requiring a separate framework.
+
+I should design this with a simple, clear syntax for:
+1. How agents signal that they want to execute commands
+2. How agents indicate that the goal has been achieved
+3. How resource constraints are enforced
+4. How the self-messages are formatted
+
+Let me update my response with this refined understanding.
+```
+
+This is an excellent refinement of the agent loop concept! Here's how I would implement this approach:
+
+## Agent Execution Loop
 
 ```
-llm-md worktree list      # List active worktrees
-llm-md worktree prune     # Clean up unused worktrees
+llm-md agent [file] --goal "goal description" [options]
 ```
 
-But the core creation and execution would be handled implicitly by the interpreter.
+The flow would work like this:
 
-## Example Workflow
+1. Agent responds with message containing commands/requests
+2. Interpreter evaluates these commands
+3. Results are recorded as a "self message" in the conversation
+4. This self message is sent back to the agent
+5. Loop continues until goal completion or resource exhaustion
 
-Here's how a complete workflow might look:
+## Self Message Format
+
+The self message would be formatted in a special way to distinguish it from regular messages:
+
+```markdown
+### self
+Command executed: {{ $curl https://api.weather.gov/points/lat,lon }}
+Result:
+{
+  "temperature": 72,
+  "conditions": "sunny"
+}
+```
+
+## Goal Completion Signaling
+
+The agent could signal goal completion with a special syntax:
+
+```markdown
+### agent
+I've found the information you requested about tomorrow's weather.
+
+{{ @goal_achieved = true }}
+
+The forecast calls for sunny conditions with a high of 72°F.
+```
+
+## Example Command Implementation
+
+```bash
+llm-md agent weather-assistant.md \
+  --goal "Find tomorrow's weather forecast for Boston" \
+  --max-iterations 5 \
+  --allow-command "shell:http" \
+  --allow-command "variable:*" \
+  --format json
+```
+
+## Enhanced Constraints File
+
+```json
+{
+  "goal": "Find tomorrow's weather forecast for Boston",
+  "max_iterations": 5,
+  "max_tokens": 8000,
+  "allowed_commands": ["shell:http", "variable:*"],
+  "completion_variable": "goal_achieved",
+  "timeout": 120,
+  "record_trace": true
+}
+```
+
+## Full Example Conversation
 
 ```markdown
 ### context >>>
-[worktree]
-enabled = true
-max_parallel = 3
+system_message = "You are a helpful weather assistant that can look up weather information."
+model = "gpt-4"
 
 ### user
-Implement a RESTful API for a todo application
+What's the weather forecast for tomorrow in Boston?
 
-### architect >>= backendA backendB
-Design two different backend implementations:
-1. Express.js with MongoDB
-2. FastAPI with PostgreSQL
+### agent
+I'll find that information for you. Let me check the weather forecast for Boston.
 
-### backendA
-# This runs in worktree backendA
-# Implementing Express.js + MongoDB solution...
+{{ $curl https://api.weather.gov/points/42.3601,-71.0589 }}
 
-### backendB
-# This runs in worktree backendB
-# Implementing FastAPI + PostgreSQL solution...
+### self
+Command executed: {{ $curl https://api.weather.gov/points/42.3601,-71.0589 }}
+Result:
+{
+  "properties": {
+    "forecast": "https://api.weather.gov/gridpoints/BOX/70,76/forecast"
+  }
+}
 
-### backendA backendB =>> reviewer
-# This collects results from both worktrees
-Let me review both implementations and compare them...
+### agent
+Now I'll get the detailed forecast using the URL from the previous response.
+
+{{ $curl https://api.weather.gov/gridpoints/BOX/70,76/forecast }}
+
+### self
+Command executed: {{ $curl https://api.weather.gov/gridpoints/BOX/70,76/forecast }}
+Result:
+{
+  "properties": {
+    "periods": [
+      {
+        "name": "Tonight",
+        "temperature": 45,
+        "shortForecast": "Partly Cloudy"
+      },
+      {
+        "name": "Tomorrow",
+        "temperature": 72,
+        "shortForecast": "Sunny"
+      }
+    ]
+  }
+}
+
+### agent
+I've found the weather forecast for tomorrow in Boston.
+
+{{ @goal_achieved = true }}
+
+Tomorrow in Boston, the weather will be sunny with a high temperature of 72°F.
 ```
 
-This approach maintains the power of git worktrees for parallel execution while preserving the elegant, declarative syntax of llm-md agent chains.
+This implementation creates a powerful loop where the agent can execute commands, receive results, and continue reasoning until the goal is achieved or resources are exhausted. The self-message approach provides a clean way to integrate command results into the conversation flow while maintaining the semantic structure of the dialogue.
+
+### user >>>
+
+Great!
+
+Now, lets include the goal as a context variable to keep it simple and consistent.
+
+
+
+
+### Assistant >>>
+
+```thinking
+
+The suggestion is to include the goal as a context variable in the llm-md file rather than as a command-line parameter. This makes sense for several reasons:
+
+1. It keeps all the conversation information in a single file
+2. It maintains consistency with how other context is managed in llm-md
+3. It allows the goal to be referenced within the conversation itself
+4. It simplifies the command-line interface
+
+So instead of having:
+```bash
+llm-md agent weather-assistant.md --goal "Find tomorrow's weather forecast for Boston"
+```
+
+We could have the goal defined in the context section of the llm-md file:
+
+```markdown
+### context >>>
+goal = "Find tomorrow's weather forecast for Boston"
+max_iterations = 5
+allowed_commands = ["shell:http", "variable:*"]
+```
+
+This is a good refinement that aligns well with the existing llm-md design patterns. Let me update my response to incorporate this suggestion.
+```
+
+Great refinement! Including the goal as a context variable keeps everything within the llm-md file itself and maintains consistency with how llm-md already handles configuration. Here's the updated approach:
+
+## Agent Execution with Context-Based Goal
+
+```markdown
+### context >>>
+goal = "Find tomorrow's weather forecast for Boston"
+max_iterations = 5
+allowed_commands = ["shell:http", "variable:*"]
+completion_variable = "goal_achieved"
+```
+
+## Command-Line Interface
+
+```
+llm-md agent [file] [options]
+
+Options:
+  --max-iterations <num>     Override maximum iterations from context
+  --allow-command <cmd>      Allow additional command (can be repeated)
+  --format <format>          Output format (json|text)
+  --trace                    Output execution trace for debugging
+```
+
+## Example Usage
+
+```bash
+llm-md agent weather-assistant.md --trace
+```
+
+This simplified approach:
+
+1. Keeps all configuration in the llm-md file itself
+2. Maintains the same agent-execution loop concept
+3. Allows the goal to be referenced within the conversation
+4. Makes it easier to save, share, and version agent tasks
+
+## Implementation Details
+
+The `agent` subcommand would need to:
+
+1. Parse the context section for agent-specific settings
+2. Set up the execution environment with the specified constraints
+3. Process the file normally until an agent response is received
+4. Extract and evaluate any commands in the agent's response
+5. Format the results as a self message
+6. Continue the loop until goal completion or limits reached
+
+The agent could reference the goal in its reasoning:
+
+```markdown
+### agent
+I need to address the goal: "{{@goal}}"
+
+To find tomorrow's weather forecast for Boston, I'll need to:
+1. Get the coordinates for Boston
+2. Query the weather API
+
+{{ $curl https://api.example.com/geocode?city=Boston }}
+```
+
+This approach gives you a clean, consistent way to enable agent capabilities within the existing llm-md framework.
 
 ### user >>>
 
