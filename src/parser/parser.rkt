@@ -176,7 +176,6 @@
                (substring toml-string 0 (min 200 (string-length toml-string))))
 
     (when (regexp-match? #rx"test-file" toml-string) ; Only print for the problematic TOML
-      (printf "DEBUGGING: Full TOML string being parsed:\n~s\n" toml-string)
       (flush-output))
 
     (define parsed-toml (parse-toml toml-string)) ; This is the suspected line

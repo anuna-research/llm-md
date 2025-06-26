@@ -286,31 +286,36 @@
                #f))))]
 
     ;; Case 3: Agent name is explicitly defined in context (e.g., from [[agents]] table)
-    [(let ([agent-def ((current-get-agent-definition-proc) name env)])
-       (and agent-def
-            (begin
-              (log-debug "Resolved agent '~a' from context definition (depth ~a)" name depth)
-              (let ([provider-val (hash-ref agent-def 'provider)])
-                (hash 'provider
-                      (if (string? provider-val)
-                          (string->symbol provider-val)
-                          provider-val)
-                      'model
-                      (hash-ref agent-def 'model)
-                      'system_message
-                      (hash-ref agent-def 'system_message "Default system prompt.")
-                      'parameters
-                      (hash-ref agent-def 'parameters (make-hash)))))))]
+    [((current-get-agent-definition-proc) name env)
+     =>
+     (lambda (agent-def)
+       (log-debug "Resolved agent '~a' from context definition (depth ~a)" name depth)
+       (let ([provider-val (hash-ref agent-def 'provider)])
+         (hash 'provider
+               (if (string? provider-val)
+                   (string->symbol provider-val)
+                   provider-val)
+               'model
+               (hash-ref agent-def 'model)
+               'system_message
+               (hash-ref agent-def 'system_message "Default system prompt.")
+               'parameters
+               (hash-ref agent-def 'parameters (make-hash)))))]
+
     ;; Case 3.5: Agent name is a variable in the environment
-    [(let ([var-value (lookup-variable name env)])
-       (and var-value
-            (string? var-value)
-            (begin
-              (log-debug "Resolving agent '~a' from environment variable with value: ~s (depth ~a)"
-                         name
-                         var-value
-                         depth)
-              (resolve-agent-name var-value env (+ depth 1) input-str))))]
+    [(lookup-variable name env)
+     =>
+     (lambda (var-value)
+       (cond
+         [(string? var-value)
+          (log-debug "Resolving agent '~a' from environment variable with value: ~s (depth ~a)"
+                     name
+                     var-value
+                     depth)
+          (resolve-agent-name var-value env (+ depth 1) input-str)]
+         [else
+          (log-debug "Environment variable '~a' is not a string: ~s" name var-value)
+          #f]))]
 
     ;; Case 4: spec is a URL string
     [(is-url-string? name)
@@ -349,49 +354,56 @@
 ;; @param[spec]{any/c} The agent specification to resolve
 ;; @param[env]{environment?} The environment in which to resolve the specification
 ;; @param[depth]{exact-nonnegative-integer? = 0} The current resolution depth
+;; @param[input]{(or/c string? #f) = #f} Optional input string for context
 ;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
 (define (resolve-agent-specification spec env [depth 0] [input #f])
   (log-debug "Resolving agent specification: ~s (depth ~a)" spec depth)
 
-  (when (> depth MAX-AGENT-RESOLUTION-DEPTH)
-    (log-error "Maximum agent resolution depth (~a) exceeded for spec: ~s"
-               MAX-AGENT-RESOLUTION-DEPTH
-               spec)
-    #f)
-
   (cond
-    [(agent? spec)
-     (let ([agent-name (agent-id-name (agent-identifier spec))])
-       (log-debug "Resolving agent struct with name: ~a" agent-name)
-       (resolve-agent-name agent-name env (+ depth 1) input))]
-
-    [(node-reference? spec)
-     (let* ([var-name (agent-id-name (node-reference-identifier spec))]
-            [var-value (lookup-variable var-name env)])
-       (if var-value
-           (begin
-             (log-debug "Resolving agent from variable '@~a' which has value: ~s" var-name var-value)
-             (if (string? var-value)
-                 (resolve-agent-name var-value env (+ depth 1) input)
-                 (resolve-agent-specification var-value env (+ depth 1) input)))
-           (begin
-             (log-error "Variable '@~a' not found for agent specification." var-name)
-             #f)))]
-
-    [(agent-chain? spec)
-     (log-debug "Found nested agent chain as spec: ~s" spec)
-     (hash 'nested-chain spec)]
-
-    ; Handle if spec is already a string
-    [(string? spec) (resolve-agent-name spec env (+ depth 1) input)]
-
-    [(terminator? spec)
-     (log-debug "Found terminator spec.")
+    [(> depth MAX-AGENT-RESOLUTION-DEPTH)
+     (log-error "Maximum agent resolution depth (~a) exceeded for spec: ~s"
+                MAX-AGENT-RESOLUTION-DEPTH
+                spec)
      #f]
-
     [else
-     (log-warning "Unsupported agent specification type: ~s" spec)
-     #f]))
+     ;; Ensure fresh resolution for each specification - don't reuse previous state
+     (printf "Fresh agent resolution for spec: ~s at depth ~a\n" spec depth)
+
+     (cond
+       [(agent? spec)
+        (let ([agent-name (agent-id-name (agent-identifier spec))])
+          (log-debug "Resolving agent struct with name: ~a" agent-name)
+          (resolve-agent-name agent-name env (+ depth 1) input))]
+
+       [(node-reference? spec)
+        (let* ([var-name (agent-id-name (node-reference-identifier spec))]
+               [var-value (lookup-variable var-name env)])
+          (if var-value
+              (begin
+                (log-debug "Resolving agent from variable '@~a' which has value: ~s"
+                           var-name
+                           var-value)
+                (if (string? var-value)
+                    (resolve-agent-name var-value env (+ depth 1) input)
+                    (resolve-agent-specification var-value env (+ depth 1) input)))
+              (begin
+                (log-error "Variable '@~a' not found for agent specification." var-name)
+                #f)))]
+
+       [(agent-chain? spec)
+        (log-debug "Found nested agent chain as spec: ~s" spec)
+        (hash 'nested-chain spec)]
+
+       ; Handle if spec is already a string
+       [(string? spec) (resolve-agent-name spec env (+ depth 1) input)]
+
+       [(terminator? spec)
+        (log-debug "Found terminator spec.")
+        #f]
+
+       [else
+        (log-warning "Unsupported agent specification type: ~s" spec)
+        #f])]))
 
 ;; ===== Parameter Handling =====
 
@@ -528,10 +540,12 @@
               (log-debug "About to call keyword-apply...")
 
               ;; finally call the provider
-              (keyword-apply (current-send-prompt-proc)
-                             sorted-kw-list
-                             sorted-val-list
-                             (list agent-provider agent-conversation)))))))
+              (let ([result (keyword-apply (current-send-prompt-proc)
+                                           sorted-kw-list
+                                           sorted-val-list
+                                           (list agent-provider agent-conversation))])
+                (printf "Provider returned: ~a\n" result)
+                result))))))
 
 ;; @function{combine-responses}
 ;; @description{Combines multiple responses into a single string}
@@ -682,6 +696,24 @@
              "Test system message"
              'parameters
              (hash 'temperature 0.7))]
+      [(string=? name "joker")
+       (hash 'provider
+             'anthropic
+             'model
+             "claude-3-opus"
+             'system_message
+             "I'm a joker agent"
+             'parameters
+             (hash 'temperature 0.9))]
+      [(string=? name "sad-ai")
+       (hash 'provider
+             'openai
+             'model
+             "gpt-4"
+             'system_message
+             "I'm a sad AI agent"
+             'parameters
+             (hash 'temperature 0.5))]
       [else #f]))
 
   ;; Basic agent resolution tests
@@ -691,6 +723,51 @@
     (define result (resolve-agent-specification agent-spec env))
     (check-true (hash? result))
     (check-equal? (hash-ref result 'model) "test-agent"))
+
+  ;; Regression test for multi-message conversation agent selection bug
+  (test-case "multi-message conversation should use last user message agent chain"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-definition])
+      (define env (make-environment #f))
+
+      ;; Create first agent element for @joker
+      (define joker-element (agent-element (agent (agent-id "joker")) #f #f))
+      (define joker-result (execute-agent-element joker-element "How are you?" env))
+      (check-equal? joker-result "Response from anthropic using model claude-3-opus")
+
+      ;; Create second agent element for @sad-ai - this should NOT use joker's config
+      (define sad-ai-element (agent-element (agent (agent-id "sad-ai")) #f #f))
+      (define sad-ai-result (execute-agent-element sad-ai-element "How about you?" env))
+
+      ;; The bug would be if this returns joker's response instead of sad-ai's
+      (check-equal? sad-ai-result "Response from openai using model gpt-4")
+      (check-not-equal? sad-ai-result "Response from anthropic using model claude-3-opus")))
+
+  (test-case "agent selection should be independent across multiple messages"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-definition])
+      (define env (make-environment #f))
+
+      ;; Simulate processing multiple user messages with different agents
+      (define messages-and-expected
+        (list (cons "joker" "Response from anthropic using model claude-3-opus")
+              (cons "sad-ai" "Response from openai using model gpt-4")
+              (cons "joker" "Response from anthropic using model claude-3-opus")
+              (cons "sad-ai" "Response from openai using model gpt-4")))
+
+      (for ([msg-pair messages-and-expected]
+            [i (in-naturals)])
+
+        (printf "msg-pair ~a\n" msg-pair)
+        (define agent-name (car msg-pair))
+        (define expected-response (cdr msg-pair))
+
+        (define element (agent-element (agent (agent-id agent-name)) #f #f))
+        (define result (execute-agent-element element (format "Message ~a" i) env))
+
+        (check-equal? result
+                      expected-response
+                      (format "Message ~a to agent ~a should get correct response" i agent-name)))))
 
   (test-case "resolve-agent-specification for agent reference"
     (define env (make-test-environment (hash "agent-var" "claude-3-opus-20240229")))
