@@ -14,6 +14,8 @@
          racket/format
          racket/file
          racket/path
+         racket/pretty
+         racket/exn
          json
          racket/list
          rackunit
@@ -23,21 +25,25 @@
          "../parser/parser.rkt" ; For parse-llm-md
          "context.rkt" ; Provides with-new-context and current-context parameter
          "interpreter.rkt" ; Provides interpret-message, interpret-agent-chain, etc.
+         "agent-definitions.rkt"
          "../llms/api.rkt" ; Defines conversation struct, conversation? predicate, and make-conversation
          "../llms/custom-providers.rkt"
+         "../llms/utils.rkt" ; For parse-llm-urn
+         "../llms/types.rkt"
          "constants.rkt"
          "environment.rkt" ; Provides environment? and make-environment
          "types.rkt" ; Provides type predicates
          "utils.rkt")
 
-(provide (contract-out
-          [evaluate-llm-md
-           (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
-          [conversation->json (-> conversation? string?)]
-          [append-user-response
-           (->* (conversation? (or/c string? (listof (or/c string? list? hash?))))
-                (#:username string?)
-                conversation?)]))
+(provide (contract-out [evaluate-llm-md
+                        (->* (llm-md-file? environment?)
+                             (#:input-content (or/c string? #f))
+                             (values conversation? environment?))]
+                       [conversation->json (-> conversation? string?)]
+                       [append-user-response
+                        (->* (conversation? (or/c string? (listof (or/c string? list? hash?))))
+                             (#:username string?)
+                             conversation?)]))
 
 ;; Default system message when no TOML context message is defined.
 (define default-system-message "You are a helpful AI assistant.")
@@ -55,6 +61,13 @@
       (begin
         (log-debug "TOML file not found: ~a" path)
         (make-hash))))
+;; Helper function to safely get a value from a hash with different key formats (string/symbol)
+(define (get-hash-value h key default)
+  (cond
+    [(hash-has-key? h key) (hash-ref h key)]
+    [(and (string? key) (hash-has-key? h (string->symbol key))) (hash-ref h (string->symbol key))]
+    [(and (symbol? key) (hash-has-key? h (symbol->string key))) (hash-ref h (symbol->string key))]
+    [else default]))
 
 ;; Function to read global config from ~/.llmmdrc
 (define (read-global-config)
@@ -70,17 +83,35 @@
 
 ;; Function to parse a context file and return its TOML data
 (define (read-context-file path)
-  (log-debug "Reading context from file: ~a" path)
-  (define file-path (resolve-file-path path))
+  (log-debug "read-context-file: Called for path: ~s" path)
+  (define file-path (resolve-file-path path)) ; resolve-file-path is in src/interpreter/utils.rkt
+  (log-debug "read-context-file: Resolved path for '~s' to '~s'" path file-path)
 
   (if file-path
-      (with-handlers ([exn:fail?
-                       (lambda (e)
-                         (log-error "Error reading context file ~a: ~a" file-path (exn-message e))
-                         (make-hash))])
-        (log-info "Parsing context file: ~a" file-path)
+      (with-handlers
+          ([#t ; Catch any error, not just exn:fail?
+            (lambda (e)
+              (log-error
+               "!!! CRITICAL ERROR during read-context-file for ~a (resolved: ~a): ~s. Stacktrace: ~a"
+               path
+               file-path
+               (exn-message e)
+               (exn->string e)) ; Log full stacktrace
+              (make-hash))]) ; Return empty hash to allow continuation if possible
+        (log-info "Parsing context file: ~a (exists: ~s)" file-path (file-exists? file-path))
+
+        (log-debug "read-context-file: Attempting to read content of ~s into string..." file-path)
+        (define content (file->string file-path))
+        (log-debug "read-context-file: Successfully read ~a chars from ~s. Content (first 200): ~s"
+                   (string-length content)
+                   file-path
+                   (substring content 0 (min 200 (string-length content))))
+
+        (log-debug "read-context-file: About to call parse-llm-md for the content of ~s" file-path)
         (define-values (ast start end)
-          (with-input-from-file file-path (lambda () (parse-llm-md (current-input-port)))))
+          (with-input-from-string content (lambda () (parse-llm-md (current-input-port)))))
+        (log-debug "read-context-file: Successfully parsed AST from ~s" file-path)
+
         (define context-msg
           (let ([contexts (filter context-message? (llm-md-file-messages ast))])
             (and (pair? contexts) (first contexts))))
@@ -92,7 +123,7 @@
               (log-debug "No context message found in file: ~a" file-path)
               (make-hash))))
       (begin
-        (log-error "Context file not found: ~a" path)
+        (log-error "Context file not found (original path: ~a, resolved: ~s)" path file-path)
         (make-hash))))
 
 ;; Function to process context files
@@ -118,246 +149,260 @@
 ;;
 ;; @description
 ;;   Evaluates a parsed LLM‑MD file (AST) in the provided interpreter environment.
-;;   It scans the list of messages in the AST:
-;;     • If a message is a context-message, its TOML data is inspected for a key
-;;       "system_message" (and a non-empty value is used as the system prompt).
-;;     • For any non-context message (agent message), interpret-message is called.
-;;       The result is assumed to contain a "role" (from the agent part) and "content"
-;;       (from the command or text content). Each such message is converted to a hash
-;;       with keys 'role and 'content.
-;;
-;;   Note on operation precedence: The parser itself enforces operator precedence
-;;   so evaluation simply traverses the AST.
+;;   It populates an environment with context variables and interprets messages.
 ;;
 ;; @param ast A parsed LLM‑MD file (llm-md-file?)
-;; @param env The interpreter environment (environment?)
-;; @return A conversation? struct containing evaluated message hashes and a system message.
-(define (evaluate-llm-md ast env #:input-content [input-content #f])
+;; @param initial-env The initial interpreter environment (environment?), typically
+;;                    containing CLI-set values for llm-provider and llm-model.
+;; @return (values conversation? environment?)
+;;          A conversation? struct and the populated environment?.
+(define (evaluate-llm-md ast initial-env #:input-content [input-content #f])
   (unless (llm-md-file? ast)
     (error 'evaluate-llm-md "Expected llm-md-file? instance, got: ~v" ast))
 
   (with-new-context
    "global"
    (lambda ()
-     ;; Extract context message from the AST
-     (define context-msg
-       (let ([contexts (filter context-message? (llm-md-file-messages ast))])
-         (and (pair? contexts) (first contexts))))
+     (with-handlers ([exn:fail? (lambda (e)
+                                  (log-error "Error during LLM-MD evaluation: ~a\nStacktrace:\n~a"
+                                             (exn-message e)
+                                             (exn->string e))
+                                  (values (make-conversation '() "Error in evaluation")
+                                          (or initial-env (make-environment))))]
+                     [exn? (lambda (e)
+                             (log-error
+                              "Unexpected Racket error during LLM-MD evaluation: ~a\nStacktrace:\n~a"
+                              (exn-message e)
+                              (exn->string e))
+                             (values (make-conversation '() "Unexpected error in evaluation")
+                                     (or initial-env (make-environment))))])
+       (log-debug "evaluate-llm-md: Entered top-level thunk.")
+       (define populated-env initial-env)
+       (log-debug "evaluate-llm-md: Initial populated-env (from execution-context) obtained.")
 
-     ;; Check if patch mode is enabled in context variables
-     (define patch-mode-enabled?
-       (let ([patch-value
-              (get-hash-value (and context-msg (context-message-toml-data context-msg)) "patch" #f)])
-         patch-value))
+       ;; --- Stage 1: Base Environment Setup ---
+       (log-debug "evaluate-llm-md: Stage 1 - Base Environment Setup")
+       (when input-content
+         (log-info "Defining 'input' variable in populated-env with: ~s" input-content)
+         (define-variable! "input" input-content populated-env))
 
-     ;; Get base system message
-     (define base-system-msg
-       (if context-msg
-           (let ([toml-data (context-message-toml-data context-msg)])
-             (log-debug "TOML data: ~a" toml-data)
+       ;; --- Stage 2: Load File-Based Configurations (Global, Main TOML) ---
+       (log-debug "evaluate-llm-md: Stage 2 - Load Global and Main TOML Configs")
+       (log-debug "Loading global configuration into populated-env")
+       (define global-config (read-global-config))
+       (for ([(key value) (in-hash global-config)])
+         (let ([var-name (if (symbol? key)
+                             (symbol->string key)
+                             key)])
+           (log-debug "Defining global variable in populated-env: ~a = ~s" var-name value)
+           (define-variable! var-name value populated-env)))
 
-             (define system-value (get-hash-value toml-data "system" ""))
-             (define system-message-value (get-hash-value toml-data "system_message" ""))
+       (define main-context-msg
+         (let ([contexts (filter context-message? (llm-md-file-messages ast))])
+           (and (pair? contexts) (first contexts))))
+       (define main-toml-data
+         (if main-context-msg
+             (context-message-toml-data main-context-msg)
+             (make-hash)))
+       (log-debug "evaluate-llm-md: Main TOML data extracted from AST.")
 
-             (cond
-               [(and (string? system-value) (not (string=? system-value ""))) system-value]
-               [(and (string? system-message-value) (not (string=? system-message-value "")))
-                system-message-value]
-               [else default-system-message]))
-           default-system-message))
+       ;; --- Stage 3: Early `root-dir` Processing (from main file's TOML) ---
+       (log-debug "evaluate-llm-md: Stage 3 - Early 'root-dir' processing from main TOML")
+       (define root-dir-from-main-toml (get-hash-value main-toml-data "root-dir" #f))
+       (when (and root-dir-from-main-toml (string? root-dir-from-main-toml))
+         (log-info
+          "Found 'root-dir' in main TOML: ~s. Attempting to set current-root-directory parameter."
+          root-dir-from-main-toml)
+         (let* ([base-for-main-file-root-dir
+                 (current-root-directory)] ; Could be CWD or set by CLI/parent
+                [new-abs-root-for-main-file
+                 (path->string (simplify-path (if (relative-path? root-dir-from-main-toml)
+                                                  (build-path base-for-main-file-root-dir
+                                                              root-dir-from-main-toml)
+                                                  (string->path root-dir-from-main-toml))
+                                              #f))])
+           (if (directory-exists? new-abs-root-for-main-file)
+               (begin
+                 (current-root-directory new-abs-root-for-main-file)
+                 (log-info "Parameter 'current-root-directory' set by main TOML to: ~s"
+                           new-abs-root-for-main-file))
+               (log-error
+                "Path from main TOML 'root-dir' ('~s' resolved from '~s' to '~s') is not a valid directory. Parameter 'current-root-directory' not changed from '~s'."
+                root-dir-from-main-toml
+                base-for-main-file-root-dir
+                new-abs-root-for-main-file
+                (current-root-directory)))))
+       (log-debug
+        "evaluate-llm-md: Early 'root-dir' processing complete. current-root-directory is now: ~s"
+        (current-root-directory))
 
-     ;; Add patch directive if in patch mode
-     (define system-msg
-       (if patch-mode-enabled?
-           (string-append base-system-msg "\n\n" patch-mode-directive)
-           base-system-msg))
-
-     ;; Get the environment from the current execution context
-     (define ctx-env (execution-context-variables (current-execution-context)))
-
-     ;; Set the input content if provided
-     (when input-content
-       (log-info "Setting input variable to ~a" input-content)
-       (set-variable! "input" input-content ctx-env))
-
-     ;; 1. Load global config from ~/.llmmdrc (lowest priority)
-     (log-debug "Loading global configuration")
-     (define global-config (read-global-config))
-     (for ([(key value) (in-hash global-config)])
-       (let ([var-name (if (symbol? key)
-                           (symbol->string key)
-                           key)])
-         (log-debug "Setting global variable: ~a = ~a" var-name value)
-         (set-variable! var-name value ctx-env)))
-
-     ;; 2. Load context files if specified (medium priority)
-     (when context-msg
-       (define context-value (get-hash-value (context-message-toml-data context-msg) "context" #f))
-       (when context-value
-         (log-info "Found 'context' key in context message: ~a" context-value)
-         (define context-configs (process-context-files context-value))
+       ;; --- Stage 4: Load Nested Contexts (using potentially updated current-root-directory) ---
+       (log-debug "evaluate-llm-md: Stage 4 - Load Nested Contexts")
+       (define main-context-file-spec (get-hash-value main-toml-data "context" #f))
+       (when main-context-file-spec
+         (log-info "Found 'context' key in main context message: ~a. Processing nested contexts."
+                   main-context-file-spec)
+         (define context-configs
+           (process-context-files
+            main-context-file-spec)) ; process-context-files now uses the dynamic current-root-directory
          (for ([config context-configs])
            (for ([(key value) (in-hash config)])
-             (define var-name
+             (define var-name-str
                (if (symbol? key)
                    (symbol->string key)
-                   key))
-             (log-debug "Setting variable from context file: ~a = ~a" var-name value)
-             (set-variable! var-name value ctx-env)))))
+                   (if (string? key)
+                       key
+                       (format "~s" key))))
+             (if (string=? var-name-str "context")
+                 (log-warning
+                  "Skipping 'context' key from nested context file '~a' to prevent recursion."
+                  (cond
+                    [(string? main-context-file-spec) main-context-file-spec]
+                    [(and (list? main-context-file-spec) (pair? main-context-file-spec))
+                     (car main-context-file-spec)]
+                    [else "unknown"]))
+                 (begin
+                   (log-debug "Defining variable from nested context in populated-env: ~a = ~s"
+                              var-name-str
+                              value)
+                   (define-variable! var-name-str value populated-env))))))
 
-     ;; 3. Set all local context variables (highest priority)
-     (when context-msg
-       (log-debug "Setting local context variables")
-       (for ([(key value) (in-hash (context-message-toml-data context-msg))])
+       ;; --- Stage 5: Load Local Main Context Variables (excluding 'context' and 'root-dir') ---
+       (log-debug "evaluate-llm-md: Stage 5 - Load Local Main Context Variables")
+       (log-debug
+        "Defining local context variables from main file in populated-env (excluding 'context' and 'root-dir')")
+       (for ([(key value) (in-hash main-toml-data)])
          (define var-name
            (if (symbol? key)
                (symbol->string key)
                key))
-         ;; Skip the 'context' key as it's not a direct variable
-         (unless (or (equal? var-name "context") (equal? var-name 'context))
-           (log-debug "Setting local variable: ~a = ~a" var-name value)
-           (set-variable! var-name value ctx-env))))
+         (unless (or (equal? var-name "context") (equal? var-name "root-dir"))
+           (log-debug "Defining local variable from main TOML in populated-env: ~a = ~s"
+                      var-name
+                      value)
+           (define-variable! var-name value populated-env)))
+       (log-debug "evaluate-llm-md: All file-based configurations loaded into populated-env.")
 
-     ;; Check for root_dir variable
-     (define root-dir (get-hash-value (context-message-toml-data context-msg) "root-dir" #f))
-     (when (and root-dir (string? root-dir))
-       (log-info "Setting root directory to: ~a" root-dir)
-       ;; Convert relative path to absolute if needed
-       (define absolute-root-dir
-         (if (relative-path? root-dir)
-             (path->string (simplify-path (build-path (current-directory) root-dir) #f))
-             (path->string (simplify-path (string->path root-dir) #f))))
-       ;; Set the parameter for the whole application
-       (current-root-directory absolute-root-dir))
+       ;; --- Stage 6: Determine Effective Provider and Model (CLI Override Logic) ---
+       (log-debug "evaluate-llm-md: Stage 6 - Determine Effective Provider and Model")
+       (define cli-provider-str (lookup-variable/default "llm-provider" initial-env #f))
+       (define cli-model-urn (lookup-variable/default "llm-model" initial-env #f))
 
-     ;; The rest of the original function remains unchanged...
-     (when context-msg
-       (with-handlers ([exn:fail? (lambda (e)
-                                    (log-error "Error registering custom providers: ~a"
-                                               (exn-message e))
-                                    #f)])
-         (extract-providers-from-context (context-message-toml-data context-msg))))
+       (define file-provider-str (lookup-variable/default "llm-provider" populated-env #f))
+       (define file-model-urn (lookup-variable/default "model" populated-env #f))
 
-     ;; Get explicitly specified model from context
-     (define default-model
-       (get-hash-value (and context-msg (context-message-toml-data context-msg)) "model" #f))
+       (define effective-provider-str (if cli-provider-str cli-provider-str file-provider-str))
+       (define effective-model-urn (if cli-model-urn cli-model-urn file-model-urn))
 
-     ;; Get any parameters specified for the default model
-     (define default-model-parameters
-       (get-hash-value (and context-msg (context-message-toml-data context-msg)) "parameters" #f))
+       (when effective-provider-str
+         (log-info "Effective provider set to: ~s (CLI: ~s, File: ~s)"
+                   effective-provider-str
+                   cli-provider-str
+                   file-provider-str)
+         (define-variable! "llm-provider" effective-provider-str populated-env))
+       (when effective-model-urn
+         (log-info "Effective model URN set to: ~s (CLI: ~s, File: ~s)"
+                   effective-model-urn
+                   cli-model-urn
+                   file-model-urn)
+         (define-variable! "llm-model" effective-model-urn populated-env))
+       (log-debug "evaluate-llm-md: Effective provider and model determined and set.")
 
-     ;; Set the input content if provided
-     (when input-content
-       (log-info "Setting input variable to ~a" input-content)
-       (set-variable! "input" input-content ctx-env))
+       ;; --- Stage 7: Process Other Special Context Variables (Custom Providers) ---
+       (log-debug "evaluate-llm-md: Stage 7 - Process Custom Providers from main TOML")
+       (when main-context-msg
+         (log-debug "Extracting custom providers from main TOML data.")
+         (with-handlers ([exn:fail? (lambda (e)
+                                      (log-error "Error registering custom providers: ~a"
+                                                 (exn-message e))
+                                      #f)])
+           (extract-providers-from-context main-toml-data)))
+       (log-debug "evaluate-llm-md: Custom providers processed.")
 
-     ;; If we have a default model URN and parameters, associate them
-     (when (and default-model
-                default-model-parameters
-                (string? default-model)
-                (regexp-match? #rx"^urn:llm:" default-model))
-       (with-handlers ([exn:fail? (lambda (e)
-                                    (log-error "Error associating parameters with default model: ~a"
-                                               (exn-message e)))])
-         (define match (regexp-match #rx"^urn:llm:([^:]+):(.*)$" default-model))
-         (when match
-           (define provider-str (list-ref match 1))
-           (define model-name (list-ref match 2))
+       ;; --- Stage 8: Associate Parameters with Models ---
+       (log-debug "evaluate-llm-md: Stage 8 - Associate Parameters with Models")
+       ;; Register model aliases from context
+       (when main-context-msg
+         (register-models-from-context main-toml-data populated-env))
 
-           ;; Use set-model-parameters! to associate parameters
-           (log-info "Associating parameters with default model ~a" model-name)
-           (set-model-parameters! model-name default-model-parameters))))
+       ;; Apply model parameters based on context and CLI settings
+       (when main-context-msg
+         (apply-model-parameters-from-context main-toml-data
+                                              populated-env
+                                              cli-model-urn
+                                              effective-model-urn
+                                              file-model-urn))
 
-     ;; Extract models list if present
-     (define models-list
-       (get-hash-value (and context-msg (context-message-toml-data context-msg)) "models" '()))
+       (log-debug "evaluate-llm-md: Model parameters associated.")
 
-     ;; Process each model definition
-     (when (and (list? models-list) (not (null? models-list)))
-       (for ([model-def models-list])
-         (when (hash? model-def)
-           (with-handlers ([exn:fail? (lambda (e)
-                                        (log-error "Error processing model definition: ~a"
-                                                   (exn-message e)))])
-             ;; Extract model fields with improved robustness
-             (define model-name (get-hash-value model-def "name" #f))
-             (define model-urn (get-hash-value model-def "urn" #f))
-             (define model-params (get-hash-value model-def "parameters" #f))
+       ;; --- Stage 9: Finalize System Message and Interpret Messages ---
+       (log-debug "evaluate-llm-md: Stage 9 - Finalize System Message and Interpret Messages")
+       (define patch-mode-enabled? (get-hash-value main-toml-data "patch" #f))
+       (define base-system-msg
+         (if main-context-msg
+             (let ([system-value (get-hash-value main-toml-data "system" "")]
+                   [system-message-value (get-hash-value main-toml-data "system_message" "")])
+               (cond
+                 [(and (string? system-value) (not (string=? system-value ""))) system-value]
+                 [(and (string? system-message-value) (not (string=? system-message-value "")))
+                  system-message-value]
+                 [else default-system-message]))
+             default-system-message))
+       (define system-msg
+         (if patch-mode-enabled?
+             (string-append base-system-msg "\n\n" patch-mode-directive)
+             base-system-msg))
+       (log-debug "System message determined: ~a..."
+                  (substring system-msg 0 (min 50 (string-length system-msg))))
 
-             (when (and model-name model-urn)
-               ;; Store model URN for reference by name
-               (set-variable! model-name model-urn ctx-env)
+       (when main-context-msg
+         (register-agent-from-context main-toml-data populated-env))
 
-               ;; If the model URN is a valid LLM URN, extract the actual model identifier
-               ;; and associate parameters with it
-               (when (and model-params (regexp-match? #rx"^urn:llm:" model-urn))
-                 (define match (regexp-match #rx"^urn:llm:([^:]+):(.*)$" model-urn))
-                 (when match
-                   (define model-id (list-ref match 2))
-                   (log-info "Associating parameters with model ~a (~a)" model-name model-id)
-                   ;; Use set-model-parameters! to associate parameters
-                   (set-model-parameters! model-id model-params))))))))
+       (log-debug "Processing non-context (agent) messages.")
+       ;; Process non-context (agent) messages
+       (define message-hashes
+         (for/list ([msg (llm-md-file-messages ast)]
+                    #:when (not (context-message? msg)))
+           (let* ([result (interpret-message msg populated-env)]
+                  ;; If result is a list, assume its first element is agent info and second element is content.
+                  [agent-part (if (list? result)
+                                  (first result)
+                                  result)]
+                  [content-part (if (and (list? result) (pair? (rest result)))
+                                    (second result)
+                                    "")])
+             ;; Build each message hash with a role and content.
+             ;; TODO - define user role based on first item in agent chain (the sender)
+             (define role "user")
 
-     ;; Set the default model in the environment
-     (when default-model
-       (set-variable! "llm-model" default-model ctx-env))
+             ;; Handle content which might contain images
+             (define processed-content
+               (cond
+                 ;; If content is a list with image elements, keep it as a list for providers
+                 [(and (list? content-part)
+                       (ormap (λ (item)
+                                (or (and (list? item) (eq? (car item) 'image))
+                                    (and (hash? item)
+                                         (or (equal? (hash-ref item 'type #f) "image")
+                                             (equal? (hash-ref item 'type #f) "image_url")))))
+                              content-part))
+                  content-part]
+                 ;; Convert simple text to string
+                 [(list? content-part)
+                  (string-join (map (lambda (x)
+                                      (if (string? x)
+                                          x
+                                          (format "~a" x)))
+                                    (flatten content-part))
+                               " ")]
+                 [(string? content-part) content-part]
+                 [else (format "~a" content-part)]))
 
-     ;; Set all context variables in the environment
-     (when context-msg
-       (for ([(key value) (in-hash (context-message-toml-data context-msg))])
-         (define var-name
-           (if (symbol? key)
-               (symbol->string key)
-               key))
-         (set-variable! var-name value ctx-env)))
+             ;; Create the message hash
+             (hash 'role role 'content processed-content))))
 
-     ;; Process non-context (agent) messages
-     (define message-hashes
-       (for/list ([msg (llm-md-file-messages ast)]
-                  #:when (not (context-message? msg)))
-         (let* ([result (interpret-message msg ctx-env)]
-                ;; If result is a list, assume its first element is agent info and second element is content.
-                [agent-part (if (list? result)
-                                (first result)
-                                result)]
-                [content-part (if (and (list? result) (pair? (rest result)))
-                                  (second result)
-                                  "")])
-           ;; Build each message hash with a role and content.
-           (define role
-             (cond
-               [(list? agent-part) (string-downcase (car agent-part))]
-               [(symbol? agent-part) (string-downcase (symbol->string agent-part))]
-               [else (string-downcase (format "~a" agent-part))]))
-
-           ;; Handle content which might contain images
-           (define processed-content
-             (cond
-               ;; If content is a list with image elements, keep it as a list for providers
-               [(and (list? content-part)
-                     (ormap (λ (item)
-                              (or (and (list? item) (eq? (car item) 'image))
-                                  (and (hash? item)
-                                       (or (equal? (hash-ref item 'type #f) "image")
-                                           (equal? (hash-ref item 'type #f) "image_url")))))
-                            content-part))
-                content-part]
-               ;; Convert simple text to string
-               [(list? content-part)
-                (string-join (map (lambda (x)
-                                    (if (string? x)
-                                        x
-                                        (format "~a" x)))
-                                  (flatten content-part))
-                             " ")]
-               [(string? content-part) content-part]
-               [else (format "~a" content-part)]))
-
-           ;; Create the message hash
-           (hash 'role role 'content processed-content))))
-
-     ;; Make conversation using the message hashes and system message.
-     (make-conversation message-hashes system-msg))))
+       ;; Make conversation using the message hashes and system message.
+       (values (make-conversation message-hashes system-msg) populated-env)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Function: conversation->json
@@ -469,7 +514,7 @@
   (define dummy-env (make-environment))
 
   (test-case "evaluate-llm-md returns a conversation with context system message"
-    (define conv (evaluate-llm-md dummy-ast dummy-env))
+    (define-values (conv env) (evaluate-llm-md dummy-ast dummy-env))
     (check-true (conversation? conv))
     (check-equal? (conversation-system-message conv) "System override message")
     (check-true (list? (conversation-messages conv)))
@@ -480,10 +525,10 @@
                 (check-true (hash-has-key? msg 'content)))
               (conversation-messages conv)))
 
-  ;; (test-case "evaluate-llm-md uses default system message when no context present"
-  ;;   (define ast-no-context (llm-md-file (list dummy-msg))) ; No context messages.
-  ;;   (define conv (evaluate-llm-md ast-no-context dummy-env))
-  ;;   (check-equal? (conversation-system-message conv) default-system-message))
+  (test-case "evaluate-llm-md uses default system message when no context present"
+    (define ast-no-context (llm-md-file (list dummy-msg))) ; No context messages.
+    (define-values (conv env) (evaluate-llm-md ast-no-context dummy-env))
+    (check-equal? (conversation-system-message conv) default-system-message))
 
   (test-case "conversation->json returns valid JSON string"
     (define conv (make-conversation (list (hash 'role "user" 'content "Hello")) "Test system prompt"))
@@ -496,16 +541,14 @@
     (check-exn exn:fail? (lambda () (conversation->json "not a conversation"))))
 
   (test-case "Round-trip evaluation and serialization"
-    (define conv (evaluate-llm-md dummy-ast dummy-env))
+    (define-values (conv env) (evaluate-llm-md dummy-ast dummy-env))
     (define json-str (conversation->json conv))
-    (check-true (string? json-str))
-    (printf "Round-trip JSON output: ~a\n" json-str))
+    (check-true (string? json-str)))
 
   (test-case "Error in evaluate-llm-md for invalid AST"
     (check-exn exn:fail? (lambda () (evaluate-llm-md "invalid" dummy-env))))
 
   (test-case "evaluate-llm-md correctly processes model parameters"
-    ;; Create test content with both direct model parameters and models array
     (define test-llm-md-content
       "### context >>>
 system = \"You are a helpful research assistant\"
@@ -526,153 +569,141 @@ parameters = { temperature = 0.5, top_p = 1.0 }
 
 Tell me what you can do and how we can work together?
 ")
-
-    ;; Clear any existing values from previous tests
     (for ([model (list "claude-test" "gpt4-test" "claude-opus-test")])
       (when (get-model-parameters model)
         (set-model-parameters! model (make-hash))))
-
-    ;; Parse and evaluate the LLM-MD content
     (define-values (ast start end) (parse-llm-md (open-input-string test-llm-md-content)))
+    (define initial-env (make-environment))
+    (define-values (conv populated-env) (evaluate-llm-md ast initial-env))
 
-    ;; Debug: Inspect the context message
-    (define contexts (filter context-message? (llm-md-file-messages ast)))
-    (define context-msg (and (pair? contexts) (first contexts)))
-    (when context-msg
-      (printf "Context message present, TOML data: ~a\n" (context-message-toml-data context-msg))
-      (define toml-data (context-message-toml-data context-msg))
-      (printf "Keys in TOML data: ~a\n" (hash-keys toml-data))
-      (printf "Has 'system' key: ~a\n" (hash-has-key? toml-data 'system))
-      (printf "Has \"system\" key: ~a\n" (hash-has-key? toml-data "system")))
-
-    (define env (make-environment))
-    (define conv (evaluate-llm-md ast env))
-
-    ;; Verify the conversation was created properly
     (check-true (conversation? conv))
     (check-equal? (conversation-system-message conv) "You are a helpful research assistant")
 
-    ;; Verify parameters were associated with the default model
     (check-not-false (get-model-parameters "claude-test"))
     (define default-params (get-model-parameters "claude-test"))
-    (when default-params
+    (when (hash? default-params)
       (check-equal? (hash-ref default-params 'temperature) 0.7)
       (check-true (hash? (hash-ref default-params 'thinking)))
       (check-true (hash-ref (hash-ref default-params 'thinking) 'enabled))
       (check-equal? (hash-ref (hash-ref default-params 'thinking) 'budget_tokens) 8000))
 
-    ;; Verify parameters were associated with models from the models array
     (check-not-false (get-model-parameters "gpt4-test"))
     (define gpt4-params (get-model-parameters "gpt4-test"))
-    (when gpt4-params
+    (when (hash? gpt4-params)
       (check-equal? (hash-ref gpt4-params 'temperature) 0.9)
       (check-equal? (hash-ref gpt4-params 'top_p) 0.95))
 
     (check-not-false (get-model-parameters "claude-opus-test"))
     (define claude-opus-params (get-model-parameters "claude-opus-test"))
-    (when claude-opus-params
+    (when (hash? claude-opus-params)
       (check-equal? (hash-ref claude-opus-params 'temperature) 0.5)
       (check-equal? (hash-ref claude-opus-params 'top_p) 1.0)))
 
-  ;; Test for backward compatibility with original system_message key
+  (test-case "evaluate-llm-md with CLI override for model"
+    (define test-llm-md-content
+      "### context >>>
+system = \"File system message\"
+model = \"urn:llm:file:file-model\"
+parameters = { temperature = 0.1 }
+### user >>> Test")
+    (define-values (ast _ __) (parse-llm-md (open-input-string test-llm-md-content)))
+    (define cli-env (make-environment))
+    (define-variable! "llm-model" "urn:llm:cli:cli-model" cli-env) ; Simulate CLI --model
+    (define-variable! "llm-provider" "cli-provider" cli-env) ; Simulate CLI --provider
+
+    ;; Clear ALL model parameters to ensure clean test state
+    (clear-custom-providers!)
+
+    (define-values (conv populated-env) (evaluate-llm-md ast cli-env))
+
+    (check-equal? (lookup-variable "llm-model" populated-env) "urn:llm:cli:cli-model")
+    (check-equal? (lookup-variable "llm-provider" populated-env) "cli-provider")
+    ; File's parameters should NOT be applied to CLI model unless explicitly matched in [[models]]
+    (define cli-model-params (get-model-parameters "cli-model"))
+    (check-true (or (not cli-model-params)
+                    (and (hash? cli-model-params) (hash-empty? cli-model-params))))
+    ; File's parameters should be associated with file's model, even if not used as effective model
+    (define file-model-params (get-model-parameters "file-model"))
+    (check-true (hash? file-model-params))
+    (when file-model-params
+      (check-equal? (hash-ref file-model-params 'temperature) 0.1)))
+
+  (test-case "evaluate-llm-md with CLI model matching [[models]] entry"
+    (define test-llm-md-content
+      #<<EOF
+### context >>>
+system = "Test"
+model = "urn:llm:file:default-model"
+parameters = { temperature = 0.1 }
+
+[[models]]
+name = "cli_target_alias"
+urn = "urn:llm:cli:specific-model"
+parameters = { temperature = 0.9 }
+
+### user >>> Test
+
+EOF
+      )
+    (define-values (ast _ __) (parse-llm-md (open-input-string test-llm-md-content)))
+    (define cli-env (make-environment))
+    (define-variable! "llm-model" "urn:llm:cli:specific-model" cli-env)
+
+    ;; Clear ALL model parameters to ensure clean test state
+    (clear-custom-providers!)
+
+    (define-values (conv populated-env) (evaluate-llm-md ast cli-env))
+
+    (check-equal? (lookup-variable "llm-model" populated-env) "urn:llm:cli:specific-model")
+    ;; Check that parameters were applied correctly - the CLI model should get params from [[models]] entry
+    ;; The model name extracted from "urn:llm:cli:specific-model" should be "specific-model"
+    (define cli-model-params (get-model-parameters "specific-model"))
+    (check-not-false cli-model-params "Expected model parameters to be set for specific-model")
+    (check-true (hash? cli-model-params) "Expected model parameters to be a hash")
+
+    ;; If the hash is empty or missing temperature, try to get more debug info
+    (when (and cli-model-params (hash? cli-model-params))
+      (if (hash-has-key? cli-model-params 'temperature)
+          (check-equal? (hash-ref cli-model-params 'temperature) 0.9)
+          ;; Debug: check what keys are actually present
+          (let ([available-keys (hash-keys cli-model-params)])
+            (fail (format "Temperature key not found. Available keys: ~a" available-keys)))))
+
+    ; Parameters for the file's default model should still be registered, though not primary for this run
+    (define file-default-model-params (get-model-parameters "default-model"))
+    (check-true (hash? file-default-model-params))
+    (when file-default-model-params
+      (check-equal? (hash-ref file-default-model-params 'temperature) 0.1)))
+
   (test-case "evaluate-llm-md maintains backward compatibility"
     (define test-llm-md-content
       "### context >>>
 system_message = \"Legacy system message format\"
 model = \"urn:llm:anthropic:claude-legacy\"
-
-### user >>>
-
-Hello there!
-")
-
-    ;; Parse and evaluate the LLM-MD content
+### user >>> Hello there!")
     (define-values (ast start end) (parse-llm-md (open-input-string test-llm-md-content)))
-    (define env (make-environment))
-    (define conv (evaluate-llm-md ast env))
-
-    ;; Verify the system message was properly extracted
+    (define initial-env (make-environment))
+    (define-values (conv populated-env) (evaluate-llm-md ast initial-env))
     (check-equal? (conversation-system-message conv) "Legacy system message format"))
 
-  ;; Test for using both system message formats with precedence for 'system'
   (test-case "evaluate-llm-md prioritizes 'system' over 'system_message'"
     (define test-llm-md-content
       "### context >>>
 system = \"New system message format\"
 system_message = \"Legacy system message format\"
 model = \"urn:llm:anthropic:claude-priority\"
-
-### user >>>
-
-Hello there!
-")
-
-    ;; Parse and evaluate the LLM-MD content
+### user >>> Hello there!")
     (define-values (ast start end) (parse-llm-md (open-input-string test-llm-md-content)))
-    (define env (make-environment))
-    (define conv (evaluate-llm-md ast env))
-
-    ;; Verify that 'system' takes precedence
-    (check-equal? (conversation-system-message conv) "New system message format"))
-
-  (test-case "evaluate-llm-md processes direct model URN with parameters"
-    ;; Create test content with a direct model URN and parameters
-    (define test-llm-md-content
-      "### context >>>
-system = \"You are a helpful research assistant\"
-lang = \"llm-md\"
-poem = \"./examples/test.txt\"
-model = \"urn:llm:anthropic:claude-3-7-sonnet-20250219\"
-parameters = { temperature = 0.7, thinking = { enabled = true, budget_tokens = 8000 } }
-
-### user >>>
-
-Tell me what you can do and how we can work together?
-")
-
-    ;; Clear any existing values from previous tests
-    (when (get-model-parameters "claude-3-7-sonnet-20250219")
-      (set-model-parameters! "claude-3-7-sonnet-20250219" (make-hash)))
-
-    ;; Parse and evaluate the LLM-MD content
-    (define-values (ast start end) (parse-llm-md (open-input-string test-llm-md-content)))
-
-    ;; Debug: Inspect the context message
-    (define contexts (filter context-message? (llm-md-file-messages ast)))
-    (define context-msg (and (pair? contexts) (first contexts)))
-    (when context-msg
-      (printf "Context message present, TOML data: ~a\n" (context-message-toml-data context-msg))
-      (define toml-data (context-message-toml-data context-msg))
-      (printf "Keys in TOML data: ~a\n" (hash-keys toml-data))
-      (printf "Has 'system' key: ~a\n" (hash-has-key? toml-data 'system))
-      (printf "Has \"system\" key: ~a\n" (hash-has-key? toml-data "system")))
-
-    ;; Create the testing environment
-    (define env (make-environment))
-    (define conv (evaluate-llm-md ast env))
-
-    ;; Verify the conversation was created properly
-    (check-true (conversation? conv))
-    (check-equal? (conversation-system-message conv) "You are a helpful research assistant")
-
-    ;; Verify parameters were associated with the model
-    (check-not-false (get-model-parameters "claude-3-7-sonnet-20250219"))
-    (define model-params (get-model-parameters "claude-3-7-sonnet-20250219"))
-    (when model-params
-      (check-equal? (hash-ref model-params 'temperature) 0.7)
-      (check-true (hash? (hash-ref model-params 'thinking)))
-      (check-true (hash-ref (hash-ref model-params 'thinking) 'enabled))
-      (check-equal? (hash-ref (hash-ref model-params 'thinking) 'budget_tokens) 8000))))
+    (define initial-env (make-environment))
+    (define-values (conv populated-env) (evaluate-llm-md ast initial-env))
+    (check-equal? (conversation-system-message conv) "New system message format")))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Example Usage
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Example:
-;;   (define ast (parse-llm-md some-input-port))
+;;   (define-values (ast _ __) (parse-llm-md some-input-port))
 ;;   (define env (make-environment))
-;;   (define conv (evaluate-llm-md ast env))
+;;   (define-values (conv final-env) (evaluate-llm-md ast env))
 ;;   (define json-output (conversation->json conv))
 ;;   (printf "LLM JSON output: ~a\n" json-output)
-;;
-;; Note:
-;;   The parser's grammar already handles operator precedence.

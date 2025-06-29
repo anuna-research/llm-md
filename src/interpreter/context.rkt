@@ -59,9 +59,8 @@
 
     (parameterize ([current-execution-context (make-execution-context agent-id parent-context)])
       (log-debug "Executing in context of agent: ~a" agent-id)
-      (define result (thunk))
-      (log-debug "Completed execution in context: ~a" agent-id)
-      result)))
+      (begin0 (thunk)
+        (log-debug "Completed execution in context: ~a" agent-id)))))
 
 ;; @function handle-create-context-command
 ;; @description Creates a context message from a directory structure

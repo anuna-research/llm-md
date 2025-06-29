@@ -14,19 +14,22 @@
          racket/string
          json
          net/url
-         "./src/logging.rkt"
-         "./src/parser/parser.rkt"
-         "./src/parser/ast.rkt"
-         "./src/llms/api.rkt"
-         "./src/llms/utils.rkt"
-         "./src/llms/types.rkt"
-         "./src/llms/wizard.rkt"
-         "./src/llms/custom-providers.rkt"
-         "./src/interpreter/utils.rkt"
-         "./src/interpreter/evaluation.rkt"
-         "./src/interpreter/context.rkt"
-         "./src/interpreter/environment.rkt"
-         "./src/interpreter/patch.rkt")
+         "./logging.rkt"
+         "./parser/parser.rkt"
+         "./parser/ast.rkt"
+         "./llms/api.rkt"
+         "./llms/utils.rkt"
+         "./llms/types.rkt"
+         "./llms/wizard.rkt"
+         "./llms/custom-providers.rkt"
+         "./interpreter/utils.rkt"
+         "./interpreter/evaluation.rkt"
+         "./interpreter/types.rkt"
+         "./interpreter/interpreter.rkt"
+         "./interpreter/context.rkt"
+         "./interpreter/environment.rkt"
+         "./interpreter/patch.rkt"
+         "./interpreter/agent-chain.rkt")
 
 (provide (contract-out [parse-and-print-llm-md (-> path-string? void?)]
                        [process-llm-md
@@ -197,11 +200,11 @@
 (define/contract (format-assistant-response conv)
   (-> conversation? string?)
   (string-join (for/list ([msg (conversation-messages conv)]
-                          #:when (equal? (hash-ref msg 'role) "assistant"))
-                 ;; Handle content which might be a list with images
+                          #:when (not (equal? (hash-ref msg 'role) "user")))
+                 (define role (hash-ref msg 'role))
                  (define content (hash-ref msg 'content))
-                 (define formatted-content (format-mixed-content content))
-                 (format "\n\n### Assistant >>>\n\n~a\n\n### user >>>\n\n" formatted-content))
+                 (define pretty-text (format-mixed-content content))
+                 (format "\n\n### ~a >>>\n\n~a\n\n### user >>>\n\n" role pretty-text))
                ""))
 
 ;; @function format--output-file-response
@@ -230,95 +233,141 @@
                                      [provider 'anthropic]
                                      [model #f]
                                      #:splice-content [splice-content #f]
-                                     #:last-messages [last-messages #f])
+                                     #:last-messages [last-messages-count #f])
   (->* (llm-md-file?)
        (symbol? (or/c #f string?)
                 #:splice-content (or/c #f string?)
                 #:last-messages (or/c #f exact-nonnegative-integer?))
        conversation?)
 
-  (log-info "Processing AST ~a" ast)
+  (log-info "Processing AST in cli.rkt/process-llm-md-ast")
 
-  ;; Create environment and evaluate the AST
-  (define env (make-environment))
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "Error processing LLM-MD AST: ~a" (exn-message e))
+                               (raise e))])
 
-  ;; Set the splice content in the environment if provided
-  (when splice-content
-    (set-variable! "input" splice-content env))
+    ;; Create an initial environment, mainly for CLI flags before full context processing
+    (define initial-env (make-environment))
+    (when splice-content
+      (set-variable! "input" splice-content initial-env))
+    (set-variable! "llm-provider" (symbol->string provider) initial-env)
+    (when model
+      (set-variable! "llm-model" model initial-env))
 
-  ;; Set the provider and model in the environment
-  (set-variable! "llm-provider" (symbol->string provider) env)
-  (when model
-    (set-variable! "llm-model" model env))
+    ;; --- Stage 1: Evaluate the entire document ---
+    (log-debug "; --- Stage 1: Evaluate the entire document ---")
+    ;; This builds the initial conversation AND returns the fully populated environment
+    (define-values (initial-conversation populated-env)
+      (evaluate-llm-md ast initial-env #:input-content splice-content))
 
-  ;; Filter messages if last-messages is specified
-  (define filtered-ast
-    (if last-messages
-        (let* ([all-messages (llm-md-file-messages ast)]
-               ;; Always include context message if present
-               [context-msg (let ([contexts (filter context-message? all-messages)])
-                              (and (pair? contexts) (first contexts)))]
-               ;; Get non-context messages
-               [content-messages (filter (λ (msg) (not (context-message? msg))) all-messages)]
-               ;; Take the last N messages
-               [last-content-messages (take-right content-messages
-                                                  (min last-messages (length content-messages)))]
-               ;; Combine context message (if present) with last N content messages
-               [filtered-messages (if context-msg
-                                      (cons context-msg last-content-messages)
-                                      last-content-messages)])
-          (llm-md-file filtered-messages))
-        ;; No filtering
-        ast))
+    (log-debug "Initial conversation = ~a" initial-conversation)
 
-  ;; Evaluate the (possibly filtered) AST to get a conversation
-  (define conv (evaluate-llm-md filtered-ast env #:input-content splice-content))
+    (log-info "Initial conversation built from document evaluation.")
+    (log-debug "Initial conversation messages: ~s" (conversation-messages initial-conversation))
+    (log-debug "Initial conversation system message: ~s"
+               (conversation-system-message initial-conversation))
+    ;; (log-debug "Populated environment from evaluation: ~a" initial-env)
 
-  ;; Try to extract model from TOML context data
-  (define context-msg
-    (let ([contexts (filter context-message? (llm-md-file-messages ast))])
-      (and (pair? contexts) (first contexts))))
+    ;; --- Stage 2: Process agent messages in sequence ---
+    (log-info "Stage 2: Process agent messages in sequence")
+    (define all-ast-messages (llm-md-file-messages ast))
 
-  (define context-model
-    (if context-msg
-        (get-hash-value (context-message-toml-data context-msg) "model" #f)
-        #f))
+    ;; Find all agent messages that need processing
+    (define agent-messages (filter agent-message? all-ast-messages))
 
-  ;; Parse URN if present and extract both provider and model
-  (define-values (extracted-provider extracted-model)
-    (if (and context-model (string? context-model) (string-prefix? context-model "urn:llm:"))
-        (let ([parsed-urn (parse-llm-urn context-model)])
-          ;; Return both provider and model from URN
-          (values (llm-urn-provider parsed-urn) (llm-urn-model parsed-urn)))
-        (values provider context-model)))
+    (log-debug "process-llm-md-ast: all-ast-messages count: ~a" (length all-ast-messages))
+    (log-debug "process-llm-md-ast: all-ast-messages types: ~a"
+               (map (lambda (msg)
+                      (cond
+                        [(agent-message? msg) 'agent-message]
+                        [(context-message? msg) 'context-message]
+                        [else 'unknown]))
+                    all-ast-messages))
 
-  ;; Command-line provider takes precedence over extracted provider
-  (define effective-provider
-    (if (not (eq? provider 'anthropic)) ; Only override if not default
-        provider
-        extracted-provider))
+    (log-debug "process-llm-md-ast: found ~a agent messages" (length agent-messages))
 
-  ;; Command-line model takes precedence over context model
-  (define effective-model
-    (cond
-      [model model]
-      [extracted-model extracted-model]
-      [else
-       (case provider
-         [(anthropic) "claude-3-7-sonnet-20250219"]
-         [(openai) "o3-mini-2025-01-31"]
-         [else #f])]))
+    (if (empty? agent-messages)
+        ;; No agent messages, return the initial conversation
+        (begin
+          (log-debug "process-llm-md-ast: No agent messages found, returning initial conversation")
+          initial-conversation)
+        ;; Process agent messages sequentially
+        (begin
+          (log-info "Processing ~a agent messages sequentially" (length agent-messages))
 
-  ;; Send the conversation to the LLM provider and get a response
-  (define response
-    (cond
-      [effective-model (send-prompt effective-provider conv #:model effective-model)]
-      [else (send-prompt provider conv)]))
+          ;; Process each agent message in order, building up the conversation
+          (let loop ([remaining-agent-messages agent-messages]
+                     [current-conversation initial-conversation]
+                     [processed-count 0])
+            (if (empty? remaining-agent-messages)
+                current-conversation
+                (let* ([current-agent-msg (car remaining-agent-messages)]
+                       [is-last-message? (empty? (cdr remaining-agent-messages))])
 
-  ;; Add the response to the conversation and return it
-  (make-conversation (append (conversation-messages conv)
-                             (list (hash 'role "assistant" 'content response)))
-                     (conversation-system-message conv)))
+                  ;; Only process the last agent message (others are already in the conversation)
+                  (if (not is-last-message?)
+                      ;; Skip non-last messages as they're already processed
+                      (loop (cdr remaining-agent-messages) current-conversation (+ processed-count 1))
+                      ;; Process the last agent message
+                      (let* ([chain-to-execute (agent-message-agent-chain current-agent-msg)]
+                             [chain-initial-content-ast (agent-message-content current-agent-msg)])
+
+                        (log-info "Processing agent message ~a of ~a"
+                                  (+ processed-count 1)
+                                  (length agent-messages))
+                        (log-debug "process-llm-md-ast: About to interpret content list")
+
+                        ;; Use the populated-env for interpreting content
+                        (define chain-input
+                          (interpret-content-list->string chain-initial-content-ast populated-env))
+                        (log-debug "Chain to execute has ~a elements"
+                                   (length (agent-chain-elements chain-to-execute)))
+
+                        (log-debug "Chain input: ~a" chain-input)
+
+                        (log-debug "process-llm-md-ast: About to execute agent chain")
+                        ;; Execute the chain using the populated-env
+                        (define chain-output
+                          (execute-agent-chain chain-to-execute chain-input populated-env))
+
+                        (log-debug "process-llm-md-ast: Agent chain execution completed")
+
+                        ;; Get the response role from the chain
+                        (let* ([response-role-raw
+                                (if (agent-chain? chain-to-execute)
+                                    (let* ([elements (agent-chain-elements chain-to-execute)]
+                                           [last-element-wrapper (if (pair? elements)
+                                                                     (last elements)
+                                                                     #f)]
+                                           [last-element (if (list? last-element-wrapper)
+                                                             (car last-element-wrapper)
+                                                             last-element-wrapper)])
+                                      (if (agent-element? last-element)
+                                          (get-agent-role-from-spec
+                                           (agent-element-agent last-element))
+                                          "assistant"))
+                                    "assistant")]
+                               [response-role
+                                (if (string=? response-role-raw "") "assistant" response-role-raw)])
+
+                          (log-info "Agent chain execution complete. Output role: ~s" response-role)
+                          (log-debug
+                           "Agent chain output (first 100 chars): ~a"
+                           (if (string? chain-output)
+                               (substring chain-output 0 (min 100 (string-length chain-output)))
+                               chain-output))
+
+                          ;; Create updated conversation with the new response
+                          (define updated-conv
+                            (make-conversation
+                             (append (conversation-messages current-conversation)
+                                     (list (hash 'role response-role 'content chain-output)))
+                             (conversation-system-message current-conversation)))
+
+                          ;; Continue with remaining messages
+                          (loop (cdr remaining-agent-messages)
+                                updated-conv
+                                (+ processed-count 1))))))))))))
 
 ;; @function process-llm-md
 ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results.
@@ -910,7 +959,7 @@
   (test-case "format-assistant-response extracts assistant messages"
     (define conv (make-test-conversation))
     (define result (format-assistant-response conv))
-    (check-equal? result "\n\n### Assistant >>>\n\nHi there\n\n### user >>>\n\n"))
+    (check-equal? result "\n\n### assistant >>>\n\nHi there\n\n### user >>>\n\n"))
 
   ;; Tests for parse-and-print-llm-md
   (test-case "parse-and-print-llm-md fails on non-existent file"
