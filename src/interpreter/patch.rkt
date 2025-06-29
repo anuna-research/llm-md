@@ -27,7 +27,8 @@
                        [fuzzy-patch? (parameter/c boolean?)]
                        [clear-patches-cache! (-> void?)]
                        [set-patches-cache! (-> hash? void?)]
-                       [ensure-cache-dir (-> void?)]))
+                       [ensure-cache-dir (-> void?)]
+                       [save-applied-patch (->* (path-string? path-string? string?) ((or/c exact-nonnegative-integer? #f)) void?)]))
 
 ;; Parameters
 (define fuzzy-patch? (make-parameter #f))
@@ -68,20 +69,21 @@
 ;; @function extract-patches
 ;; @description Extracts all patch blocks from text
 ;; @param text string? The text containing patches
-;; @returns (listof string?) List of patch text blocks
+;; @returns (listof string?) List of patch texts
 (define (extract-patches text)
   (let ([matches (regexp-match* PATCH_REGEX text #:match-select values)])
     (log-debug "Found ~a patch blocks in text" (length matches))
-    (for ([match matches]
-          [i (in-naturals)])
-      (log-debug "Patch ~a: ~a chars" i (string-length (second match))))
-    (map second matches)))
+    (for/list ([match matches]
+               [i (in-naturals 1)])
+      (log-debug "Patch ~a: ~a chars" i (string-length (second match)))
+      (second match))))
 
 ;; @function parse-patch
 ;; @description Parses a single patch block to extract metadata
 ;; @param patch-text string? The patch text block
-;; @returns hash? Hash containing type, filepath, and contents
-(define (parse-patch patch-text)
+;; @param patch-id exact-nonnegative-integer? The patch ID
+;; @returns hash? Hash containing id, type, filepath, and contents
+(define (parse-patch patch-text patch-id)
   (let* ([header-match (regexp-match HEADER_REGEX patch-text)]
          [type (if header-match
                    (second header-match)
@@ -93,7 +95,7 @@
          [contents (if code-match
                        (second code-match)
                        "")])
-    (hash 'type type 'filepath filepath 'contents contents)))
+    (hash 'id patch-id 'type type 'filepath filepath 'contents contents)))
 
 ;; @function find-context-in-file-fuzzy
 ;; @description Finds the best matching position for context lines using fuzzy matching
@@ -456,9 +458,11 @@
 ;; @param patch-hash hash? Parsed patch information
 ;; @returns string? Git-compatible diff content
 (define (convert-to-git-diff patch-hash)
-  (let ([type (hash-ref patch-hash 'type)]
+  (let ([patch-id (hash-ref patch-hash 'id)]
+        [type (hash-ref patch-hash 'type)]
         [filepath (hash-ref patch-hash 'filepath)]
         [contents (hash-ref patch-hash 'contents)])
+    (log-debug "Converting patch ~a to git diff format (type: ~a, file: ~a)" patch-id type filepath)
     (match type
       ["Update"
        (if (is-simplified-diff? contents)
@@ -493,43 +497,47 @@
 ;; @function extract-diffs-from-message
 ;; @description Extracts and converts patches from message content
 ;; @param message-content string? The message content
-;; @returns (listof (cons/c string? string?)) List of (filepath . diff) pairs
+;; @returns (listof (list/c exact-nonnegative-integer? string? string?)) List of (patch-id filepath diff) triples
 (define (extract-diffs-from-message message-content)
   (let* ([patches (extract-patches message-content)]
-         [parsed-patches (map parse-patch patches)])
+         [parsed-patches (for/list ([patch patches]
+                                    [i (in-naturals 1)])
+                           (parse-patch patch i))])
     (filter-map (lambda (patch-hash)
                   (with-handlers ([exn:fail? (lambda (e)
                                                (log-error "Failed to convert patch: ~a"
                                                           (exn-message e))
                                                #f)])
-                    (let ([filepath (hash-ref patch-hash 'filepath)]
+                    (let ([patch-id (hash-ref patch-hash 'id)]
+                          [filepath (hash-ref patch-hash 'filepath)]
                           [diff (convert-to-git-diff patch-hash)])
                       (when filepath ; Ensure filepath was parsed
-                        (cons filepath diff)))))
+                        (list patch-id filepath diff)))))
                 parsed-patches)))
 
 ;; @function apply-patch
 ;; @description Applies a patch to a file, supporting both simplified and unified diffs
+;; @param patch-id exact-nonnegative-integer? Patch identifier for logging
 ;; @param diff string? The diff content
 ;; @param target-file path-string? The file to patch
 ;; @returns boolean? Success or failure
-(define (apply-patch diff target-file)
-  (log-info "Applying patch to ~a" target-file)
+(define (apply-patch patch-id diff target-file)
+  (log-info "Applying patch ~a to ~a" patch-id target-file)
 
   (if (is-simplified-diff? diff)
       (begin
-        (log-debug "Detected simplified diff format")
+        (log-debug "Patch ~a: Detected simplified diff format" patch-id)
         (apply-simplified-diff target-file diff))
 
       (begin
-        (log-debug "Using git apply for unified diff")
+        (log-debug "Patch ~a: Using git apply for unified diff" patch-id)
         (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
           (with-output-to-file patch-file (lambda () (display diff)) #:exists 'replace)
 
           (let* ([options-list (list '("--whitespace=fix")
                                      '("--ignore-whitespace")
                                      '("--ignore-whitespace" "--ignore-space-change"))]
-                 [result (try-patch-options patch-file options-list target-file)])
+                 [result (try-patch-options patch-id patch-file options-list target-file)])
 
             (when (file-exists? patch-file)
               (delete-file patch-file))
@@ -538,28 +546,36 @@
 
 ;; @function try-patch-options
 ;; @description Tries applying a patch with various options
+;; @param patch-id exact-nonnegative-integer? Patch identifier for logging
 ;; @param patch-file path-string? Path to the patch file
 ;; @param options-lists (listof (listof string?)) List of option lists to try
 ;; @param target-file path-string? The file being patched
 ;; @returns boolean? Success or failure
-(define (try-patch-options patch-file options-lists target-file)
+(define (try-patch-options patch-id patch-file options-lists target-file)
   (if (null? options-lists)
-      #f
+      (begin
+        (log-error "Patch ~a: All git apply options failed for ~a" patch-id target-file)
+        #f)
       (let* ([options (car options-lists)]
              [result (system*/exit-code (find-executable-path "git")
                                         "apply"
                                         (append options (list (path->string patch-file))))])
         (if (= result 0)
-            #t
-            (try-patch-options patch-file (cdr options-lists) target-file)))))
+            (begin
+              (log-debug "Patch ~a: Successfully applied with options ~a" patch-id options)
+              #t)
+            (begin
+              (log-debug "Patch ~a: Failed with options ~a, trying next option set" patch-id options)
+              (try-patch-options patch-id patch-file (cdr options-lists) target-file))))))
 
 ;; @function revert-patch
 ;; @description Reverts a previously applied patch
+;; @param patch-id exact-nonnegative-integer? Patch identifier for logging
 ;; @param diff string? The diff content
 ;; @param target-file path-string? The file to unpatch
 ;; @returns boolean? Success or failure
-(define (revert-patch diff target-file)
-  (log-info "Reverting patch to ~a" target-file)
+(define (revert-patch patch-id diff target-file)
+  (log-info "Reverting patch ~a from ~a" patch-id target-file)
 
   (if (is-simplified-diff? diff)
       (let* ([lines (string-split diff "\n")]
@@ -571,7 +587,7 @@
                        [else line]))
                    lines)]
              [reversed-diff (string-join reversed-lines "\n")])
-        (log-debug "Reversed simplified diff for ~a:\n~a" target-file reversed-diff)
+        (log-debug "Patch ~a: Reversed simplified diff for ~a:\n~a" patch-id target-file reversed-diff)
         (apply-simplified-diff target-file reversed-diff))
 
       (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
@@ -582,6 +598,10 @@
                                          "--reverse"
                                          "--ignore-whitespace"
                                          (path->string patch-file))])
+
+          (if (= result 0)
+              (log-debug "Patch ~a: Successfully reverted using git apply --reverse" patch-id)
+              (log-error "Patch ~a: Failed to revert using git apply --reverse (exit code: ~a)" patch-id result))
 
           (when (file-exists? patch-file)
             (delete-file patch-file))
@@ -616,11 +636,13 @@
                                   (hasheq 'file target-file 'diff diff))))])
       (with-output-to-file PATCHES_CACHE_FILE (lambda () (write-json json-data)) #:exists 'replace))))
 
-(define (save-applied-patch conversation-file target-file diff)
+(define (save-applied-patch conversation-file target-file diff [patch-id #f])
   (let* ([key (path->string (simplify-path (path->complete-path conversation-file)))]
          [target-key (path->string (simplify-path (path->complete-path target-file)))]
          [patches (hash-ref applied-patches-cache key (lambda () (make-hash)))])
     (hash-set! patches target-key diff)
+    (when patch-id
+      (log-debug "Saved patch ~a for conversation ~a, target ~a" patch-id conversation-file target-file))
     (hash-set! applied-patches-cache key patches)
     (save-patches-cache)))
 
@@ -681,14 +703,15 @@
                 (log-info "Found ~a patches in the last patch-containing message of ~a."
                           (length diffs)
                           file-path)
-                (for ([diff-pair diffs])
-                  (let ([target-file (car diff-pair)]
-                        [diff-content (cdr diff-pair)])
-                    (if (apply-patch diff-content target-file)
+                (for ([diff-triple diffs])
+                  (let ([patch-id (first diff-triple)]
+                        [target-file (second diff-triple)]
+                        [diff-content (third diff-triple)])
+                    (if (apply-patch patch-id diff-content target-file)
                         (begin
-                          (log-info "Successfully applied patch to ~a" target-file)
-                          (save-applied-patch file-path target-file diff-content))
-                        (log-error "Failed to apply patch to ~a" target-file)))))))
+                          (log-info "Successfully applied patch ~a to ~a" patch-id target-file)
+                          (save-applied-patch file-path target-file diff-content patch-id))
+                        (log-error "Failed to apply patch ~a to ~a" patch-id target-file)))))))
         (log-info "No messages with patch delimiters found in ~a." file-path))))
 
 ;; @function revert-changes-from-conversation
@@ -761,14 +784,15 @@
     (void)) ; Early exit
 
   ;; 4. Determine which specific patches to attempt to revert.
-  (define patches-to-revert '()) ; List of (original-filepath-from-patch . diff-content)
+  (define patches-to-revert '()) ; List of (patch-id original-filepath-from-patch diff-content)
   (let ([normalized-target-arg-path
          (if target-file-arg
              (path->string (simplify-path (path->complete-path target-file-arg)))
              #f)])
     (for ([msg-patch (in-list diffs-from-last-message)])
-      (let ([msg-filepath (car msg-patch)] ; Original path string from patch
-            [msg-diff (cdr msg-patch)])
+      (let ([patch-id (first msg-patch)]
+            [msg-filepath (second msg-patch)] ; Original path string from patch
+            [msg-diff (third msg-patch)])
         (let ([normalized-msg-filepath
                (path->string (simplify-path (path->complete-path msg-filepath)))])
           (when (hash-has-key? cached-patches-for-conv normalized-msg-filepath)
@@ -776,7 +800,7 @@
               (when (string=? msg-diff cached-diff)
                 (when (or (not normalized-target-arg-path)
                           (equal? normalized-msg-filepath normalized-target-arg-path))
-                  (set! patches-to-revert (cons msg-patch patches-to-revert))))))))))
+                  (set! patches-to-revert (cons (list patch-id msg-filepath msg-diff) patches-to-revert))))))))))
 
   (set! patches-to-revert (reverse patches-to-revert)) ; Maintain original order from message
 
@@ -793,9 +817,10 @@
                (length patches-to-revert))
      (let ([any-reversion-failed? #f])
        (for ([patch-to-revert (in-list patches-to-revert)])
-         (let ([target-file-str (car patch-to-revert)]
-               [diff-content (cdr patch-to-revert)])
-           (if (revert-patch diff-content target-file-str)
+         (let ([patch-id (first patch-to-revert)]
+               [target-file-str (second patch-to-revert)]
+               [diff-content (third patch-to-revert)])
+           (if (revert-patch patch-id diff-content target-file-str)
                (begin
                  (log-info "Successfully reverted patch for ~a" target-file-str)
                  (let ([normalized-target-key
@@ -922,35 +947,40 @@
 
         (test-case "parse-patch: Update"
           (let* ([patch-text "##### Update: path/to/file.txt\n```diff\n-old\n+new\n```"]
-                 [parsed (parse-patch patch-text)])
+                 [parsed (parse-patch patch-text 1)])
+            (check-equal? (hash-ref parsed 'id) 1)
             (check-equal? (hash-ref parsed 'type) "Update")
             (check-equal? (hash-ref parsed 'filepath) "path/to/file.txt")
             (check-equal? (hash-ref parsed 'contents) "-old\n+new")))
 
         (test-case "parse-patch: Create with space in type"
           (let* ([patch-text "##### Create: new.txt\n```\ncontent\n```"]
-                 [parsed (parse-patch patch-text)])
+                 [parsed (parse-patch patch-text 2)])
+            (check-equal? (hash-ref parsed 'id) 2)
             (check-equal? (hash-ref parsed 'type) "Create")
             (check-equal? (hash-ref parsed 'filepath) "new.txt")
             (check-equal? (hash-ref parsed 'contents) "content")))
 
         (test-case "parse-patch: Delete with empty content block"
           (let* ([patch-text "##### Delete: old.txt\n```\n```"]
-                 [parsed (parse-patch patch-text)])
+                 [parsed (parse-patch patch-text 3)])
+            (check-equal? (hash-ref parsed 'id) 3)
             (check-equal? (hash-ref parsed 'type) "Delete")
             (check-equal? (hash-ref parsed 'filepath) "old.txt")
             (check-equal? (hash-ref parsed 'contents) "")))
 
         (test-case "parse-patch: missing header, content present"
           (let* ([patch-text "```\ncontent\n```"]
-                 [parsed (parse-patch patch-text)])
+                 [parsed (parse-patch patch-text 4)])
+            (check-equal? (hash-ref parsed 'id) 4)
             (check-false (hash-ref parsed 'type))
             (check-false (hash-ref parsed 'filepath))
             (check-equal? (hash-ref parsed 'contents) "content")))
 
         (test-case "parse-patch: header present, missing code block"
           (let* ([patch-text "##### Update: file.txt"]
-                 [parsed (parse-patch patch-text)])
+                 [parsed (parse-patch patch-text 5)])
+            (check-equal? (hash-ref parsed 'id) 5)
             (check-equal? (hash-ref parsed 'type) "Update")
             (check-equal? (hash-ref parsed 'filepath) "file.txt")
             (check-equal? (hash-ref parsed 'contents) ""))))
@@ -1060,25 +1090,25 @@
         #:after teardown-test-environment
 
         (test-case "convert-to-git-diff: Create"
-          (let* ([patch-hash (hash 'type "Create" 'filepath "a.txt" 'contents "Hello\nWorld")]
+          (let* ([patch-hash (hash 'id 1 'type "Create" 'filepath "a.txt" 'contents "Hello\nWorld")]
                  [diff (convert-to-git-diff patch-hash)])
             (check-regexp-match #px"new file mode" diff)
             (check-regexp-match #px"\\+Hello" diff)))
 
         (test-case "convert-to-git-diff: Delete (file exists)"
           (let* ([target-p (make-test-file "del.txt" "Line1\nLine2")]
-                 [patch-hash (hash 'type "Delete" 'filepath (path->string target-p) 'contents "")]
+                 [patch-hash (hash 'id 2 'type "Delete" 'filepath (path->string target-p) 'contents "")]
                  [diff (convert-to-git-diff patch-hash)])
             (check-regexp-match #px"deleted file mode" diff)
             (check-regexp-match #px"-Line1" diff)))
 
         (test-case "convert-to-git-diff: Delete (file non-existent)"
-          (let ([patch-hash (hash 'type "Delete" 'filepath "nonexistent_for_del.txt" 'contents "")])
+          (let ([patch-hash (hash 'id 3 'type "Delete" 'filepath "nonexistent_for_del.txt" 'contents "")])
             (check-exn exn:fail? (lambda () (convert-to-git-diff patch-hash)))))
 
         (test-case "convert-to-git-diff: Update (is simplified diff)"
           (let* ([content " context\n+new"]
-                 [patch-hash (hash 'type "Update" 'filepath "u.txt" 'contents content)])
+                 [patch-hash (hash 'id 4 'type "Update" 'filepath "u.txt" 'contents content)])
             (check-equal? (convert-to-git-diff patch-hash) content))))
 
       (test-suite "Cache Management"
