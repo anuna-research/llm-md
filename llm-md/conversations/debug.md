@@ -32,254 +32,180 @@ patch = true
 
 ### user >>> 
 
-Our multi agent conversation is not sending to the correct agent on subsequent messages;
+Your task is to fix these parser test failures;
 
-{{@chain-convo}}
+```
+anuna-01@Anunas-Mac-mini llm-md % raco test src/parser/parser.rkt 
+8 shift/reduce conflicts
+6 reduce/reduce conflicts
+raco test: (submod "src/parser/parser.rkt" test)
+msgs ((## user >>> Assistant
+ . User content
+) (## Assistant >>> Critic
+ . Agent response)) 
 
-The error seems to be in
+--------------------
+Parse agent chain
+ERROR
 
-{{@src.cli}}
+parse-agent-chain: Parser did not return an agent-chain struct
+--------------------
+--------------------
+Parse shell command in command block
+ERROR
 
-Follow our racket coding style
+length: contract violation
+  expected: list?
+  given: #<procedure:...rser-tools/yacc.rkt:352:14>
+--------------------
+--------------------
+Parse comments
+ERROR
+
+length: contract violation
+  expected: list?
+  given: #<procedure:...rser-tools/yacc.rkt:352:14>
+--------------------
+--------------------
+Parse shell command with variable
+ERROR
+
+length: contract violation
+  expected: list?
+  given: #<procedure:...rser-tools/yacc.rkt:352:14>
+--------------------
+--------------------
+Parse mixed content with shell command
+ERROR
+
+length: contract violation
+  expected: list?
+  given: #<procedure:...rser-tools/yacc.rkt:352:14>
+--------------------
+--------------------
+Parse multiple commands in one message
+ERROR
+
+length: contract violation
+  expected: list?
+  given: #<procedure:...rser-tools/yacc.rkt:352:14>
+--------------------
+--------------------
+Parse PATH token as text content
+ERROR
+
+length: contract violation
+  expected: list?
+  given: #<procedure:...rser-tools/yacc.rkt:352:14>
+--------------------
+7/9 test failures
+```
+
+
+here is our parser code;
+
+{{@src.parser}}
+
+and here is the diff between our old working code. 
+
+{{$ git diff -- src/parser/parser.rkt}}
+
+The modifications we've made should have only affected the error messages and logging.
+
+Follow our racket code style guide;
 
 {{@racket-guide}}
+
 
 
 ### Assistant >>>
 
 ```thinking
 
-The issue is that in multi-agent conversations, the second message to a different agent (e.g., `@sad-ai`) is still being routed to the first agent (`@joker`). Looking at the conversation flow:
+Looking at the test failures, I see several issues:
 
-1. User sends message to `@joker` - works correctly
-2. `@joker` responds - correct
-3. User sends message to `@sad-ai` - ERROR: still goes to `@joker`
+1. "Parse agent chain ERROR" - The parser did not return an agent-chain struct
+2. Multiple "length: contract violation" errors saying "expected: list? given: #<procedure:...rser-tools/yacc.rkt:352:14>"
 
-This is happening in the `process-llm-md-ast` function in `cli.rkt`. The issue seems to be that it only looks for the LAST agent-message in the AST and executes that chain, rather than processing subsequent messages correctly.
+The second error is very telling - it looks like the parser is returning a procedure instead of the expected parse result. This happens when the parser is called incorrectly.
 
-Let me examine the code more carefully:
+Looking at the diff, I can see the key change was adding an extra parameter to the parser functions:
+- `(define parse-result (agent-chain-parser lex))` became `(define parse-result (agent-chain-parser lex input-string))`
+- `(define parse-result (llm-md-parser lex))` became `(define parse-result (llm-md-parser lex content))`
 
-In `process-llm-md-ast`, around line 272-344, the logic is:
-1. Evaluate the entire document (builds initial conversation)
-2. Find the LAST agent-message in the AST
-3. Execute that agent's chain
+The issue is that the parser macro from parser-tools/yacc creates a parser that takes only a lexer function as its argument. When we change the parser definition to accept two parameters `(define (agent-chain-parser lex-func input-string) ...)`, we're creating a function that returns a parser, not calling the parser itself.
 
-But this doesn't handle the case where there are multiple agent messages that need to be processed sequentially. When a user adds a new message to a different agent in an ongoing conversation, the system should:
-1. Process all previous messages as context
-2. Route the new message to the correct agent
-
-The problem is in the logic that only processes the last agent-message AST, not considering that in a conversation file, we might have multiple agent interactions that need to be processed in order.
-
-Looking at the expected behavior from the example:
-- Line 37-39: User sends to @joker - works
-- Line 41-43: User sends to @sad-ai - should go to @sad-ai but goes to @joker
-
-I need to fix the logic to properly handle multi-agent conversations where different messages go to different agents.
-```
-
-Looking at the issue, the problem is in the `process-llm-md-ast` function in `cli.rkt`. Currently, it only processes the **last** agent-message in the AST, which causes subsequent messages to different agents to be incorrectly routed to the same agent.
-
-The issue is around lines 272-344 where it finds and executes only the last agent-message:
+So when we do `(agent-chain-parser lex input-string)`, we're getting back a parser procedure, not the parse result. The fix is to call that returned parser with the lexer:
 
 ```racket
-;; --- Stage 2: Identify and execute the chain of the LAST agent-message ---
-(define last-agent-message-ast
-  (for/last ([msg (reverse all-ast-messages)]
-             #:when (agent-message? msg))
-    msg))
+(define parse-result ((agent-chain-parser lex input-string)))
 ```
 
-This approach doesn't work for multi-agent conversations where different messages should go to different agents. Instead, we need to process agent messages in sequence, building up the conversation as we go.
+But actually, the better approach is to keep the parser as a single-argument function and use a closure to capture the input-string for error reporting.
+
+Let me fix this properly.
+```
+
+Looking at the test failures, I can see the issue. The parser functions are returning procedures instead of parse results because we changed them to accept two parameters. The `parser` macro from `parser-tools/yacc` creates a parser that takes only a lexer function as its argument.
+
+When we define `(define (agent-chain-parser lex-func input-string) ...)`, we're creating a function that returns a parser, not the parser itself. We need to fix this by properly invoking the returned parser.
 
 Here's the fix:
 
 #### -- Begin Patch --
-##### Update: ./src/cli.rkt
+##### Update: ./src/parser/parser.rkt
 ```diff
-     ;; --- Stage 1: Evaluate the entire document ---
-     (log-debug "; --- Stage 1: Evaluate the entire document ---")
-     ;; This builds the initial conversation AND returns the fully populated environment
-     (define-values (initial-conversation populated-env)
-       (evaluate-llm-md ast initial-env #:input-content splice-content))
+     (define (lex)
+       ((llm-md-lexer) input-port))
  
-     (log-debug "Initial conversation = ~a" initial-conversation)
+-    (define parse-result (agent-chain-parser lex input-string))
++    (define parse-result ((agent-chain-parser input-string) lex))
  
-     (log-info "Initial conversation built from document evaluation.")
-     (log-debug "Initial conversation messages: ~s" (conversation-messages initial-conversation))
-     (log-debug "Initial conversation system message: ~s"
-                (conversation-system-message initial-conversation))
-     ;; (log-debug "Populated environment from evaluation: ~a" initial-env)
- 
--    ;; --- Stage 2: Identify and execute the chain of the LAST agent-message ---
--    (log-info "Stage 2: Identify and execute the chain of the LAST agent-message")
-+    ;; --- Stage 2: Process agent messages in sequence ---
-+    (log-info "Stage 2: Process agent messages in sequence")
-     (define all-ast-messages (llm-md-file-messages ast))
--    (define last-agent-message-ast
--      (for/last ([msg (reverse all-ast-messages)]
--                 #:when (agent-message? msg))
--        msg))
-+    
-+    ;; Find all agent messages that need processing
-+    (define agent-messages 
-+      (filter agent-message? all-ast-messages))
- 
-     (log-debug "process-llm-md-ast: all-ast-messages count: ~a" (length all-ast-messages))
-     (log-debug "process-llm-md-ast: all-ast-messages types: ~a"
-                (map (lambda (msg)
-                       (cond
-                         [(agent-message? msg) 'agent-message]
-                         [(context-message? msg) 'context-message]
-                         [else 'unknown]))
-                     all-ast-messages))
- 
--    (log-debug "process-llm-md-ast: last-agent-message-ast found: ~a"
--               (if last-agent-message-ast "yes" "no"))
--    (when last-agent-message-ast
--      (log-debug "process-llm-md-ast: last-agent-message-ast is agent-message?: ~a"
--                 (agent-message? last-agent-message-ast)))
-+    (log-debug "process-llm-md-ast: found ~a agent messages" (length agent-messages))
- 
--    (if (not last-agent-message-ast)
--        ;; No agent messages, return the conversation as is
-+    (if (empty? agent-messages)
-+        ;; No agent messages, return the initial conversation
+     (if (agent-chain? parse-result)
          (begin
-           (log-debug "process-llm-md-ast: No agent messages found, returning initial conversation")
-           initial-conversation)
--        ;; Last message is an agent message. Execute its chain.
-+        ;; Process agent messages sequentially
-         (begin
--          (log-info "Last message is an agent message. Executing its chain.")
--          (let* ([chain-to-execute (agent-message-agent-chain last-agent-message-ast)]
--                 [chain-initial-content-ast (agent-message-content last-agent-message-ast)])
--
--            (log-debug "process-llm-md-ast: About to interpret content list")
--            ;; Use the populated-env for interpreting content
--            ;; TODO - should we not pass in the entire conversation? then decide if the agent should process it all, or just the last message?
--            (define chain-input
--              (interpret-content-list->string chain-initial-content-ast populated-env))
--            (log-debug "Chain to execute has ~a elements"
--                       (length (agent-chain-elements chain-to-execute)))
--
--            (log-debug "Chain input: ~a" chain-input)
--
--            (log-debug "process-llm-md-ast: About to execute agent chain")
--            ;; Execute the chain using the populated-env
--            (define chain-output (execute-agent-chain chain-to-execute chain-input populated-env))
--
--            (log-debug "process-llm-md-ast: Agent chain execution completed")
--
--            ;; Execute the chain using the populated-env
--            (let* ([response-role-raw
--                    (if (agent-chain? chain-to-execute)
--                        (let* ([elements (agent-chain-elements chain-to-execute)]
--                               [last-element-wrapper (if (pair? elements)
--                                                         (last elements)
--                                                         #f)]
--                               [last-element (if (list? last-element-wrapper)
--                                                 (car last-element-wrapper)
--                                                 last-element-wrapper)])
--                          (if (agent-element? last-element)
--                              (get-agent-role-from-spec (agent-element-agent last-element))
--                              "assistant"))
--                        "assistant")]
--                   [response-role (if (string=? response-role-raw "") "assistant" response-role-raw)])
--              (log-info "Agent chain execution complete. Output role: ~s" response-role)
--              (log-debug "Agent chain output (first 100 chars): ~a"
--                         (if (string? chain-output)
--                             (substring chain-output 0 (min 100 (string-length chain-output)))
--                             chain-output))
--
--              (make-conversation (append (conversation-messages initial-conversation)
--                                         (list (hash 'role response-role 'content chain-output)))
--                                 (conversation-system-message initial-conversation))))))))
-+          (log-info "Processing ~a agent messages sequentially" (length agent-messages))
-+          
-+          ;; Process each agent message in order, building up the conversation
-+          (let loop ([remaining-agent-messages agent-messages]
-+                     [current-conversation initial-conversation]
-+                     [processed-count 0])
-+            (if (empty? remaining-agent-messages)
-+                current-conversation
-+                (let* ([current-agent-msg (car remaining-agent-messages)]
-+                       [is-last-message? (empty? (cdr remaining-agent-messages))])
-+                  
-+                  ;; Only process the last agent message (others are already in the conversation)
-+                  (if (not is-last-message?)
-+                      ;; Skip non-last messages as they're already processed
-+                      (loop (cdr remaining-agent-messages) 
-+                            current-conversation 
-+                            (+ processed-count 1))
-+                      ;; Process the last agent message
-+                      (let* ([chain-to-execute (agent-message-agent-chain current-agent-msg)]
-+                             [chain-initial-content-ast (agent-message-content current-agent-msg)])
-+                        
-+                        (log-info "Processing agent message ~a of ~a" 
-+                                  (+ processed-count 1) 
-+                                  (length agent-messages))
-+                        (log-debug "process-llm-md-ast: About to interpret content list")
-+                        
-+                        ;; Use the populated-env for interpreting content
-+                        (define chain-input
-+                          (interpret-content-list->string chain-initial-content-ast populated-env))
-+                        (log-debug "Chain to execute has ~a elements"
-+                                   (length (agent-chain-elements chain-to-execute)))
-+                        
-+                        (log-debug "Chain input: ~a" chain-input)
-+                        
-+                        (log-debug "process-llm-md-ast: About to execute agent chain")
-+                        ;; Execute the chain using the populated-env
-+                        (define chain-output 
-+                          (execute-agent-chain chain-to-execute chain-input populated-env))
-+                        
-+                        (log-debug "process-llm-md-ast: Agent chain execution completed")
-+                        
-+                        ;; Get the response role from the chain
-+                        (let* ([response-role-raw
-+                                (if (agent-chain? chain-to-execute)
-+                                    (let* ([elements (agent-chain-elements chain-to-execute)]
-+                                           [last-element-wrapper (if (pair? elements)
-+                                                                     (last elements)
-+                                                                     #f)]
-+                                           [last-element (if (list? last-element-wrapper)
-+                                                             (car last-element-wrapper)
-+                                                             last-element-wrapper)])
-+                                      (if (agent-element? last-element)
-+                                          (get-agent-role-from-spec (agent-element-agent last-element))
-+                                          "assistant"))
-+                                    "assistant")]
-+                               [response-role (if (string=? response-role-raw "") 
-+                                                  "assistant" 
-+                                                  response-role-raw)])
-+                          
-+                          (log-info "Agent chain execution complete. Output role: ~s" response-role)
-+                          (log-debug "Agent chain output (first 100 chars): ~a"
-+                                     (if (string? chain-output)
-+                                         (substring chain-output 0 
-+                                                    (min 100 (string-length chain-output)))
-+                                         chain-output))
-+                          
-+                          ;; Create updated conversation with the new response
-+                          (define updated-conv
-+                            (make-conversation 
-+                             (append (conversation-messages current-conversation)
-+                                     (list (hash 'role response-role 'content chain-output)))
-+                             (conversation-system-message current-conversation)))
-+                          
-+                          ;; Continue with remaining messages
-+                          (loop (cdr remaining-agent-messages) 
-+                                updated-conv 
-+                                (+ processed-count 1))))))))))
 ```
 #### -- End Patch --
 
-This fix changes the logic to:
-1. Find all agent messages in the AST
-2. Process only the last one (since previous ones should already be in the conversation from the file)
-3. Execute the correct agent chain for each message
+#### -- Begin Patch --
+##### Update: ./src/parser/parser.rkt
+```diff
+-    (define parse-result (llm-md-parser lex content))
++    (define parse-result ((llm-md-parser content) lex))
+     
+     (log-debug "Successfully parsed user message content with ~a items" (length parse-result))
+     parse-result))
+```
+#### -- End Patch --
 
-The key insight is that when processing a conversation file with multiple agent interactions, we only need to process the last agent message that doesn't have a response yet. The previous agent messages and their responses are already part of the conversation history from parsing the file.
+#### -- Begin Patch --
+##### Update: ./src/parser/parser.rkt
+```diff
+           (log-error "Parser did not return an agent-chain struct")
+           (error 'parse-agent-chain "Parser did not return an agent-chain struct")))))
+ 
+-(define (agent-chain-parser lex-func input-string)
++(define (agent-chain-parser input-string)
+   (parser
+    (start agent-chain)
+    (end EOF)
+```
+#### -- End Patch --
+
+#### -- Begin Patch --
+##### Update: ./src/parser/parser.rkt
+```diff
+     (log-debug "Successfully parsed user message content with ~a items" (length parse-result))
+     parse-result))
+ 
+-(define (llm-md-parser lex-func input-string)
++(define (llm-md-parser input-string)
+   (parser
+    (start user-message-content)
+    (end EOF)
+```
+#### -- End Patch --
+
+The key insight is that the `parser` macro creates a parser function that takes a lexer as its argument. By wrapping it in a function that takes `input-string`, we create a closure that captures the input string for error reporting while still returning a parser that can be called with the lexer.
 
 ### user >>>
 

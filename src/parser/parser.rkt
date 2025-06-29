@@ -37,40 +37,66 @@
   (port-count-lines! input-port)
   (define start-pos (file-position input-port))
 
-  ;; Split input into messages
-  (define messages (split-into-messages input-port))
+  (log-debug "Starting parse-llm-md")
 
-  ;; Parse each message according to its type
-  (define parsed-messages
-    (for/list ([msg (in-list messages)])
-      (define header (car msg))
-      (define content (cdr msg))
-      (define msg-type (classify-message-type header))
+  (with-handlers ([exn:fail:llm-md? (λ (e)
+                                      (log-error "LLM-MD parse error: ~a" (exn-message e))
+                                      (raise e))]
+                  [exn:fail? (λ (e)
+                               (log-error "General parse error: ~a" (exn-message e))
+                               (raise e))])
 
-      (case msg-type
-        [(context) (parse-context-message content)]
-        [(user)
-         (define agent-chain (parse-agent-chain header))
-         (agent-message agent-chain (parse-user-message-content content))]
-        [(agent)
-         (define agent-chain (parse-agent-chain header))
-         (agent-message agent-chain (list (text-content content)))]
-        [else
-         (agent-message (agent-chain (list (agent-element (agent (agent-id "unknown")) #f #f)))
-                        (list (text-content content)))])))
+    ;; Split input into messages
+    (define messages (split-into-messages input-port))
+    (log-debug "Split into ~a messages" (length messages))
 
-  (define end-pos (file-position input-port))
-  (values (llm-md-file parsed-messages) start-pos end-pos))
+    ;; Parse each message according to its type
+    (define parsed-messages
+      (for/list ([msg (in-list messages)]
+                 [msg-index (in-naturals 1)])
+        (define header (car msg))
+        (define content (cdr msg))
+        (define msg-type (classify-message-type header))
+
+        (log-debug "Parsing message ~a of type ~a" msg-index msg-type)
+
+        (with-handlers ([exn:fail?
+                         (λ (e)
+                           (log-error "Error parsing message ~a (type: ~a): ~a"
+                                      msg-index
+                                      msg-type
+                                      (exn-message e))
+                           (log-error "Message header: ~s" header)
+                           (log-error "Message content (first 200 chars): ~s"
+                                      (substring content 0 (min 200 (string-length content))))
+                           (raise e))])
+
+          (case msg-type
+            [(context) (parse-context-message content)]
+            [(user)
+             (define agent-chain (parse-agent-chain header))
+             (agent-message agent-chain (parse-user-message-content content))]
+            [(agent)
+             (define agent-chain (parse-agent-chain header))
+             (agent-message agent-chain (list (text-content content)))]
+            [else
+             (log-warning "Unknown message type, treating as agent message: ~a" msg-type)
+             (agent-message (agent-chain (list (agent-element (agent (agent-id "unknown")) #f #f)))
+                            (list (text-content content)))]))))
+
+    (define end-pos (file-position input-port))
+    (log-debug "Successfully parsed LLM-MD file")
+    (values (llm-md-file parsed-messages) start-pos end-pos)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Message Splitter
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; Split the input into individual messages
-
 (define (split-into-messages input-port)
   ;; Read the entire file content
   (define content (port->string input-port))
+  (log-debug "Read file content, length: ~a characters" (string-length content))
 
   ;; Reset port position to the beginning if possible
   (when (file-position input-port)
@@ -93,10 +119,13 @@
 
   ;; Combine and sort all header positions
   (define all-positions (sort (append header-positions context-positions) < #:key car))
+  (log-debug "Found ~a message headers" (length all-positions))
 
   ;; If no headers found, return entire content as a single message
   (if (null? all-positions)
-      (list (cons "" content))
+      (begin
+        (log-debug "No message headers found, treating as single message")
+        (list (cons "" content)))
 
       ;; Extract header and message pairs
       (let loop ([positions all-positions]
@@ -162,14 +191,39 @@
 (define (parse-context-message content)
   (log-debug "parse-context-message: Received content (first 200 chars): ~s"
              (substring content 0 (min 200 (string-length content))))
+
+  ;; Helper to find line and column from string position
+  (define (position->line-col str pos)
+    (define lines (string-split str "\n" #:trim? #f))
+    (let loop ([line-num 1]
+               [current-pos 0]
+               [lines lines])
+      (cond
+        [(null? lines) (values line-num 1)]
+        [(> (+ current-pos (string-length (car lines))) pos)
+         (values line-num (+ 1 (- pos current-pos)))]
+        [else (loop (+ line-num 1) (+ current-pos (string-length (car lines)) 1) (cdr lines))])))
+
   (with-handlers
-      ([exn:fail?
-        (λ (e)
-          (log-error
-           "TOML parse error in parse-context-message: ~a\nProblematic TOML Content was (first 500 chars): ~s"
-           (exn-message e)
-           (substring content 0 (min 500 (string-length content))))
-          (context-message (hash)))])
+      ([exn:fail? (λ (e)
+                    ;; Extract line information from TOML error if available
+                    (define error-msg (exn-message e))
+                    (define lines (string-split content "\n"))
+
+                    ;; Try to extract line number from TOML error message
+                    (define line-match (regexp-match #rx"at ([0-9]+):([0-9]+)" error-msg))
+                    (when line-match
+                      (let ([line-num (string->number (cadr line-match))]
+                            [col-num (string->number (caddr line-match))])
+                        (when (and line-num (> line-num 0) (<= line-num (length lines)))
+                          (define error-line (list-ref lines (- line-num 1)))
+                          (log-error "Error on line ~a: ~s" line-num error-line)
+                          (log-error "~a~a^"
+                                     (make-string (+ 14 col-num) #\space) ; "Error on line N: " offset
+                                     (make-string (max 0 (- col-num 1)) #\space)))))
+
+                    (log-error "TOML parse error in parse-context-message: ~a" (exn-message e))
+                    (context-message (hash)))])
     (define toml-string
       (string-join (map (λ (line) (string-trim line)) (string-split content "\n")) "\n"))
     (log-debug "parse-context-message: Processed TOML string for parsing (first 200): ~s"
@@ -218,29 +272,46 @@
            (regexp-match* agent-regex (string-trim text)))))
 
 (define (parse-agent-chain header)
-  ;; Now parse the chain part
-  (define chain-part
-    (if (regexp-match? #rx"###" header)
-        (let ([matches (regexp-match #rx"###\\s*(.*?)\\s*$" header)])
-          (if (and matches (>= (length matches) 2))
-              (string-trim (cadr matches))
-              ""))
-        header))
+  (log-debug "Parsing agent chain from header: ~s" header)
 
-  (define input-port (open-input-string chain-part))
-  (port-count-lines! input-port)
-  (define start-pos (file-position input-port))
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "Error parsing agent chain from header: ~s" header)
+                               (log-error "Agent chain parse error: ~a" (exn-message e))
+                               (raise e))])
 
-  (define (lex)
-    ((llm-md-lexer) input-port))
+    ;; Now parse the chain part
+    (define chain-part
+      (if (regexp-match? #rx"###" header)
+          (let ([matches (regexp-match #rx"###\\s*(.*?)\\s*$" header)])
+            (if (and matches (>= (length matches) 2))
+                (string-trim (cadr matches))
+                ""))
+          header))
 
-  (define parse-result (agent-chain-parser lex))
+    (log-debug "Extracted chain part: ~s" chain-part)
 
-  (if (agent-chain? parse-result)
-      parse-result
-      (error 'parse-agent-chain "Parser did not return an agent-chain struct")))
+    (define input-port (open-input-string chain-part))
+    (port-count-lines! input-port)
+    (define start-pos (file-position input-port))
 
-(define agent-chain-parser
+    ;; Store the input string for error reporting
+    (define input-string chain-part)
+
+    (define (lex)
+      ((llm-md-lexer) input-port))
+
+    (define parse-result ((agent-chain-parser input-string) lex))
+
+    (if (agent-chain? parse-result)
+        (begin
+          (log-debug "Successfully parsed agent chain with ~a elements"
+                     (length (agent-chain-elements parse-result)))
+          parse-result)
+        (begin
+          (log-error "Parser did not return an agent-chain struct")
+          (error 'parse-agent-chain "Parser did not return an agent-chain struct")))))
+
+(define (agent-chain-parser input-string)
   (parser
    (start agent-chain)
    (end EOF)
@@ -259,11 +330,19 @@
             (define column-number (position-col start-pos))
 
             ;; Log the error through our logging system
-            (log-error "Parse error at line ~a, column ~a: Unexpected ~a '~a'"
+            (log-error "Agent chain parse error at line ~a, column ~a: Unexpected ~a '~a'"
                        line-number
                        column-number
                        tok-name
                        tok-value)
+
+            ;; Extract and display the error line
+            (define lines (string-split input-string "\n"))
+            (when (and (> line-number 0) (<= line-number (length lines)))
+              (define error-line (list-ref lines (- line-number 1)))
+              (log-error "Error line: ~s" error-line)
+              (when (> column-number 0)
+                (log-error "~a^" (make-string (- column-number 1) #\space))))
 
             ;; Add suggestion based on token type
             (log-info "Suggestion: ~a"
@@ -284,15 +363,16 @@
                                    (position-offset start-pos)
                                    (- (position-offset end-pos) (position-offset start-pos)))))
 
-            (raise (make-exn:fail:llm-md (format "Parse error at line ~a, column ~a: Unexpected ~a"
-                                                 line-number
-                                                 column-number
-                                                 tok-name)
-                                         (current-continuation-marks)
-                                         (list stx)
-                                         tok-value
-                                         start-pos
-                                         end-pos))))
+            (raise (make-exn:fail:llm-md
+                    (format "Agent chain parse error at line ~a, column ~a: Unexpected ~a"
+                            line-number
+                            column-number
+                            tok-name)
+                    (current-continuation-marks)
+                    (list stx)
+                    tok-value
+                    start-pos
+                    end-pos))))
    ;; Grammar rules.
    (grammar
     (agent-chain [(agent-elements) (agent-chain $1)]
@@ -347,21 +427,34 @@
   (text-content token-str))
 
 (define (parse-user-message-content content)
-  ;; Ensure that line counting is enabled on the input port.
-  (define input-port (open-input-string content))
-  (port-count-lines! input-port)
-  (define start-pos (file-position input-port))
+  (log-debug "Parsing user message content (length: ~a)" (string-length content))
 
-  ;; Create a lexer function that closes over the input-port
-  (define (lex)
-    ((llm-md-lexer) input-port))
+  (with-handlers ([exn:fail:llm-md? (λ (e)
+                                      (log-error "LLM-MD user content parse error: ~a"
+                                                 (exn-message e))
+                                      (raise e))]
+                  [exn:fail? (λ (e)
+                               (log-error "General user content parse error: ~a" (exn-message e))
+                               (log-error "Problematic content (first 500 chars): ~s"
+                                          (substring content 0 (min 500 (string-length content))))
+                               (raise e))])
 
-  ;; Parse the input using the LLM-MD parser.
-  (define parse-result (llm-md-parser lex))
+    ;; Ensure that line counting is enabled on the input port.
+    (define input-port (open-input-string content))
+    (port-count-lines! input-port)
+    (define start-pos (file-position input-port))
 
-  parse-result)
+    ;; Create a lexer function that closes over the input-port
+    (define (lex)
+      ((llm-md-lexer) input-port))
 
-(define llm-md-parser
+    ;; Parse the input using the LLM-MD parser.
+    (define parse-result ((llm-md-parser content) lex))
+
+    (log-debug "Successfully parsed user message content with ~a items" (length parse-result))
+    parse-result))
+
+(define (llm-md-parser input-string)
   (parser
    (start user-message-content)
    (end EOF)
@@ -375,19 +468,45 @@
     (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
       (define line-number (position-line start-pos))
       (define column-number (position-col start-pos))
+
+      ;; Log the error immediately
+      (log-error "User message parse error at line ~a, column ~a: Unexpected token '~a' (type: ~a)"
+                 line-number
+                 column-number
+                 tok-value
+                 tok-name)
+
+      ;; Extract and display the error line
+      (define lines (string-split input-string "\n"))
+
+      (when (and (> line-number 0) (<= line-number (length lines)))
+        (define error-line (list-ref lines (- line-number 1)))
+        (log-error "Error line: ~s" error-line)
+        (when (> column-number 0)
+          (log-error "~a^" (make-string (- column-number 1) #\space))))
+
+      ;; Log additional context
+      (log-error "Parse stack: ~a" (format-stack stack))
+
+      ;; Add helpful suggestions based on token type
+      (log-info "Parse suggestion: ~a"
+                (case tok-name
+                  [(EOF) "Unexpected end of input - check for unclosed brackets, commands, or quotes"]
+                  [(RIGHT-PAREN LEFT-PAREN) "Check for mismatched parentheses in links or commands"]
+                  [(COMMAND-START COMMAND-END) "Check for mismatched {{ }} command delimiters"]
+                  [(LINK-START LINK-END) "Check for incomplete link format: [text](url)"]
+                  [(IMAGE-START) "Check for incomplete image format: ![alt](url)"]
+                  [(STRING-DELIMITER) "Check for unclosed quotes"]
+                  [(ESCAPED-TEXT) "Check for unclosed ``` escaped text blocks"]
+                  [else "Verify syntax near this position"]))
+
       (define error-msg
-        (format
-         "Parse error at line ~a, column ~a:
-              Token: '~a'
-              Type: ~a
-              Position: ~a
-              Stack: ~a"
-         line-number
-         column-number
-         tok-value
-         tok-name
-         start-pos
-         (format-stack stack)))
+        (format "User message parse error at line ~a, column ~a: Unexpected token '~a' (type: ~a)"
+                line-number
+                column-number
+                tok-value
+                tok-name))
+
       (define stx
         (datum->syntax #f
                        tok-value
@@ -396,6 +515,7 @@
                              column-number
                              (position-offset start-pos)
                              (- (position-offset end-pos) (position-offset start-pos)))))
+
       (raise (make-exn:fail:llm-md error-msg
                                    (current-continuation-marks)
                                    (list stx)

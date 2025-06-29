@@ -59,9 +59,12 @@
   (unless (file-exists? file-path)
     (raise-user-error 'validate-llm-md "File does not exist: ~a" file-path))
 
-  (log-info (format "Validating syntax of file: ~a" file-path))
-  (with-handlers ([exn:fail? (λ (e)
-                               (log-error "Syntax validation failed. Error: ~a" (exn-message e))
+  (log-info "Validating syntax of file: ~a" file-path)
+  (with-handlers ([exn:fail:llm-md? (λ (e)
+                                      (log-error "LLM-MD syntax error: ~a" (exn-message e))
+                                      #f)]
+                  [exn:fail? (λ (e)
+                               (log-error "General syntax validation error: ~a" (exn-message e))
                                #f)])
     (with-input-from-file
      file-path
@@ -184,8 +187,11 @@
     (raise-user-error 'parse-and-print-llm-md "File does not exist: ~a" file-path))
 
   (log-info "Parsing file: ~a" file-path)
-  (with-handlers ([exn:fail? (λ (e)
-                               (log-error "Error parsing file: ~a\n" (exn-message e))
+  (with-handlers ([exn:fail:llm-md? (λ (e)
+                                      (log-error "LLM-MD parse error: ~a" (exn-message e))
+                                      (raise e))]
+                  [exn:fail? (λ (e)
+                               (log-error "General parse error: ~a" (exn-message e))
                                (raise e))])
     (with-input-from-file
      file-path
