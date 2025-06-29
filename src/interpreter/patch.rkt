@@ -20,9 +20,9 @@
          "fix-diff.rkt"
          "fuzzy-match.rkt")
 
-(provide (contract-out [apply-changes-from-conversation (-> path-string? void?)]
+(provide (contract-out [apply-changes-from-conversation (-> path-string? (values exact-nonnegative-integer? exact-nonnegative-integer?))]
                        [revert-changes-from-conversation
-                        (->* (path-string?) ((or/c path-string? #f)) void?)]
+                        (->* (path-string?) ((or/c path-string? #f)) (values exact-nonnegative-integer? exact-nonnegative-integer?))]
                        [patch-mode? (parameter/c boolean?)]
                        [fuzzy-patch? (parameter/c boolean?)]
                        [clear-patches-cache! (-> void?)]
@@ -522,8 +522,6 @@
 ;; @param target-file path-string? The file to patch
 ;; @returns boolean? Success or failure
 (define (apply-patch patch-id diff target-file)
-  (log-info "Applying patch ~a to ~a" patch-id target-file)
-
   (if (is-simplified-diff? diff)
       (begin
         (log-debug "Patch ~a: Detected simplified diff format" patch-id)
@@ -575,8 +573,6 @@
 ;; @param target-file path-string? The file to unpatch
 ;; @returns boolean? Success or failure
 (define (revert-patch patch-id diff target-file)
-  (log-info "Reverting patch ~a from ~a" patch-id target-file)
-
   (if (is-simplified-diff? diff)
       (let* ([lines (string-split diff "\n")]
              [reversed-lines
@@ -666,11 +662,15 @@
 ;; @function apply-changes-from-conversation
 ;; @description Extracts and applies patches from conversation
 ;; @param file-path path-string? The conversation file
-;; @returns void?
+;; @returns (values exact-nonnegative-integer? exact-nonnegative-integer?) (successful-count failed-count)
 (define (apply-changes-from-conversation file-path)
   (log-info "Applying changes from conversation: ~a" file-path)
 
   (define ast #f)
+  (define successful-patches 0)
+  (define failed-patches 0)
+  (define patch-results '()) ; List of (patch-id target-file success? error-msg)
+  
   (with-handlers ([exn:fail?
                    (lambda (e)
                      (log-error "Failed to parse conversation file ~a: ~a" file-path (exn-message e))
@@ -683,7 +683,7 @@
 
   (unless ast
     (log-error "Could not parse AST for ~a. Cannot apply changes." file-path)
-    (void)) ; Early exit
+    (values 0 1)) ; Early exit with failure count
 
   (let* ([messages (if ast ; Ensure ast is not #f
                        (filter (lambda (msg) (not (context-message? msg))) (llm-md-file-messages ast))
@@ -697,22 +697,80 @@
     (if patch-message-text
         (let ([diffs (extract-diffs-from-message patch-message-text)])
           (if (null? diffs)
-              (log-info "No valid patches found in the last patch-containing message of ~a."
-                        file-path)
               (begin
-                (log-info "Found ~a patches in the last patch-containing message of ~a."
+                (log-info "No valid patches found in the last patch-containing message of ~a." file-path)
+              (displayln "No valid patches found in the conversation.")
+                (values 0 0))
+              (begin
+                (log-info "Found ~a patch(es) in the last patch-containing message of ~a."
                           (length diffs)
                           file-path)
+                
                 (for ([diff-triple diffs])
                   (let ([patch-id (first diff-triple)]
                         [target-file (second diff-triple)]
                         [diff-content (third diff-triple)])
+                    (log-info "Applying patch ~a to ~a..." patch-id target-file)
                     (if (apply-patch patch-id diff-content target-file)
                         (begin
-                          (log-info "Successfully applied patch ~a to ~a" patch-id target-file)
+                          (log-info "SUCCESS: Patch ~a applied to ~a" patch-id target-file)
+                          (displayln (format "✓ Successfully applied patch ~a to ~a" patch-id target-file))
+                          (set! successful-patches (add1 successful-patches))
+                          (set! patch-results (cons (list patch-id target-file #t #f) patch-results))
                           (save-applied-patch file-path target-file diff-content patch-id))
-                        (log-error "Failed to apply patch ~a to ~a" patch-id target-file)))))))
-        (log-info "No messages with patch delimiters found in ~a." file-path))))
+                        (begin
+                          (log-error "FAILED: Could not apply patch ~a to ~a" patch-id target-file)
+                          (eprintf "✗ Failed to apply patch ~a to ~a\n" patch-id target-file)
+                          (set! failed-patches (add1 failed-patches))
+                          (set! patch-results (cons (list patch-id target-file #f "Patch application failed") patch-results))))))
+                
+                ;; Print summary
+                (displayln "")
+                (displayln "=== PATCH SUMMARY ===")
+                (displayln (format "Total patches: ~a" (length diffs)))
+                (displayln (format "Successful: ~a" successful-patches))
+                (displayln (format "Failed: ~a" failed-patches))
+                
+                (when (> failed-patches 0)
+                  (displayln "")
+                  (displayln "FAILED PATCHES:")
+                  (for ([result (reverse patch-results)])
+                    (let ([patch-id (first result)]
+                          [target-file (second result)]
+                          [success? (third result)]
+                          [error-msg (fourth result)])
+                      (when (not success?)
+                        (displayln (format "  - Patch ~a for ~a: ~a" patch-id target-file error-msg))))))
+                
+                (when (> successful-patches 0)
+                  (displayln "")
+                  (displayln "SUCCESSFUL PATCHES:")
+                  (for ([result (reverse patch-results)])
+                    (let ([patch-id (first result)]
+                          [target-file (second result)]
+                          [success? (third result)])
+                      (when success?
+                        (displayln (format "  - Patch ~a applied to ~a" patch-id target-file))))))
+                
+                (displayln "=====================")
+                
+                ;; Display clear final status
+                (cond
+                  [(= failed-patches 0)
+                   (displayln "")
+                   (displayln "✓ All patches applied successfully!")]
+                  [(= successful-patches 0)
+                   (displayln "")
+                   (eprintf "✗ All patches failed to apply.\n")]
+                  [else
+                   (displayln "")
+                   (eprintf "⚠ Some patches failed. Please review the errors above.\n")])
+                
+                (values successful-patches failed-patches))))
+         (begin
+           (log-info "No messages with patch delimiters found in ~a." file-path)
+           (displayln "No patches found in the conversation.")
+           (values 0 0)))))
 
 ;; @function revert-changes-from-conversation
 ;; @description Reverts patches applied from a conversation.
@@ -720,13 +778,17 @@
 ;;              in the conversation file's current state and match a cached (applied) patch.
 ;; @param file-path path-string? The conversation file
 ;; @param target-file-arg (or/c path-string? #f) Optional specific file to revert
-;; @returns void?
+;; @returns (values exact-nonnegative-integer? exact-nonnegative-integer?) (successful-reverts failed-reverts)
 (define (revert-changes-from-conversation file-path [target-file-arg #f])
   (log-info "Reverting changes from conversation: ~a~a"
             file-path
             (if target-file-arg
                 (format " (for target: ~a)" target-file-arg)
                 ""))
+  (define successful-reverts 0)
+  (define failed-reverts 0)
+  (define revert-results '()) ; List of (patch-id target-file success? error-msg)
+
 
   ;; 1. Parse the conversation file and find the text of the last message containing patches.
   (define ast-value #f)
@@ -744,7 +806,7 @@
 
   (unless ast-value
     (log-error "Could not parse AST for ~a. Cannot determine patches to revert." file-path)
-    (void)) ; Early exit
+    (values 0 1)) ; Early exit
 
   (define last-patch-message-text
     (let ([messages (if ast-value ; Ensure ast-value is not #f before accessing
@@ -753,7 +815,7 @@
                         '())])
       (if (null? messages)
           (begin
-            (log-debug "No messages found in parsed AST for ~a" file-path)
+            (log-info "No messages found in parsed AST for ~a" file-path)
             #f)
           (for/first ([msg (reverse messages)]
                       #:when (let ([text (extract-text-from-message msg)])
@@ -761,19 +823,17 @@
             (extract-text-from-message msg)))))
 
   (unless last-patch-message-text
-    (log-info
-     "No messages with patch delimiters found in the current state of ~a. Nothing to revert based on last message."
-     file-path)
-    (void)) ; Early exit
+    (log-info "No messages with patch delimiters found in the current state of ~a. Nothing to revert based on last message."
+              file-path)
+    (values 0 0)) ; Early exit
 
   ;; 2. Extract diffs (filepath . diff-content) from this last message.
   (define diffs-from-last-message (extract-diffs-from-message last-patch-message-text))
 
   (when (null? diffs-from-last-message)
-    (log-info
-     "The last message with patch delimiters in ~a contained no valid/parsable patches. Nothing to revert."
-     file-path)
-    (void)) ; Early exit
+    (log-info "The last message with patch delimiters in ~a contained no valid/parsable patches. Nothing to revert."
+              file-path)
+    (values 0 0)) ; Early exit
 
   ;; 3. Load all patches currently cached as applied for this conversation.
   (define cached-patches-for-conv
@@ -781,7 +841,7 @@
 
   (when (hash-empty? cached-patches-for-conv)
     (log-info "No patches are currently cached as applied for ~a. Nothing to revert." file-path)
-    (void)) ; Early exit
+    (values 0 0)) ; Early exit
 
   ;; 4. Determine which specific patches to attempt to revert.
   (define patches-to-revert '()) ; List of (patch-id original-filepath-from-patch diff-content)
@@ -806,29 +866,37 @@
 
   (cond
     [(null? patches-to-revert)
-     (log-info
-      "No patches from the last message in ~a matched currently applied/cached patches~a. Nothing to revert."
-      file-path
-      (if target-file-arg
-          (format " for target file ~a" target-file-arg)
-          ""))]
+     (log-info "No patches from the last message in ~a matched currently applied/cached patches~a. Nothing to revert."
+               file-path
+               (if target-file-arg
+                   (format " for target file ~a" target-file-arg)
+                   ""))
+     (displayln (format "No patches found to revert~a."
+                        (if target-file-arg
+                            (format " for target file ~a" target-file-arg)
+                            "")))
+     (values 0 0)]
     [else
      (log-info "Found ~a patch(es) from the last message matching cache to attempt reverting."
                (length patches-to-revert))
-     (let ([any-reversion-failed? #f])
+     
        (for ([patch-to-revert (in-list patches-to-revert)])
          (let ([patch-id (first patch-to-revert)]
                [target-file-str (second patch-to-revert)]
                [diff-content (third patch-to-revert)])
+           (log-info "Reverting patch ~a from ~a..." patch-id target-file-str)
            (if (revert-patch patch-id diff-content target-file-str)
                (begin
-                 (log-info "Successfully reverted patch for ~a" target-file-str)
+                 (log-info "SUCCESS")
+                 (set! successful-reverts (add1 successful-reverts))
+                 (set! revert-results (cons (list patch-id target-file-str #t #f) revert-results))
                  (let ([normalized-target-key
                         (path->string (simplify-path (path->complete-path target-file-str)))])
                    (hash-remove! cached-patches-for-conv normalized-target-key)))
                (begin
-                 (log-error "Failed to revert patch for ~a" target-file-str)
-                 (set! any-reversion-failed? #t)))))
+                 (log-error "FAILED")
+                 (set! failed-reverts (add1 failed-reverts))
+                 (set! revert-results (cons (list patch-id target-file-str #f "Revert operation failed") revert-results))))))
 
        (let ([conversation-key (path->string (simplify-path (path->complete-path file-path)))])
          (if (hash-empty? cached-patches-for-conv)
@@ -836,10 +904,53 @@
              (hash-set! applied-patches-cache conversation-key cached-patches-for-conv)))
        (save-patches-cache)
 
-       (when any-reversion-failed?
-         (log-debug
-          "One or more patches could not be reverted. The cache may reflect a partially reverted state for ~a."
-          file-path)))]))
+       ;; Print summary
+       (displayln "")
+       (displayln "=== REVERT SUMMARY ===")
+       (displayln (format "Total patches attempted: ~a" (length patches-to-revert)))
+       (displayln (format "Successfully reverted: ~a" successful-reverts))
+       (displayln (format "Failed to revert: ~a" failed-reverts))
+       
+       (when (> failed-reverts 0)
+         (displayln "")
+         (displayln "FAILED REVERTS:")
+         (for ([result (reverse revert-results)])
+           (let ([patch-id (first result)]
+                 [target-file (second result)]
+                 [success? (third result)]
+                 [error-msg (fourth result)])
+             (when (not success?)
+               (displayln (format "  - Patch ~a for ~a: ~a" patch-id target-file error-msg))))))
+       
+       (when (> successful-reverts 0)
+         (displayln "")
+         (displayln "SUCCESSFUL REVERTS:")
+         (for ([result (reverse revert-results)])
+           (let ([patch-id (first result)]
+                 [target-file (second result)]
+                 [success? (third result)])
+             (when success?
+               (displayln (format "  - Patch ~a reverted from ~a" patch-id target-file))))))
+       
+       (displayln "=====================")
+       
+       ;; Display clear final status
+       (cond
+         [(= failed-reverts 0)
+          (displayln "")
+          (displayln "✓ All patches reverted successfully!")]
+         [(= successful-reverts 0)
+          (displayln "")
+          (eprintf "✗ All patches failed to revert.\n")]
+         [else
+          (displayln "")
+          (eprintf "⚠ Some patches failed to revert. Please review the errors above.\n")])
+       
+       (when (> failed-reverts 0)
+         (log-warning "One or more patches could not be reverted. The cache may reflect a partially reverted state for ~a."
+                      file-path))
+       
+       (values successful-reverts failed-reverts)]))
 
 ;; Load cache at startup
 (load-patches-cache)

@@ -767,13 +767,29 @@
                             (when use-fuzzy-patch?
                               (fuzzy-patch? #t))
                             (when input-file
-                              (apply-changes-from-conversation input-file))]
+                              (let-values ([(successful failed) (apply-changes-from-conversation input-file)])
+                                (cond
+                                  [(and (= successful 0) (= failed 0))
+                                   ;; No patches found
+                                   (exit 0)]
+                                  [(> failed 0)
+                                   ;; Some patches failed
+                                   (exit 1)]
+                                  [else
+                                   ;; All patches succeeded
+                                   (exit 0)])))]
                            [(revert)
                             (when use-fuzzy-patch?
                               (fuzzy-patch? #t))
                             (if (and (pair? remaining-args) (file-exists? (car remaining-args)))
-                                (revert-changes-from-conversation input-file (car remaining-args))
-                                (revert-changes-from-conversation input-file))]
+                                (let-values ([(successful failed) (revert-changes-from-conversation input-file (car remaining-args))])
+                                  (if (> failed 0)
+                                      (exit 1)
+                                      (exit 0)))
+                                (let-values ([(successful failed) (revert-changes-from-conversation input-file)])
+                                  (if (> failed 0)
+                                      (exit 1)
+                                      (exit 0))))]
                            [(validate)
                             (when (validate-llm-md input-file)
                               (exit 0))
