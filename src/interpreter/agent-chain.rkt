@@ -21,6 +21,7 @@
          "../interpreter/types.rkt"
          "../parser/parser.rkt" ; For parse-llm-md
          "agent-definitions.rkt" ; For get-agent-definition
+         "constants.rkt" ; For patch-mode-directive
          net/http-client ; For fetching URLs
          net/url ; For parsing URL strings
          racket/exn ; For exn->string
@@ -56,6 +57,15 @@
 ;; ===== Constants =====
 
 (define MAX-AGENT-RESOLUTION-DEPTH 5)
+
+;; Helper to check if patch mode is enabled and apply patch directive
+;; apply-patch-mode-if-enabled : string? hash? environment? -> string?
+(define (apply-patch-mode-if-enabled base-system-msg toml-data env)
+  (define patch-enabled-in-toml? (or (hash-ref toml-data 'patch #f) (hash-ref toml-data "patch" #f)))
+  (define patch-enabled-in-env? (lookup-variable/default "patch" env #f))
+  (if (or patch-enabled-in-toml? patch-enabled-in-env?)
+      (string-append base-system-msg "\n\n" patch-mode-directive)
+      base-system-msg))
 
 ;; ===== Default Model & System Message Functions =====
 
@@ -199,11 +209,21 @@
        (λ (m) (second m))]
       [else model-urn]))
 
-  (define system-msg
+  (define base-system-msg
     (lookup-variable/default
      "system_message"
      sub-env
      (lookup-variable/default "system" sub-env "You are a helpful assistant.")))
+
+  ;; Extract TOML data from the sub-environment's context
+  (define sub-toml-data
+    (let ([contexts (filter context-message? (llm-md-file-messages ast))])
+      (if (and contexts (pair? contexts))
+          (context-message-toml-data (first contexts))
+          (make-hash))))
+
+  ;; Apply patch mode if enabled in agent's context or parent environment
+  (define system-msg (apply-patch-mode-if-enabled base-system-msg sub-toml-data parent-env))
 
   (define params (lookup-variable/default "parameters" sub-env (make-hash)))
 
@@ -247,11 +267,16 @@
                                (string->symbol main-provider-str)
                                main-provider-str)]
             [main-model (lookup-variable/default "llm-model" env #f)]
-            [main-system-message
+            [base-system-message
              (lookup-variable/default
               "system_message"
               env
               (lookup-variable/default "system" env "You are a helpful assistant."))]
+            ;; Check if patch mode is enabled in environment
+            [patch-enabled? (lookup-variable/default "patch" env #f)]
+            [main-system-message (if patch-enabled?
+                                     (string-append base-system-message "\n\n" patch-mode-directive)
+                                     base-system-message)]
             [main-parameters (lookup-variable/default "parameters" env (make-hash))])
        (hash 'provider
              main-provider
@@ -270,7 +295,13 @@
                                   #f)])
        (let* ([parsed-urn (parse-llm-urn name)]
               [provider (llm-urn-provider parsed-urn)]
-              [model (llm-urn-model parsed-urn)])
+              [model (llm-urn-model parsed-urn)]
+              [base-system-msg (get-default-system-message-for-model provider model env)]
+              ;; Check if patch mode is enabled in environment
+              [patch-enabled? (lookup-variable/default "patch" env #f)]
+              [final-system-msg (if patch-enabled?
+                                    (string-append base-system-msg "\n\n" patch-mode-directive)
+                                    base-system-msg)])
          (if (and provider model (not (string=? model "")))
              (begin
                (log-debug "Resolved agent from URN: ~a" name)
@@ -279,7 +310,7 @@
                      'model
                      model
                      'system_message
-                     (get-default-system-message-for-model provider model env)
+                     final-system-msg
                      'parameters
                      (make-hash)))
              (begin
@@ -292,18 +323,25 @@
        (cond
          [agent-def
           (log-debug "Resolved agent '~a' from context definition (depth ~a)" name depth)
-          (let ([provider-val (hash-ref agent-def 'provider)])
-            (let ([final-hash (hash 'provider
-                                    (if (string? provider-val)
-                                        (string->symbol provider-val)
-                                        provider-val)
-                                    'model
-                                    (hash-ref agent-def 'model)
-                                    'system_message
-                                    (hash-ref agent-def 'system_message "Default system prompt.")
-                                    'parameters
-                                    (hash-ref agent-def 'parameters (make-hash)))])
-              final-hash))]
+          (let* ([provider-val (hash-ref agent-def 'provider)]
+                 [base-system-msg (hash-ref agent-def 'system_message "Default system prompt.")]
+                 ;; Check if patch mode is enabled in the agent definition or environment
+                 [patch-enabled? (or (hash-ref agent-def 'patch #f)
+                                     (lookup-variable/default "patch" env #f))]
+                 [final-system-msg (if patch-enabled?
+                                       (string-append base-system-msg "\n\n" patch-mode-directive)
+                                       base-system-msg)]
+                 [final-hash (hash 'provider
+                                   (if (string? provider-val)
+                                       (string->symbol provider-val)
+                                       provider-val)
+                                   'model
+                                   (hash-ref agent-def 'model)
+                                   'system_message
+                                   final-system-msg
+                                   'parameters
+                                   (hash-ref agent-def 'parameters (make-hash)))])
+            final-hash)]
 
          ;; Case 3.5: Agent name is a variable in the environment
          [(lookup-variable name env)
@@ -339,16 +377,23 @@
           (let* ([default-provider-str (lookup-variable/default "llm-provider" env "anthropic")]
                  [default-provider (if (string? default-provider-str)
                                        (string->symbol default-provider-str)
-                                       default-provider-str)])
+                                       default-provider-str)]
+                 [base-system-msg
+                  (lookup-variable/default
+                   "system_message"
+                   env
+                   (lookup-variable/default "system" env "You are a helpful assistant."))]
+                 ;; Check if patch mode is enabled in environment
+                 [patch-enabled? (lookup-variable/default "patch" env #f)]
+                 [final-system-msg (if patch-enabled?
+                                       (string-append base-system-msg "\n\n" patch-mode-directive)
+                                       base-system-msg)])
             (hash 'provider
                   default-provider
                   'model
                   name ; Treat the name as the model ID
                   'system_message
-                  (lookup-variable/default
-                   "system_message"
-                   env
-                   (lookup-variable/default "system" env "You are a helpful assistant."))
+                  final-system-msg
                   'parameters
                   (make-hash)))]))]))
 
@@ -903,4 +948,67 @@
     (check-equal? (get-default-system-message-for-model 'anthropic "claude-3" env)
                   "You are Claude, a helpful AI assistant created by Anthropic.")
     (check-equal? (get-default-system-message-for-model 'unknown "unknown-model" env)
-                  "You are a helpful assistant.")))
+                  "You are a helpful assistant."))
+
+  ;; Tests for patch mode functionality
+  (test-case "patch mode applied to assistant agent when enabled in environment"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-definition])
+      (define env (make-environment #f))
+      (define-variable! "patch" #t env)
+      (define agent-spec (agent (agent-id "assistant")))
+      (define result (resolve-agent-specification agent-spec env))
+      (check-true (hash? result))
+      (check-true (string-contains? (hash-ref result 'system_message) patch-mode-directive))))
+
+  (test-case "patch mode applied to defined agent when enabled in definition"
+    (define (mock-get-agent-with-patch name env)
+      (if (string=? name "patch-agent")
+          (hash 'provider
+                'openai
+                'model
+                "gpt-4"
+                'system_message
+                "Test system message"
+                'patch
+                #t
+                'parameters
+                (hash))
+          #f))
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-with-patch])
+      (define env (make-environment #f))
+      (define agent-spec (agent (agent-id "patch-agent")))
+      (define result (resolve-agent-specification agent-spec env))
+      (check-true (hash? result))
+      (check-true (string-contains? (hash-ref result 'system_message) patch-mode-directive))))
+
+  (test-case "patch mode not applied when disabled"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-definition])
+      (define env (make-environment #f))
+      (define agent-spec (agent (agent-id "joker")))
+      (define result (resolve-agent-specification agent-spec env))
+      (check-true (hash? result))
+      (check-false (string-contains? (hash-ref result 'system_message) "When suggesting changes"))))
+
+  (test-case "patch mode cascades from environment to agent without own system message"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-definition])
+      (define env (make-environment #f))
+      (define-variable! "patch" #t env)
+      ;; Using a URN which creates a default system message
+      (define result (resolve-agent-specification "urn:llm:openai:gpt-4" env))
+      (check-true (hash? result))
+      (check-true (string-contains? (hash-ref result 'system_message) patch-mode-directive))))
+
+  (test-case "patch mode applied to fallback model specification"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-definition])
+      (define env (make-environment #f))
+      (define-variable! "patch" #t env)
+      ;; This will fall back to treating "unknown-model" as a model ID
+      (define agent-spec (agent (agent-id "unknown-model")))
+      (define result (resolve-agent-specification agent-spec env))
+      (check-true (hash? result))
+      (check-true (string-contains? (hash-ref result 'system_message) patch-mode-directive)))))
