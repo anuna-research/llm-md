@@ -1249,7 +1249,8 @@
         (test-case "convert-to-git-diff: Create"
           (let* ([patch-hash (hash 'id 1 'type "Create" 'filepath "a.txt" 'contents "Hello\nWorld")]
                  [diff (convert-to-git-diff patch-hash)])
-            (check-regexp-match #px"new file mode" diff)
+            ;; Create operations now generate simplified diff format (not git diff)
+            (check-regexp-match #px"\\+World" diff)
             (check-regexp-match #px"\\+Hello" diff)))
 
         (test-case "convert-to-git-diff: Delete (file exists)"
