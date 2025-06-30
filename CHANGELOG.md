@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.0-alpha.51 - 2025-06-29
+
+### Added
+- Implement agent-chain and agent-definitions functionality for multi-agent conversations (#56)
+- Add test LLM provider on localhost for better testing
+- Add LLM tests with test-provider
+
+### Fixed
+- Patch create should create new files instead of failing (#45)
+- Better summary messages for patch and revert operations (#49)
+- Number patches for clarity in output (#54)
+- Patch directive should be passed in agent-chain execution (#57)
+- Better parser error logging for improved debugging
+- Update interface for better usability
+- Multi-agent conversation regression tests
+- Various agent-chain execution issues and error states
+- Logger debug mode and duplicate log entries
+- Parse URN model correctly
+- Allow thunk's multiple values to pass through transparently in with-new-context
+- Agent-chain module tests and broken test cases
+- Import issues and duplicate code removal
+
+### Changed
+- Refactor agent-definitions module for better organization
+
+## 0.1.0-alpha.50 - 2025-06-25
+
+### Added
+- New models from Anthropic and OpenAI APIs
+
+### Changed
+- Move CLI implementation to src directory for better project structure
+
 ## 0.1.0-alpha.49 - 2023-09-28
 
 ### Added
