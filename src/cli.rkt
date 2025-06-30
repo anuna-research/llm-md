@@ -5,7 +5,7 @@
 ;; @author Anuna Research
 ;; @version 0.1.0-alpha
 
-(define current-version "0.1.0-alpha.50")
+(define current-version "0.1.0-alpha.51")
 
 (require racket/cmdline
          racket/pretty
@@ -734,68 +734,66 @@
     (set! command (if parse-only? 'parse 'evaluate)))
 
   ;; Process the command
-  (with-error-handling (λ ()
-                         (case command
-                           [(parse) (parse-and-print-llm-md input-file)]
-                           [(evaluate run)
-                            (process-llm-md input-file
-                                            output-file
-                                            (not no-append?)
-                                            provider
-                                            model
-                                            #:splice-content splice-content-value
-                                            #:last-messages last-messages)]
-                           [(create)
-                            ;; Regular create command
-                            (begin
-                              (when model
-                                (log-info "Using model: ~a\n" model))
-                              (when template
-                                (log-info "Using template: ~a\n" template))
-                              (create-llm-md-file/interactive input-file #:template template))]
+  (with-error-handling
+   (λ ()
+     (case command
+       [(parse) (parse-and-print-llm-md input-file)]
+       [(evaluate run)
+        (process-llm-md input-file
+                        output-file
+                        (not no-append?)
+                        provider
+                        model
+                        #:splice-content splice-content-value
+                        #:last-messages last-messages)]
+       [(create)
+        ;; Regular create command
+        (begin
+          (when model
+            (log-info "Using model: ~a\n" model))
+          (when template
+            (log-info "Using template: ~a\n" template))
+          (create-llm-md-file/interactive input-file #:template template))]
 
-                           [(create-context)
-                            ;; Handle create context subcommand
-                            (if context-dirs
-                                (displayln (string-append* (map handle-create-context-command
-                                                                context-dirs)))
-                                (begin
-                                  (log-error "Directory path required for 'create context' command")
-                                  (exit 1)))]
+       [(create-context)
+        ;; Handle create context subcommand
+        (if context-dirs
+            (displayln (string-append* (map handle-create-context-command context-dirs)))
+            (begin
+              (log-error "Directory path required for 'create context' command")
+              (exit 1)))]
 
-                           [(patch apply)
-                            (when use-fuzzy-patch?
-                              (fuzzy-patch? #t))
-                            (when input-file
-                              (let-values ([(successful failed) (apply-changes-from-conversation input-file)])
-                                (cond
-                                  [(and (= successful 0) (= failed 0))
-                                   ;; No patches found
-                                   (exit 0)]
-                                  [(> failed 0)
-                                   ;; Some patches failed
-                                   (exit 1)]
-                                  [else
-                                   ;; All patches succeeded
-                                   (exit 0)])))]
-                           [(revert)
-                            (when use-fuzzy-patch?
-                              (fuzzy-patch? #t))
-                            (if (and (pair? remaining-args) (file-exists? (car remaining-args)))
-                                (let-values ([(successful failed) (revert-changes-from-conversation input-file (car remaining-args))])
-                                  (if (> failed 0)
-                                      (exit 1)
-                                      (exit 0)))
-                                (let-values ([(successful failed) (revert-changes-from-conversation input-file)])
-                                  (if (> failed 0)
-                                      (exit 1)
-                                      (exit 0))))]
-                           [(validate)
-                            (when (validate-llm-md input-file)
-                              (exit 0))
-                            (exit 1)]
-                           [else (log-error "Unknown command: ~a" command)]))
-                       debug-mode?))
+       [(patch apply)
+        (when use-fuzzy-patch?
+          (fuzzy-patch? #t))
+        (when input-file
+          (let-values ([(successful failed) (apply-changes-from-conversation input-file)])
+            (cond
+              ;; No patches found
+              [(and (= successful 0) (= failed 0)) (exit 0)]
+              ;; Some patches failed
+              [(> failed 0) (exit 1)]
+              ;; All patches succeeded
+              [else (exit 0)])))]
+       [(revert)
+        (when use-fuzzy-patch?
+          (fuzzy-patch? #t))
+        (if (and (pair? remaining-args) (file-exists? (car remaining-args)))
+            (let-values ([(successful failed)
+                          (revert-changes-from-conversation input-file (car remaining-args))])
+              (if (> failed 0)
+                  (exit 1)
+                  (exit 0)))
+            (let-values ([(successful failed) (revert-changes-from-conversation input-file)])
+              (if (> failed 0)
+                  (exit 1)
+                  (exit 0))))]
+       [(validate)
+        (when (validate-llm-md input-file)
+          (exit 0))
+        (exit 1)]
+       [else (log-error "Unknown command: ~a" command)]))
+   debug-mode?))
 
 (module+ test
   (require rackunit)
