@@ -3,7 +3,7 @@
 ;; @title LLM-MD Library
 ;; @description Parser and evaluator for LLM-MD files as a reusable library
 ;; @author Anuna Research
-;; @version 0.1.0-alpha.45
+;; @version 0.1.0-alpha.51
 
 (require "src/cli.rkt"
          racket/contract
@@ -26,10 +26,13 @@
           ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
           ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
           ;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
+          ;; @param last-messages [(or/c #f string?)] Count of last messages to send to agent
           ;; @return [conversation?] The updated conversation with the response
           [process-llm-md-ast
            (->* (llm-md-file?)
-                (symbol? (or/c #f string?) #:splice-content (or/c #f string?))
+                (symbol? (or/c #f string?)
+                         #:splice-content (or/c #f string?)
+                         #:last-messages (or/c #f exact-nonnegative-integer?))
                 conversation?)]
           ;; @function process-llm-md
           ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results
@@ -39,12 +42,14 @@
           ;; @param provider [symbol?] LLM provider to use (default: 'anthropic)
           ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
           ;; @param splice-content [(or/c #f string?)] Optional content to splice into {{@input}} tags
+          ;; @param last-messages [(or/c #f string?)] Count of last messages to send to agent
           [process-llm-md
            (->* (path-string?)
                 ((or/c #f path-string?) boolean?
                                         symbol?
                                         (or/c #f string?)
-                                        #:splice-content (or/c #f string?))
+                                        #:splice-content (or/c #f string?)
+                                        #:last-messages (or/c #f exact-nonnegative-integer?))
                 void?)]
           ;; @function format-assistant-response
           ;; @description Formats assistant messages from a conversation for appending to files
@@ -74,7 +79,9 @@
           ;; @param input-content [(or/c string? #f)] Optional content to replace {{@input}} tags
           ;; @return [conversation?] The resulting conversation
           [evaluate-llm-md
-           (->* (llm-md-file? environment?) (#:input-content (or/c string? #f)) conversation?)]
+           (->* (llm-md-file? environment?)
+                (#:input-content (or/c string? #f))
+                (values conversation? environment?))]
           ;; @function conversation->json
           ;; @description Converts a conversation to a JSON string
           ;; @param conv [conversation?] The conversation to convert
