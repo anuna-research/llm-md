@@ -4,6 +4,7 @@ hugo = "llm-md/corpus/hugo.md"
 fix2 = "fix2.patch"
 fix3 = "llm-md/corpus/agent-chain-fix.md"
 fix4 = "llm-md/corpus/fix4.md"
+changelog-agent = "llm-md/conversations/changelog.md"
 
 [src]
 

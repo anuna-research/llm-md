@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.52 - 2025-07-02
+
+### Fixed
+- Pass in full conversation history to each element in agent-chain
+
 ## 0.1.0-alpha.51 - 2025-06-29
 
 ### Added
