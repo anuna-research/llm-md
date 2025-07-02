@@ -324,52 +324,21 @@
                         (log-debug "process-llm-md-ast: About to interpret content list")
 
                         ;; Use the populated-env for interpreting content
-                        (define chain-input
+                        (define chain-initial-input
                           (interpret-content-list->string chain-initial-content-ast populated-env))
-                        (log-debug "Chain to execute has ~a elements"
-                                   (length (agent-chain-elements chain-to-execute)))
-
-                        (log-debug "Chain input: ~a" chain-input)
-
-                        (log-debug "process-llm-md-ast: About to execute agent chain")
-                        ;; Execute the chain using the populated-env
-                        (define chain-output
-                          (execute-agent-chain chain-to-execute chain-input populated-env))
+                        (log-debug "Chain input: ~a" chain-initial-input)
 
                         (log-debug "process-llm-md-ast: Agent chain execution completed")
 
-                        ;; Get the response role from the chain
-                        (let* ([response-role-raw
-                                (if (agent-chain? chain-to-execute)
-                                    (let* ([elements (agent-chain-elements chain-to-execute)]
-                                           [last-element-wrapper (if (pair? elements)
-                                                                     (last elements)
-                                                                     #f)]
-                                           [last-element (if (list? last-element-wrapper)
-                                                             (car last-element-wrapper)
-                                                             last-element-wrapper)])
-                                      (if (agent-element? last-element)
-                                          (get-agent-role-from-spec
-                                           (agent-element-agent last-element))
-                                          "assistant"))
-                                    "assistant")]
-                               [response-role
-                                (if (string=? response-role-raw "") "assistant" response-role-raw)])
-
-                          (log-info "Agent chain execution complete. Output role: ~s" response-role)
-                          (log-debug
-                           "Agent chain output (first 100 chars): ~a"
-                           (if (string? chain-output)
-                               (substring chain-output 0 (min 100 (string-length chain-output)))
-                               chain-output))
-
-                          ;; Create updated conversation with the new response
-                          (define updated-conv
-                            (make-conversation
-                             (append (conversation-messages current-conversation)
-                                     (list (hash 'role response-role 'content chain-output)))
-                             (conversation-system-message current-conversation)))
-
+                        ;; Create a conversation for this turn, including history and the new user message
+                        (let* ([conv-for-chain
+                                (make-conversation
+                                 (append (conversation-messages current-conversation)
+                                         (list (hash 'role "user" 'content chain-initial-input)))
+                                 (conversation-system-message current-conversation))]
+                               ;; Execute the agent chain, which will return the final conversation state
+                               [updated-conv
+                                (execute-agent-chain chain-to-execute conv-for-chain populated-env)])
                           ;; Continue with remaining messages
                           (loop (cdr remaining-agent-messages)
                                 updated-conv

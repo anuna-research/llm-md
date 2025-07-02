@@ -14,6 +14,7 @@
                   conversation-messages
                   conversation-system-message)
          "../../src/llms/types.rkt"
+         "../../src/llms/api.rkt"
          "../../src/interpreter/agent-definitions.rkt"
          "../../src/interpreter/agent-chain.rkt"
          "../../src/interpreter/environment.rkt"
@@ -117,19 +118,21 @@
       ;; 3. Create and execute a chain with multiple agents and operations
       (define chain
         (agent-chain ;; First summarize
-                     (list (agent-element (agent (agent-id "summarizer")) #f #f)
-                           ;; Then send to two separate analyzers (fan-out)
-                           (agent-element (agent (agent-id "analyzer")) (operation 'fan-out) #f)
-                           (agent-element (agent (agent-id "analyzer")) #f #f)
-                           ;; Combine the analyses (fan-in)
-                           (agent-element (agent (agent-id "summarizer")) (operation 'fan-in) #f))))
+         (list (agent-element (agent (agent-id "summarizer")) #f #f)
+               ;; Then send to two separate analyzers (fan-out)
+               (agent-element (agent (agent-id "analyzer")) (operation 'fan-out) #f)
+               (agent-element (agent (agent-id "analyzer")) #f #f)
+               ;; Combine the analyses (fan-in)
+               (agent-element (agent (agent-id "summarizer")) (operation 'fan-in) #f))))
 
       (define result (execute-agent-chain chain "This is a test input for the agent chain." env))
 
       ;; 4. Verify the result
-      (check-pred string? result)
-      (check-regexp-match #rx"Provider: test-chain-provider" result)
-      (check-regexp-match #rx"Model: test-summarizer" result)))
+      (check-pred conversation? result)
+      (define last-msg (last (conversation-messages result)))
+      (define content (hash-ref last-msg 'content))
+      (check-regexp-match #rx"Provider: test-chain-provider" content)
+      (check-regexp-match #rx"Model: test-summarizer" content)))
 
   (test-case "Agent chain with URN-specified models"
     (clear-custom-providers!)
@@ -144,9 +147,11 @@
       (define result (execute-agent-chain chain "Testing URN reference." env))
 
       ;; Verify the result
-      (check-pred string? result)
-      (check-regexp-match #rx"Provider: test-chain-provider" result)
-      (check-regexp-match #rx"Model: test-summarizer" result)))
+      (check-pred conversation? result)
+      (define last-msg (last (conversation-messages result)))
+      (define content (hash-ref last-msg 'content))
+      (check-regexp-match #rx"Provider: test-chain-provider" content)
+      (check-regexp-match #rx"Model: test-summarizer" content)))
 
   (test-case "Nested agent chains with custom providers"
     (clear-custom-providers!)
@@ -190,6 +195,8 @@
       (define result (execute-agent-chain outer-chain "Testing nested chains." env))
 
       ;; Verify the result reflects the inner chain's execution
-      (check-pred string? result)
-      (check-regexp-match #rx"Provider: test-chain-provider" result)
-      (check-regexp-match #rx"Model: test-summarizer" result))))
+      (check-pred conversation? result)
+      (define last-msg (last (conversation-messages result)))
+      (define content (hash-ref last-msg 'content))
+      (check-regexp-match #rx"Provider: test-chain-provider" content)
+      (check-regexp-match #rx"Model: test-summarizer" content))))

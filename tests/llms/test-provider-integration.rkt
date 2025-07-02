@@ -138,8 +138,10 @@
       (define chain (agent-chain (list (agent-element (agent (agent-id "test-agent")) #f #f))))
 
       (define result (execute-agent-chain chain "Test input message" env))
-      (check-pred string? result)
-      (check-regexp-match #rx"MOCK RESPONSE from test-provider/test-model" result)))
+      (check-pred conversation? result)
+      (define last-msg (last (conversation-messages result)))
+      (define content (hash-ref last-msg 'content))
+      (check-regexp-match #rx"MOCK RESPONSE from test-provider/test-model" content)))
 
   ;; Test agent resolution with custom provider
   (test-case "Agent resolution with custom provider"
@@ -158,8 +160,10 @@
       ;; Test executing agent element
       (define element (agent-element spec #f #f))
       (define result (execute-agent-element element "Agent resolution test" env))
-      (check-pred string? result)
-      (check-regexp-match #rx"MOCK RESPONSE from test-provider/test-model" result)))
+      (check-pred conversation? result)
+      (define last-msg (last (conversation-messages result)))
+      (define content (hash-ref last-msg 'content))
+      (check-regexp-match #rx"MOCK RESPONSE from test-provider/test-model" content)))
 
   ;; Test agent chain with custom providers using fan-out/fan-in operations
   (test-case "Agent chain with custom providers using operations"
@@ -176,8 +180,10 @@
                            (agent-element (agent (agent-id "test-agent")) (operation 'fan-in) #f))))
 
       (define result (execute-agent-chain chain "Complex chain test" env))
-      (check-pred string? result)
-      (check-regexp-match #rx"MOCK RESPONSE from test-provider/test-model" result)))
+      (check-pred conversation? result)
+      (define last-msg (last (conversation-messages result)))
+      (define content (hash-ref last-msg 'content))
+      (check-regexp-match #rx"MOCK RESPONSE from test-provider/test-model" content)))
 
   ;; Test model-specific parameters
   (test-case "Model-specific parameters"
@@ -259,8 +265,10 @@
         (agent-chain (list (agent-element (agent (agent-id "test-agent-with-params")) #f #f))))
 
       (define result (execute-agent-chain chain "Test input message" env-with-agent))
-      (check-pred string? result)
-      (check-regexp-match #rx"PARAMS: temperature=0.5 max-tokens=2000" result))))
+      (check-pred conversation? result)
+      (define last-msg (last (conversation-messages result)))
+      (define content (hash-ref last-msg 'content))
+      (check-regexp-match #rx"PARAMS: temperature=0.5 max-tokens=2000" content))))
 
 ;; Helper function for creating test environments
 (define (make-test-environment [variables (hash)])

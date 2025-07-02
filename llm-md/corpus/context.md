@@ -2,6 +2,8 @@
 test-file = "llm-md/corpus/test.txt"
 hugo = "llm-md/corpus/hugo.md"
 fix2 = "fix2.patch"
+fix3 = "llm-md/corpus/agent-chain-fix.md"
+fix4 = "llm-md/corpus/fix4.md"
 
 [src]
 
@@ -108,3 +110,11 @@ escaped-text = "tests/examples/escaped-text.md"
 test-context-parameters = "tests/llms/test-context-parameters.rkt"
 test-agent-chain-custom-provider = "tests/llms/test-agent-chain-custom-provider.rkt"
 test-provider-integration = "tests/llms/test-provider-integration.rkt"
+
+[agents]
+
+agent-arch-3 = "llm-md/corpus/agent-arch-3.md"
+agent-arch-2 = "llm-md/corpus/agent-arch-2.md"
+mcts-agent-3 = "llm-md/corpus/mcts-agent-3.md"
+agent-arch-4 = "llm-md/corpus/agent-arch-4.md"
+agent-arch-5 = "llm-md/corpus/agent-arch-5.md"
