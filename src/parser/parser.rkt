@@ -323,6 +323,7 @@
           (nonassoc COMMAND-END)
           (right FAN-IN)
           (right SEQUENTIAL-FLOW)
+          (right AGENT-LOOP)
           (right FAN-OUT))
    (src-pos)
    (error (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
@@ -375,12 +376,13 @@
                     end-pos))))
    ;; Grammar rules.
    (grammar
-    (agent-chain [(agent-elements) (agent-chain $1)]
-                 [(agent-chain operation agent-elements)
-                  (agent-chain (append (agent-chain-elements $1)
-                                       (map (lambda (elem)
-                                              (struct-copy agent-element elem [operation $2]))
-                                            $3)))])
+    (agent-chain
+     [(agent-elements) (agent-chain $1)]
+     [(agent-chain operation agent-elements)
+      (agent-chain (append (agent-chain-elements $1)
+                           (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3)))]
+     [(agent-elements AGENT-LOOP agent-elements)
+      (agent-chain (list (agent-element (agent-loop-chain (car $1) $3 (hash)) #f #f)))])
     (agent-elements [(agent-element) $1]
                     [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
     (agent-element [(TEXT)
@@ -396,6 +398,7 @@
                     (list (agent-element (agent (agent-id "")) #f #f))])
     (operation [(FAN-OUT) (operation 'fan-out)]
                [(SEQUENTIAL-FLOW) (operation 'sequential)]
+               [(AGENT-LOOP) (operation 'agent-loop)]
                [(FAN-IN) (operation 'fan-in)]))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -576,12 +579,14 @@
                      [(assignment) $1]
                      [(variable-operation) $1]
                      [(shell-command) $1]
+                     [(eval-command) $1]
                      [(PENDING-RESPONSE) (pending-response)]
                      [(comment) $1]
                      [(VARIABLE-NAME) (variable $1)]
                      [(TEXT) (text-content $1)])
     (assignment [(VARIABLE-NAME EQUALS expression) (assignment (variable $1) '= $3)])
     (variable-operation [(VARIABLE-NAME expression) (variable-operation $1 $2)])
+    (eval-command [(EVAL-KEYWORD expression) (eval-command $2)])
     (expression [(PENDING-RESPONSE) (pending-response)]
                 [(TEXT) (text-content $1)]
                 [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
@@ -609,10 +614,12 @@
                         [(RETURN-KEYWORD) "@return"]
                         [(BREAK-KEYWORD) "@break"]
                         [(CONTINUE-KEYWORD) "@continue"]
+                        [(EVAL-KEYWORD) "eval!"]
                         [(MESSAGE-DELIMITER) "###"]
                         [(SEQUENTIAL-FLOW) ">>>"]
                         [(FAN-OUT) ">>="]
                         [(FAN-IN) "=>>"]
+                        [(AGENT-LOOP) "!>>"]
                         [(COMMAND-START) "{{"]
                         [(COMMAND-END) "}}"]
                         [(FORCE-MODIFIER) "!!"]
@@ -654,6 +661,8 @@
                 [(FAN-OUT) (token->text-content 'FAN-OUT)]
                 [(FAN-IN) (token->text-content 'FAN-IN)]
                 [(SEQUENTIAL-FLOW) (token->text-content 'SEQUENTIAL-FLOW)]
+                [(AGENT-LOOP) (token->text-content 'AGENT-LOOP)]
+                [(EVAL-KEYWORD) (token->text-content 'EVAL-KEYWORD)]
                 [(COMMAND-START) (token->text-content 'COMMAND-START)]
                 [(COMMAND-END) (token->text-content 'COMMAND-END)]
                 [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]

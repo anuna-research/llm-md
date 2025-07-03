@@ -132,6 +132,20 @@
               (error 'sequential-chain "agents must be a list of agent elements"))
             agents)
   #:transparent)
+;; Agent Loop Chain
+;; Represents an agent loop operation.
+
+(struct agent-loop-chain ([head] [body] [constraints])
+  #:guard (lambda (head body constraints name)
+            (unless (agent-element? head)
+              (error 'agent-loop-chain "head must be an agent-element"))
+            (unless (and (list? body) (andmap agent-element? body))
+              (error 'agent-loop-chain "body must be a list of agent elements"))
+            (unless (hash? constraints)
+              (error 'agent-loop-chain "constraints must be a hash table"))
+            (values head body constraints))
+  #:transparent
+  #:extra-constructor-name make-agent-loop-chain)
 
 ;; Message Content Items
 ;; Represents an item in the message content.
@@ -226,6 +240,16 @@
       (error 'variable-operation (format "value must be a valid variable value, got: ~a" value)))
     (values name value))
   #:transparent)
+;; Eval Command
+;; Represents an eval! command, which dynamically executes LLM-MD syntax.
+
+(struct eval-command ([expression])
+  #:guard (lambda (expression name)
+            (unless (any/c expression)
+              (error 'eval-command "expression must be a valid expression"))
+            expression)
+  #:transparent
+  #:extra-constructor-name make-eval-command)
 
 ;; Pending Response
 ;; Represents a pending response placeholder.
@@ -315,6 +339,7 @@
       (continue-statement? x)
       (input-statement? x)
       (pending-response? x)
+      (eval-command? x)
       (comment? x)
       (text-content? x)
       (variable? x)))
@@ -339,7 +364,22 @@
 (module+ test
   (require rackunit)
 
-  ;; Add tests for new structures
+  (test-case "Agent Loop Chain"
+    (define head (agent-element (agent (agent-id "Controller")) #f #f))
+    (define body (list (agent-element (agent (agent-id "Worker")) #f #f)))
+    (define constraints (hash 'budget 100))
+    (define loop-chain (agent-loop-chain head body constraints))
+    (check-true (agent-loop-chain? loop-chain))
+    (check-equal? (agent-loop-chain-head loop-chain) head)
+    (check-equal? (agent-loop-chain-body loop-chain) body)
+    (check-equal? (agent-loop-chain-constraints loop-chain) constraints))
+
+  (test-case "Eval Command"
+    (define expression (text-content "x = 5"))
+    (define eval-cmd (eval-command expression))
+    (check-true (eval-command? eval-cmd))
+    (check-equal? (eval-command-expression eval-cmd) expression))
+
   (test-case "Agent Label"
     (define label (agent-label "User"))
     (check-true (agent-label? label)))

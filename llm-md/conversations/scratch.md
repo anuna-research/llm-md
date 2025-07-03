@@ -20,59 +20,1058 @@ context = "llm-md/corpus/context.md"
 info  = "./info.rkt"
 llm-md-module = "./llm-md.rkt"
 llm-md-bnf = "scribblings/llm-md-bnf.scrbl"
+patch = true
 
-### user >>> @changelog-agent
+### user >>>
 
-update my changelog
+The Parser module needs a new token for the operator and new AST structures to represent the loop and the eval! command.
+
+Implement two new features in our parser;
+
+agent-loop operator in our agent-chain
+
+```
+!>>
+
+
+1.  Syntax  
+    head-agent !>> tail-chain
+
+2.  Meaning  
+   • head-agent is executed once.  
+   • The value it returns must be one of  
+       – continue   →  run tail-chain once and then
+                       re-run head-agent (new iteration).  
+       – break / return / eof   →  loop terminates and the
+                       whole  !>>  form yields that value.  
+   • The loop stops automatically when either  
+       – an explicit @break / @return is emitted by head-agent, or  
+       – the loop-budget / iteration-budget is exhausted.
+
+3.  Scopes automatically created each iteration  
+   • “agent state”     – already exists per agent.  
+   • “loop state”      – created once when the loop starts,
+                         visible to ALL agents in the loop.  
+   • “iteration state” – fresh child environment of loop state,
+                         discarded after every iteration.
+
+4.  Reserved command  eval!{ <llm-md-command> }  
+   May appear in any agent in the loop.  
+   It is parsed as a normal llm-md command but is executed in the
+   “iteration state”.
+   
+and the eval! keyword, also a member of the agent-chain AND a new llm-md-command.
+
+The purpose of this is to evaluate llm-md commands written by the llm agent.
+   
+**3.1. Abstract Syntax Tree (AST)**
+
+**3.1.3. Operations and Chains**
+*(Add a new struct for the agent loop)*
+
+```
+
+```racket
+(struct agent-loop-chain (head body constraints)
+    #:extra-constructor-name make-agent-loop-chain)
+  head : agent-element?
+  body : (listof agent-element?)
+  constraints : hash?
+
+Represents an agent loop operation.
+ - head: The agent element that initiates and constrains the loop.
+ - body: The list of agent elements that execute in each iteration.
+ - constraints: A hash table of loop parameters (e.g., budget) defined by the head.
+```
+
+**3.1.5. Commands and Operations**
+*(Add a new struct for the `eval!` command)*
+
+```racket
+(struct eval-command (expression)
+    #:extra-constructor-name make-eval-command)
+  expression : any/c
+
+Represents an eval! command, which dynamically executes LLM-MD syntax.
+```
+
+**3.1.8. Helper Functions**
+*(Update `command-content?` to include the new `eval-command`)*
+
+```racket
+(command-content? x) -> boolean?
+  x : any/c
+
+Checks if x is valid command content.
+
+Valid command content includes:
+* ...
+* eval-command? ; New
+* ...
+```
+
+**3.2. Lexer**
+
+**3.2.3.1. Syntax Tokens**
+*(Add a new token for `!>>` and a keyword for `eval!`)*
+
+```racket
+...
+AGENT-LOOP - Matches "!>>"
+...
+EVAL-KEYWORD - Matches "eval!"
+...
+```
+
+**3.3. Parser**
+
+**3.3.1.3. Parser Implementation Details**
+*(Update operator precedence)*
+
+The grammar includes precedence rules for operators:
+*   ...
+*   FAN-IN (right associative)
+*   SEQUENTIAL-FLOW (right associative)
+*   **AGENT-LOOP (right associative)**
+*   FAN-OUT (right associative)
+
+---
+
+Here is our current parser code;
+
+{{@src.parser}}
+
+Follow our racket lang style guide;
+
+{{@racket-guide}}
 
 
 ### assistant >>>
 
 ```thinking
 
-The user wants me to update their changelog based on the commits since the last update. Let me look at the current changelog and the commits:
+# Understanding the Requirements
 
-Current changelog shows the latest version is 0.1.0-alpha.52 from 2025-07-02.
+I need to implement two new features in the parser:
 
-The commits since last update are:
-1. a101b88 Bump version to 0.1.0-alpha.53 and update version.json
-2. 987e519 fix: improve edge case handling of patch #61
-3. c4a5af3 docs: update changelog
+1. **Agent-Loop Operator (`!>>`):**
+   - Syntax: `head-agent !>> tail-chain`
+   - Used in agent chains to create a loop where:
+     - The head-agent is executed once
+     - Based on its return value (continue/break/return/eof), it either re-runs the head or terminates
+     - Has special state scopes: agent state, loop state, and iteration state
 
-So there's a new version 0.1.0-alpha.53 that needs to be added to the changelog. Based on the commit message "fix: improve edge case handling of patch #61", this appears to be a bug fix.
+2. **Eval Command (`eval!`):**
+   - Allows executing LLM-MD commands written by the LLM agent
+   - Used within the agent loop
+   - Executed in the "iteration state"
 
-Looking at the format they want me to follow from the Common Changelog guide, I need to:
-1. Add a new release heading for 0.1.0-alpha.53
-2. Use the current date (2025-07-03) since that's when the version was bumped
-3. Add a "Fixed" section with the patch improvement
-4. Include the reference to #61
+## Implementation Plan
 
-The format should be:
-## 0.1.0-alpha.53 - 2025-07-03
+I'll need to make several changes to the parser code:
 
-### Fixed
-- Improve edge case handling of patch (#61)
+1. Add new AST structures:
+   - `agent-loop-chain` struct in `ast.rkt`
+   - `eval-command` struct in `ast.rkt`
+   - Update `command-content?` to include the new `eval-command`
 
-Let me create the patch to update the changelog.
+2. Update the lexer in `lexer.rkt`:
+   - Add new tokens for `!>>` (AGENT-LOOP) and `eval!` (EVAL-KEYWORD)
+   - Update token->text mapping
+
+3. Update the parser in `parser.rkt`:
+   - Add new operation type for agent-loop
+   - Update the grammar rules to handle the new syntax
+   - Add operator precedence for AGENT-LOOP
+
+Let's start implementing these changes one by one.
+
+## Implementation Details
+
+### 1. AST Updates (`ast.rkt`)
+
+I need to add:
+- `agent-loop-chain` struct: To represent the agent loop operation with head, body, and constraints
+- `eval-command` struct: To represent the eval! command with an expression to evaluate
+- Update `command-content?`: To recognize the new eval-command type
+
+### 2. Lexer Updates (`lexer.rkt`)
+
+I need to:
+- Add new tokens to `define-empty-tokens`: AGENT-LOOP and EVAL-KEYWORD
+- Add pattern matching for "!>>" and "eval!" in the lexer function
+- Update `token->text` to handle the new tokens
+
+### 3. Parser Updates (`parser.rkt`)
+
+I need to:
+- Add AGENT-LOOP to operator precedence in `agent-chain-parser`
+- Add new operation type 'agent-loop' in the operations rule
+- Add grammar rules to handle the agent-loop syntax and create agent-loop-chain structs
+- Add rules to parse eval! commands
+
+Let's start implementing these changes.
 ```
 
-Based on the commits since the last update, I'll add the new release entry for version 0.1.0-alpha.53. The commit shows a bug fix for patch edge case handling.
+I'll implement the two new parser features - the agent loop operator (`!>>`) and eval command (`eval!`). This will require updates to AST structures, lexer, and parser components.
 
 #### -- Begin Patch --
-##### Update: ./CHANGELOG.md
+##### Update: ./src/parser/ast.rkt
 ```diff
- # Changelog
+ ;; @file ast.rkt
+ ;; @brief Defines the abstract syntax tree (AST) structures for the LLM-MD language.
+ 
+ (provide (all-defined-out))
+ 
+ (require racket/contract
+          racket/list)
+ 
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; Structures
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ 
+ ;; LLM-MD File
+ ;; Represents an LLM-MD file containing multiple messages.
+ 
+ (struct llm-md-file ([messages #:mutable]) ; List of messages
+   #:guard (lambda (messages name)
+             (unless (and (list? messages) (andmap message? messages))
+               (error 'llm-md-file "messages must be a list of messages"))
+             messages)
+   #:transparent)
+ 
+ ;; Message
+ ;; Represents a message in the LLM-MD file.
+ 
+ ;; Define message as a base struct with no fields
+ (struct message () #:transparent)
+ 
+ ;; Agent Message inherits from message
+ (struct agent-message message (agent-chain content) #:transparent)
+ 
+ ;; Context Message inherits from message
+ (struct context-message message ([toml-data #:mutable]) ; Changed from text-content to toml-data
+   #:guard (lambda (data name)
+             (unless (hash? data)
+               (error 'context-message
+                      "Context message data must be a hash table (parsed TOML), got: ~a"
+                      data))
+             data)
+   #:transparent)
+ 
+ ;; Agent Chain
+ ;; Represents a chain of agents.
+ 
+ (struct agent-chain ([elements #:mutable])
+   #:guard (lambda (elements name)
+             (unless (and (list? elements) (andmap agent-element? (flatten elements)))
+               (error 'agent-chain "elements must be a list of agent elements"))
+             elements)
+   #:transparent)
+ 
+ ;; Agent Element
+ ;; Represents an agent element in the chain.
+ 
+ (struct agent-element ([agent] [operation #:mutable] [label #:mutable])
+   #:guard (lambda (agent operation label name)
+             (unless (agent-type? agent)
+               (error 'agent-element "agent must be an agent or terminator"))
+             (unless (or (operation? operation) (not operation))
+               (error 'agent-element "operation must be an operation or #f"))
+             (unless (or (agent-label? label) (not label))
+               (error 'agent-element "label must be an agent-label or #f"))
+             (values agent operation label))
+   #:transparent)
+ 
+ ;; Agent
+ ;; Represents an agent.
+ 
+ (struct agent ([identifier])
+   #:guard (lambda (identifier name)
+             (unless (agent-id? identifier)
+               (error 'agent "identifier must be an agent-id"))
+             identifier)
+   #:transparent)
+ 
+ ;; Terminator
+ ;; Represents a terminator in the agent chain.
+ 
+ (struct terminator () #:transparent)
+ 
+ ;; Agent Identifier
+ ;; Represents an agent identifier.
+ 
+ (struct agent-id ([name])
+   #:guard (lambda (name id-name)
+             (unless (string? name)
+               (error 'agent-id "name must be a string"))
+             name)
+   #:transparent)
+ 
+ ;; Operation
+ ;; Represents an operation between agents.
+ (struct operation ([type])
+   #:guard (lambda (type name)
+             (unless (symbol? type)
+               (error 'operation "type must be a symbol"))
+             type)
+   #:transparent)
+ 
+ ;; Fan-Out Chain
+ ;; Represents a fan-out operation chain.
+ 
+ (struct fan-out-chain ([source] [targets])
+   #:guard (lambda (source targets name)
+             (unless (agent-element? source)
+               (error 'fan-out-chain "source must be an agent-element"))
+             (unless (and (list? targets) (andmap agent-element? targets))
+               (error 'fan-out-chain "targets must be a list of agent elements"))
+             (values source targets))
+   #:transparent)
+ 
+ ;; Fan-In Chain
+ ;; Represents a fan-in operation chain.
+ 
+ (struct fan-in-chain ([sources] [target])
+   #:guard (lambda (sources target name)
+             (unless (and (list? sources) (andmap agent-element? sources))
+               (error 'fan-in-chain "sources must be a list of agent elements"))
+             (unless (agent-element? target)
+               (error 'fan-in-chain "target must be an agent-element"))
+             (values sources target))
+   #:transparent)
+ 
+ ;; Sequential Chain
+ ;; Represents a sequential chain of agents.
+ 
+ (struct sequential-chain ([agents])
+   #:guard (lambda (agents name)
+             (unless (and (list? agents) (andmap agent-element? agents))
+               (error 'sequential-chain "agents must be a list of agent elements"))
+             agents)
+   #:transparent)
 
-+## 0.1.0-alpha.53 - 2025-07-03
++;; Agent Loop Chain
++;; Represents an agent loop operation.
 +
-+### Fixed
-+- Improve edge case handling of patch (#61)
-+
- ## 0.1.0-alpha.52 - 2025-07-02
++(struct agent-loop-chain ([head] [body] [constraints])
++  #:guard (lambda (head body constraints name)
++            (unless (agent-element? head)
++              (error 'agent-loop-chain "head must be an agent-element"))
++            (unless (and (list? body) (andmap agent-element? body))
++              (error 'agent-loop-chain "body must be a list of agent elements"))
++            (unless (hash? constraints)
++              (error 'agent-loop-chain "constraints must be a hash table"))
++            (values head body constraints))
++  #:transparent
++  #:extra-constructor-name make-agent-loop-chain)
+ 
+ ;; Message Content Items
+ ;; Represents an item in the message content.
+ 
+ ;; Text Content
+ ;; Represents plain text in the message content.
+ 
+ (struct text-content ([text])
+   #:guard (lambda (text name)
+             (unless (string? text)
+               (error 'text-content "text must be a string"))
+             text)
+   #:transparent)
+ 
+ ;; String Text
+ ;; Represents quoted text in the message content.
+ (struct string-text ([text])
+   #:guard (lambda (text name)
+             (unless (string? text)
+               (error 'string-text "text must be a string"))
+             text)
+   #:transparent)
+ 
+ ;; Link
+ ;; Represents a link in the message content.
+ 
+ (struct link ([text] [url] [title])
+   #:guard (lambda (text url title name)
+             (unless (string? text)
+               (error 'link "text must be a string"))
+             (unless (string? url)
+               (error 'link "url must be a string"))
+             (unless (or (string? title) (not title))
+               (error 'link "title must be a string or #f"))
+             (values text url title))
+   #:transparent)
+ 
+ ;; Image
+ ;; Represents an image in the message content.
+ 
+ (struct image ([alt-text] [url] [title])
+   #:guard (lambda (alt-text url title name)
+             (unless (string? alt-text)
+               (error 'image "alt-text must be a string"))
+             (unless (or (string? url) (variable? url) (llm-md-command? url))
+               (error 'image "url must be a string, variable reference, or command"))
+             (unless (or (string? title) (not title))
+               (error 'image "title must be a string or #f"))
+             (values alt-text url title))
+   #:transparent)
+ 
+ ;; LLM-MD Command
+ ;; Represents an LLM-MD command in the message content.
+ 
+ (struct llm-md-command ([force-modifier?] [content])
+   #:guard (lambda (force-modifier? content name)
+             (unless (boolean? force-modifier?)
+               (error 'llm-md-command "force-modifier? must be a boolean"))
+             (unless (command-content? content)
+               (error 'llm-md-command (format "content must be a command-content, got: ~a" content)))
+             (values force-modifier? content))
+   #:transparent)
+ 
+ ;; Shell Command
+ ;; Represents a shell command.
+ 
+ (struct shell-command ([shell] [command])
+   #:guard (lambda (shell command name)
+             (unless (or (string? shell) (not shell))
+               (error 'shell-command "shell must be a string or #f"))
+             (unless (string? command)
+               (error 'shell-command "command must be a string"))
+             (values shell command))
+   #:transparent)
+ 
+ ;; Variable Operation
+ ;; Represents a variable operation.
+ 
+ (struct variable-operation ([name] [value])
+   #:guard
+   (lambda (name value constructor-name)
+     (unless (string? name)
+       (error 'variable-operation "name must be a string"))
+     (unless (or (string? value)
+                 (number? value)
+                 (boolean? value)
+                 (pending-response? value)
+                 (llm-md-command? value)
+                 (variable? value) ; Add this line
+                 (text-content? value) ; Add this line
+                 (not value))
+       (error 'variable-operation (format "value must be a valid variable value, got: ~a" value)))
+     (values name value))
+   #:transparent)
 
- ### Fixed
++;; Eval Command
++;; Represents an eval! command, which dynamically executes LLM-MD syntax.
++
++(struct eval-command ([expression])
++  #:guard (lambda (expression name)
++            (unless (any/c expression)
++              (error 'eval-command "expression must be a valid expression"))
++            expression)
++  #:transparent
++  #:extra-constructor-name make-eval-command)
+ 
+ ;; Pending Response
+ ;; Represents a pending response placeholder.
+ 
+ (struct pending-response () #:transparent)
+ 
+ ;; Comment
+ ;; Represents a comment in the message content.
+ 
+ (struct comment ([text])
+   #:guard (lambda (text name)
+             (unless (string? text)
+               (error 'comment "text must be a string"))
+             text)
+   #:transparent)
+ 
+ ;; Escaped Text
+ ;; Represents escaped text in the message content.
+ 
+ (struct escaped-text ([text])
+   #:guard (lambda (text name)
+             (unless (string? text)
+               (error 'escaped-text "text must be a string"))
+             text)
+   #:transparent)
+ 
+ ;; Newline Content
+ ;; Represents a newline in the message content.
+ 
+ (struct newline-content () #:transparent)
+ 
+ ;; Agent Label
+ (struct agent-label ([name]) ; Just a string, not an agent-id
+   #:guard (lambda (name struct-name)
+             (unless (string? name)
+               (error 'agent-label "name must be a string"))
+             name)
+   #:transparent)
+ 
+ ;; Node Reference
+ (struct node-reference ([identifier]) #:transparent)
+ 
+ ;; Variable
+ (struct variable ([id]) ; Simple, clear, and not a reserved word
+   #:transparent)
+ 
+ ;; Assignment
+ (struct assignment ([variable] [operator] [value]) #:transparent)
+ 
+ ;; Control Statements
+ (struct return-statement ([expression]) #:transparent)
+ 
+ (struct break-statement () #:transparent)
+ 
+ (struct continue-statement () #:transparent)
+ 
+ (struct input-statement () #:transparent)
+ 
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; Predicates and Helper Functions
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ 
+ ;; @brief Predicate for message content items.
+ (define (message-content-item? x)
+   "Checks if x is a valid message content item."
+   (or (text-content? x)
+       (string-text? x)
+       (link? x)
+       (image? x)
+       (llm-md-command? x)
+       (comment? x)
+       (escaped-text? x)
+       (newline-content? x)))
+ 
+ ;; @brief Predicate for agent types (agents, terminators or node-ref).
+ (define (agent-type? x)
+   (or (agent? x) (terminator? x) (agent-chain? x) (node-reference? x)))
+ 
+ ;; @brief Predicate for command content.
+ (define (command-content? x)
+   "Checks if x is a valid command content."
+   (or (shell-command? x)
+       (variable-operation? x)
+       (assignment? x)
+       (return-statement? x)
+       (break-statement? x)
+       (continue-statement? x)
+       (input-statement? x)
+       (pending-response? x)
++      (eval-command? x)
+       (comment? x)
+       (text-content? x)
+       (variable? x)))
+ 
+ (define (expression? x)
+   (or (variable? x) (number? x) (boolean? x) (string? x) (llm-md-command? x) (pending-response? x)))
+ 
+ ;; TOML data validation
+ (define (valid-toml-data? data)
+   (and (hash? data)
+        (for/and ([(k v) (in-hash data)])
+          (and (string? k) (or (string? v) (number? v) (boolean? v) (hash? v) (list? v))))))
+ 
+ ;; The 'agent-element?' predicate is automatically provided by the 'agent-element' struct.
+ 
+ ;; The 'pending-response?' predicate is automatically provided by the 'pending-response' struct.
 ```
 #### -- End Patch --
+
+#### -- Begin Patch --
+##### Update: ./src/parser/lexer.rkt
+```diff
+ (define-empty-tokens syntax-tokens
+                      (NEWLINE DOUBLE-NEWLINE
+                               CONTEXT-START
+                               MESSAGE-DELIMITER
+                               FAN-OUT
+                               FAN-IN
+                               SEQUENTIAL-FLOW
++                              AGENT-LOOP
+                               LEFT-PAREN
+                               RIGHT-PAREN
+                               LINK-START
+                               LINK-END
+                               IMAGE-START
+                               COMMAND-START
+                               COMMAND-END
+                               FORCE-MODIFIER
+                               PENDING-RESPONSE
+                               COMMENT-START
+                               ESCAPED-TEXT
+                               TERMINATOR
+                               SHELL-COMMAND-SEPARATOR
+                               COLON
+                               STRING-DELIMITER
+                               RETURN-KEYWORD
+                               BREAK-KEYWORD
+                               CONTINUE-KEYWORD
+                               INPUT-KEYWORD
++                              EVAL-KEYWORD
+                               EQUALS
+                               CONTEXT
+                               SPECIAL-TOKEN
+                               EOF))
+
+ (define (llm-md-lexer)
+   (lexer-src-pos
+    [(eof) (token-EOF)]
+    ;; Match "###" at beginning of line for other messages
+    [(:: bol "###" (:* whitespace-char)) (token-MESSAGE-DELIMITER)]
+    ;; Whitespace
+    [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]
+    ["@return" (token-RETURN-KEYWORD)]
+    ["@break" (token-BREAK-KEYWORD)]
+    ["@continue" (token-CONTINUE-KEYWORD)]
+    ["@input" (token-INPUT-KEYWORD)]
++   ["eval!" (token-EVAL-KEYWORD)]
+    ;; Variable references - only tokenize as variables in user messages or agent chain mode
+    [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
+    [command-start (token-COMMAND-START)]
+    [command-end (token-COMMAND-END)]
+    [force-modifier (token-FORCE-MODIFIER)]
+    [pending-response (token-PENDING-RESPONSE)]
+    [comment-start (token-COMMENT-START)]
+    [escaped-text-delim (token-ESCAPED-TEXT)]
+    ["(" (token-LEFT-PAREN)]
+    [")" (token-RIGHT-PAREN)]
+    ["[" (token-LINK-START)]
+    ["](" (token-LINK-END)]
+    ["![" (token-IMAGE-START)]
+    ["\"" (token-STRING-DELIMITER)]
+    [":" (token-COLON)]
+    ["=" (token-EQUALS)]
+    ["_" (token-TERMINATOR)]
+    ["$" (token-SHELL-COMMAND-SEPARATOR)]
+    [">>=" (token-FAN-OUT)]
+    [">>>" (token-SEQUENTIAL-FLOW)]
+    ["=>>" (token-FAN-IN)]
++   ["!>>" (token-AGENT-LOOP)]
+    ;; URIs and other text
+    [uri (token-URI lexeme)]
+    ;; File paths with different patterns
+    [relative-path-with-prefix (token-PATH lexeme)]
+    [absolute-path (token-PATH lexeme)]
+    [simple-path-with-slash (token-PATH lexeme)]
+    [(:+ (:- identifier-char)) (token-TEXT lexeme)]
+    [safe-text (token-TEXT lexeme)]
+    [any-char (token-TEXT lexeme)]))
+
+ ;; Map tokens back to their original text representation
+ (define (token->text tok)
+   (define token-val (position-token-token tok))
+   (define token-type (token-name token-val))
+   (define token-data (token-value token-val))
+
+   (case token-type
+     [(TEXT) token-data]
+     [(URI) token-data]
+     [(VARIABLE-NAME) (string-append "@" token-data)]
+     [(CONTEXT-START) "### context >>>"]
+     [(MESSAGE-DELIMITER) "###"]
+     [(NEWLINE) "\n"]
+     [(DOUBLE-NEWLINE) "\n\n"]
+     [(FAN-OUT) ">>="]
+     [(FAN-IN) "=>>"]
+     [(SEQUENTIAL-FLOW) ">>>"]
++    [(AGENT-LOOP) "!>>"]
+     [(LEFT-PAREN) "("]
+     [(RIGHT-PAREN) ")"]
+     [(LINK-START) "["]
+     [(LINK-END) "]("]
+     [(IMAGE-START) "!["]
+     [(COMMAND-START) "{{"]
+     [(COMMAND-END) "}}"]
+     [(FORCE-MODIFIER) "!!"]
+     [(PENDING-RESPONSE) "??"]
+     [(COMMENT-START) ";;"]
+     [(ESCAPED-TEXT) "```"]
+     [(TERMINATOR) "_"]
+     [(SHELL-COMMAND-SEPARATOR) "$"]
+     [(STRING-DELIMITER) "\""]
+     [(COLON) ":"]
+     [(EQUALS) "="]
+     [(RETURN-KEYWORD) "@return"]
+     [(BREAK-KEYWORD) "@break"]
+     [(CONTINUE-KEYWORD) "@continue"]
+     [(INPUT-KEYWORD) "@input"]
++    [(EVAL-KEYWORD) "eval!"]
+     [(EOF) ""]
+     [else (error 'token->text "Unknown token type: ~a" token-type)]))
+```
+#### -- End Patch --
+
+#### -- Begin Patch --
+##### Update: ./src/parser/parser.rkt
+```diff
+ (define (agent-chain-parser input-string)
+   (parser
+    (start agent-chain)
+    (end EOF)
+    (tokens value-tokens syntax-tokens)
+    ;; Define operator precedence and associativity
+    (precs (nonassoc MESSAGE-DELIMITER) ; Give MESSAGE-DELIMITER lowest precedence
+           (right NEWLINE)
+           (left TEXT URI VARIABLE-NAME EQUALS) ; Group these together with left associativity
+           (nonassoc COMMAND-END)
+           (right FAN-IN)
+           (right SEQUENTIAL-FLOW)
++          (right AGENT-LOOP)
+           (right FAN-OUT))
+    (src-pos)
+    (error (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
+             (define line-number (position-line start-pos))
+             (define column-number (position-col start-pos))
+
+             ;; Log the error through our logging system
+             (log-error "Agent chain parse error at line ~a, column ~a: Unexpected ~a '~a'"
+                        line-number
+                        column-number
+                        tok-name
+                        tok-value)
+
+             ;; Extract and display the error line
+             (define lines (string-split input-string "\n"))
+             (when (and (> line-number 0) (<= line-number (length lines)))
+               (define error-line (list-ref lines (- line-number 1)))
+               (log-error "Error line: ~s" error-line)
+               (when (> column-number 0)
+                 (log-error "~a^" (make-string (- column-number 1) #\space))))
+
+             ;; Add suggestion based on token type
+             (log-info "Suggestion: ~a"
+                       (case tok-name
+                         [(EOF) "Check for unclosed delimiters or missing content"]
+                         [(RIGHT-PAREN LEFT-PAREN) "Check for mismatched parentheses"]
+                         [(COMMAND-START COMMAND-END) "Check for mismatched {{ }} delimiters"]
+                         [(LINK-END) "Check for incomplete link format [text](url)"]
+                         [else "Verify syntax near this position"]))
+
+             ;; Create the standard syntax error
+             (define stx
+               (datum->syntax #f
+                              tok-value
+                              (list 'llm-md
+                                    line-number
+                                    column-number
+                                    (position-offset start-pos)
+                                    (- (position-offset end-pos) (position-offset start-pos)))))
+
+             (raise (make-exn:fail:llm-md
+                     (format "Agent chain parse error at line ~a, column ~a: Unexpected ~a"
+                             line-number
+                             column-number
+                             tok-name)
+                     (current-continuation-marks)
+                     (list stx)
+                     tok-value
+                     start-pos
+                     end-pos))))
+    ;; Grammar rules.
+    (grammar
+     (agent-chain [(agent-elements) (agent-chain $1)]
+                  [(agent-chain operation agent-elements)
+                   (agent-chain (append (agent-chain-elements $1)
+                                        (map (lambda (elem)
+                                               (struct-copy agent-element elem [operation $2]))
+                                             $3)))]
++                 [(agent-elements AGENT-LOOP agent-elements)
++                  (agent-chain (list (agent-element 
++                                      (agent-loop-chain (car $1) $3 (hash))
++                                      #f
++                                      #f)))])
+     (agent-elements [(agent-element) $1]
+                     [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
+     (agent-element [(TEXT)
+                     (map (lambda (a)
+                            (agent-element (agent (agent-id (car a))) ; Agent name
+                                           #f
+                                           (if (cdr a) ; Label
+                                               (agent-label (cdr a)) ; Just pass the string directly
+                                               #f)))
+                          (extract-agents $1))]
+                    [(VARIABLE-NAME) (list (agent-element (node-reference (agent-id $1)) #f #f))]
+                    [() ; Rule for empty agent
+                     (list (agent-element (agent (agent-id "")) #f #f))])
+     (operation [(FAN-OUT) (operation 'fan-out)]
+                [(SEQUENTIAL-FLOW) (operation 'sequential)]
++               [(AGENT-LOOP) (operation 'agent-loop)]
+                [(FAN-IN) (operation 'fan-in)]))))
+```
+#### -- End Patch --
+
+#### -- Begin Patch --
+##### Update: ./src/parser/parser.rkt
+```diff
+ (define (llm-md-parser input-string)
+   (parser
+    (start user-message-content)
+    (end EOF)
+    (tokens value-tokens syntax-tokens)
+    ;; Keep precedence declarations minimal to avoid conflicts
+    (precs (nonassoc SPECIAL-TOKEN) ;; Lowest precedence
+           (left TEXT URI VARIABLE-NAME) ;; Higher precedence
+           )
+    (src-pos)
+    (error
+     (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
+       (define line-number (position-line start-pos))
+       (define column-number (position-col start-pos))
+
+       ;; Log the error immediately
+       (log-error "User message parse error at line ~a, column ~a: Unexpected token '~a' (type: ~a)"
+                  line-number
+                  column-number
+                  tok-value
+                  tok-name)
+
+       ;; Extract and display the error line
+       (define lines (string-split input-string "\n"))
+
+       (when (and (> line-number 0) (<= line-number (length lines)))
+         (define error-line (list-ref lines (- line-number 1)))
+         (log-error "Error line: ~s" error-line)
+         (when (> column-number 0)
+           (log-error "~a^" (make-string (- column-number 1) #\space))))
+
+       ;; Log additional context
+       (log-error "Parse stack: ~a" (format-stack stack))
+
+       ;; Add helpful suggestions based on token type
+       (log-info "Parse suggestion: ~a"
+                 (case tok-name
+                   [(EOF) "Unexpected end of input - check for unclosed brackets, commands, or quotes"]
+                   [(RIGHT-PAREN LEFT-PAREN) "Check for mismatched parentheses in links or commands"]
+                   [(COMMAND-START COMMAND-END) "Check for mismatched {{ }} command delimiters"]
+                   [(LINK-START LINK-END) "Check for incomplete link format: [text](url)"]
+                   [(IMAGE-START) "Check for incomplete image format: ![alt](url)"]
+                   [(STRING-DELIMITER) "Check for unclosed quotes"]
+                   [(ESCAPED-TEXT) "Check for unclosed ``` escaped text blocks"]
+                   [else "Verify syntax near this position"]))
+
+       (define error-msg
+         (format "User message parse error at line ~a, column ~a: Unexpected token '~a' (type: ~a)"
+                 line-number
+                 column-number
+                 tok-value
+                 tok-name))
+
+       (define stx
+         (datum->syntax #f
+                        tok-value
+                        (list 'llm-md
+                              line-number
+                              column-number
+                              (position-offset start-pos)
+                              (- (position-offset end-pos) (position-offset start-pos)))))
+
+       (raise (make-exn:fail:llm-md error-msg
+                                    (current-continuation-marks)
+                                    (list stx)
+                                    tok-value
+                                    start-pos
+                                    end-pos))))
+    ;; Grammar rules.
+    (grammar
+     (user-message-content [(content-items) $1])
+     (content-items [() '()] [(content-item content-items) (cons $1 $2)])
+     ;; Structured syntax
+     (content-item [(link) $1]
+                   [(image) $1]
+                   [(llm-md-command) $1]
+                   [(comment) $1]
+                   [(ESCAPED-TEXT escaped-content ESCAPED-TEXT) (escaped-text $2)]
+                   ;; Simple text content
+                   [(TEXT) (text-content $1)]
+                   [(PATH) (text-content $1)]
+                   [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+                   [(NEWLINE) (newline-content)]
+                   [(URI) (text-content $1)]
+                   [(VARIABLE-NAME) (text-content (string-append "@" $1))]
+                   ;; Fallback for special tokens using a separate non-terminal
+                   [(token-text) $1])
+     (escaped-content [(escaped-lines) (string-join $1 "\n")])
+     (escaped-lines [(escaped-line) (list $1)]
+                    [(escaped-line NEWLINE) (list $1)]
+                    [(escaped-line NEWLINE escaped-lines) (cons $1 $3)])
+     (escaped-line [(escaped-tokens) (string-join $1 "")])
+     (escaped-tokens [(escaped-text-token) (list $1)]
+                     [(escaped-text-token escaped-tokens) (cons $1 $2)])
+     (value [(TEXT) $1] [(STRING-DELIMITER TEXT STRING-DELIMITER) $2] [(VARIABLE-NAME) $1])
+     (link [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
+            (link $2
+                  $4
+                  #f)]
+           [(LINK-START TEXT LINK-END URI TEXT RIGHT-PAREN)
+            (link $2
+                  $4
+                  $5)]
+           [(LINK-START LINK-END URI RIGHT-PAREN)
+            (link ""
+                  $3
+                  #f)])
+     (image [(IMAGE-START TEXT LINK-END image-source RIGHT-PAREN) (image $2 $4 #f)]
+            [(IMAGE-START TEXT LINK-END image-source TEXT RIGHT-PAREN) (image $2 $4 $5)]
+            [(IMAGE-START LINK-END image-source RIGHT-PAREN) (image "" $3 #f)])
+     (image-source [(URI) $1] [(PATH) $1] [(VARIABLE-NAME) (variable $1)] [(llm-md-command) $1])
+     (llm-md-command [(COMMAND-START force-modifier? command-content COMMAND-END)
+                      (llm-md-command $2 $3)])
+     (force-modifier? [(FORCE-MODIFIER) #t] [() #f])
+     (control-statement [(RETURN-KEYWORD expression) (return-statement $2)]
+                        [(BREAK-KEYWORD) (break-statement)]
+                        [(CONTINUE-KEYWORD) (continue-statement)]
+                        [(INPUT-KEYWORD) (input-statement)])
+     (command-content [(control-statement) $1]
+                      [(assignment) $1]
+                      [(variable-operation) $1]
+                      [(shell-command) $1]
++                     [(eval-command) $1]
+                      [(PENDING-RESPONSE) (pending-response)]
+                      [(comment) $1]
+                      [(VARIABLE-NAME) (variable $1)]
+                      [(TEXT) (text-content $1)])
+     (assignment [(VARIABLE-NAME EQUALS expression) (assignment (variable $1) '= $3)])
+     (variable-operation [(VARIABLE-NAME expression) (variable-operation $1 $2)])
++    (eval-command [(EVAL-KEYWORD expression) (eval-command $2)])
+     (expression [(PENDING-RESPONSE) (pending-response)]
+                 [(TEXT) (text-content $1)]
+                 [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+                 [(VARIABLE-NAME) (variable $1)]
+                 [(llm-md-command) $1])
+     (shell-command [(SHELL-COMMAND-SEPARATOR remaining-text) (shell-command #f $2)]
+                    [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)]
+                    [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)]
+                    [(SHELL-COMMAND-SEPARATOR VARIABLE-NAME) (shell-command #f (format "@~a" $2))])
+     (remaining-text [(shell-token) $1] [(shell-token remaining-text) (string-append $1 $2)])
+     (escaped-text-token [(TEXT) $1]
+                         [(PATH) $1]
+                         [(URI) $1]
+                         [(VARIABLE-NAME) $1]
+                         [(EQUALS) "="]
+                         [(NEWLINE) "\n"]
+                         [(STRING-DELIMITER) "\""]
+                         [(LEFT-PAREN) "("]
+                         [(RIGHT-PAREN) ")"]
+                         [(LINK-START) "["]
+                         [(LINK-END) "]("]
+                         [(IMAGE-START) "!["]
+                         [(COLON) ":"]
+                         [(INPUT-KEYWORD) "@input"]
+                         [(RETURN-KEYWORD) "@return"]
+                         [(BREAK-KEYWORD) "@break"]
+                         [(CONTINUE-KEYWORD) "@continue"]
++                        [(EVAL-KEYWORD) "eval!"]
+                         [(MESSAGE-DELIMITER) "###"]
+                         [(SEQUENTIAL-FLOW) ">>>"]
+                         [(FAN-OUT) ">>="]
+                         [(FAN-IN) "=>>"]
++                        [(AGENT-LOOP) "!>>"]
+                         [(COMMAND-START) "{{"]
+                         [(COMMAND-END) "}}"]
+                         [(FORCE-MODIFIER) "!!"]
+                         [(PENDING-RESPONSE) "??"]
+                         [(COMMENT-START) ";;"]
+                         [(TERMINATOR) "_"]
+                         [(SHELL-COMMAND-SEPARATOR) "$"])
+     (shell-token [(TEXT) $1]
+                  [(PATH) $1]
+                  [(URI) $1]
+                  [(VARIABLE-NAME) $1]
+                  [(EQUALS) "="]
+                  [(NEWLINE) "\n"]
+                  [(STRING-DELIMITER) "\""]
+                  [(LEFT-PAREN) "("]
+                  [(RIGHT-PAREN) ")"]
+                  [(LINK-START) "["]
+                  [(LINK-END) "]("]
+                  [(COLON) ":"]
+                  [(SEQUENTIAL-FLOW) ">>>"]
+                  [(FAN-OUT) ">>="]
+                  [(FAN-IN) "=>>"]
++                 [(AGENT-LOOP) "!>>"]
++                 [(EVAL-KEYWORD) "eval!"]
+                  [(COMMAND-START) "{{"]
+                  [(FORCE-MODIFIER) "!!"]
+                  [(COMMENT-START) ";;"]
+                  [(ESCAPED-TEXT) "```"]
+                  [(PENDING-RESPONSE) (pending-response)]
+                  [(TERMINATOR) "_"]
+                  [(SHELL-COMMAND-SEPARATOR) "$"])
+     (comment [(COMMENT-START TEXT NEWLINE) (comment $2)] [(COMMENT-START TEXT) (comment $2)])
+     (token-text [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
+                 [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
+                 [(LINK-START) (token->text-content 'LINK-START)]
+                 [(LINK-END) (token->text-content 'LINK-END)]
+                 [(IMAGE-START) (token->text-content 'IMAGE-START)]
+                 [(COLON) (token->text-content 'COLON)]
+                 [(EQUALS) (token->text-content 'EQUALS)]
+                 [(MESSAGE-DELIMITER) (token->text-content 'MESSAGE-DELIMITER)]
+                 [(FAN-OUT) (token->text-content 'FAN-OUT)]
+                 [(FAN-IN) (token->text-content 'FAN-IN)]
+                 [(SEQUENTIAL-FLOW) (token->text-content 'SEQUENTIAL-FLOW)]
++                [(AGENT-LOOP) (token->text-content 'AGENT-LOOP)]
++                [(EVAL-KEYWORD) (token->text-content 'EVAL-KEYWORD)]
+                 [(COMMAND-START) (token->text-content 'COMMAND-START)]
+                 [(COMMAND-END) (token->text-content 'COMMAND-END)]
+                 [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]
+                 [(PENDING-RESPONSE) (token->text-content 'PENDING-RESPONSE)]
+                 [(COMMENT-START) (token->text-content 'COMMENT-START)]
+                 [(TERMINATOR) (token->text-content 'TERMINATOR)]
+                 [(SHELL-COMMAND-SEPARATOR) (token->text-content 'SHELL-COMMAND-SEPARATOR)]))))
+```
+#### -- End Patch --
+
+#### -- Begin Patch --
+##### Update: ./src/parser/ast.rkt
+```diff
+ (module+ test
+   (require rackunit)
+
+   ;; Add tests for new structures
++  (test-case "Agent Loop Chain"
++    (define head (agent-element (agent (agent-id "Controller")) #f #f))
++    (define body (list (agent-element (agent (agent-id "Worker")) #f #f)))
++    (define constraints (hash 'budget 100))
++    (define loop-chain (agent-loop-chain head body constraints))
++    (check-true (agent-loop-chain? loop-chain))
++    (check-equal? (agent-loop-chain-head loop-chain) head)
++    (check-equal? (agent-loop-chain-body loop-chain) body)
++    (check-equal? (agent-loop-chain-constraints loop-chain) constraints))
++
++  (test-case "Eval Command"
++    (define expression (text-content "x = 5"))
++    (define eval-cmd (eval-command expression))
++    (check-true (eval-command? eval-cmd))
++    (check-equal? (eval-command-expression eval-cmd) expression))
++
+   (test-case "Agent Label"
+     (define label (agent-label "User"))
+     (check-true (agent-label? label)))
+```
+#### -- End Patch --
+
+I've implemented the two requested features for the parser module:
+
+1. **Agent-Loop Operator (`!>>`):**
+   - Added new AST structure `agent-loop-chain` that represents a loop with a head agent, body agents, and constraints
+   - Added token recognition for `!>>` in the lexer
+   - Updated the parser grammar to handle the agent-loop syntax
+   - Added right associativity for the agent-loop operator with proper precedence
+
+2. **Eval Command (`eval!`):**
+   - Added new AST structure `eval-command` for dynamically executing LLM-MD syntax
+   - Added token recognition for `eval!` in the lexer
+   - Updated the command-content parser to handle eval! commands
+   - Updated all relevant token handling to ensure proper lexing and parsing
+
+The implementation follows the specified requirements:
+- The agent-loop chain represents `head-agent !>> tail-chain` syntax
+- The eval-command allows parsing `eval!{<llm-md-command>}` syntax
+- Both features are properly integrated into the existing parser infrastructure
+
+I've also added test cases to verify the new structures work correctly. The code follows the Racket style guide with proper indentation, documentation, and structure.
 
 ### user >>>
 

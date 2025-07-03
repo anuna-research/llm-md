@@ -19,6 +19,7 @@
                               FAN-OUT
                               FAN-IN
                               SEQUENTIAL-FLOW
+                              AGENT-LOOP
                               LEFT-PAREN
                               RIGHT-PAREN
                               LINK-START
@@ -38,6 +39,7 @@
                               BREAK-KEYWORD
                               CONTINUE-KEYWORD
                               INPUT-KEYWORD
+                              EVAL-KEYWORD
                               EQUALS
                               CONTEXT
                               SPECIAL-TOKEN
@@ -111,6 +113,7 @@
    ["@break" (token-BREAK-KEYWORD)]
    ["@continue" (token-CONTINUE-KEYWORD)]
    ["@input" (token-INPUT-KEYWORD)]
+   ["eval!" (token-EVAL-KEYWORD)]
    ;; Variable references - only tokenize as variables in user messages or agent chain mode
    [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
    [command-start (token-COMMAND-START)]
@@ -132,6 +135,7 @@
    [">>=" (token-FAN-OUT)]
    [">>>" (token-SEQUENTIAL-FLOW)]
    ["=>>" (token-FAN-IN)]
+   ["!>>" (token-AGENT-LOOP)]
    ;; URIs and other text
    [uri (token-URI lexeme)]
    ;; File paths with different patterns
@@ -159,6 +163,7 @@
     [(FAN-OUT) ">>="]
     [(FAN-IN) "=>>"]
     [(SEQUENTIAL-FLOW) ">>>"]
+    [(AGENT-LOOP) "!>>"]
     [(LEFT-PAREN) "("]
     [(RIGHT-PAREN) ")"]
     [(LINK-START) "["]
@@ -179,6 +184,7 @@
     [(BREAK-KEYWORD) "@break"]
     [(CONTINUE-KEYWORD) "@continue"]
     [(INPUT-KEYWORD) "@input"]
+    [(EVAL-KEYWORD) "eval!"]
     [(EOF) ""]
     [else (error 'token->text "Unknown token type: ~a" token-type)]))
 
