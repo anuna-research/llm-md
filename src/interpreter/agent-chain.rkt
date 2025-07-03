@@ -10,64 +10,75 @@
 |#
 
 (require racket/contract
+         racket/control
          "environment.rkt"
          "../llms/api.rkt"
-         "../llms/utils.rkt" ; For parse-llm-urn
+         "../llms/utils.rkt"
          "../llms/types.rkt"
          "../parser/ast.rkt"
          "../logging.rkt"
-         "../interpreter/evaluation.rkt" ; For evaluate-llm-md
-         "../interpreter/utils.rkt" ; For resolve-file-path
+         "../interpreter/evaluation.rkt"
+         "../interpreter/utils.rkt"
          "../interpreter/types.rkt"
-         "../parser/parser.rkt" ; For parse-llm-md
-         "agent-definitions.rkt" ; For get-agent-definition
-         "constants.rkt" ; For patch-mode-directive
-         net/http-client ; For fetching URLs
-         net/url ; For parsing URL strings
-         racket/exn ; For exn->string
-         racket/hash) ; For hash-union
+         "commands.rkt"
+         "../parser/parser.rkt"
+         "agent-definitions.rkt"
+         "constants.rkt"
+         net/http-client
+         net/url
+         racket/exn
+         racket/hash)
 
 (provide (contract-out
           [execute-agent-chain (-> agent-chain? any/c environment? conversation?)]
           [resolve-agent-specification
            (->* (any/c environment?) (exact-nonnegative-integer? (or/c string? #f)) (or/c hash? #f))]
           [execute-agent-element (-> agent-element? any/c environment? conversation?)]
-          [current-get-agent-definition-proc
-           (parameter/c (-> string? environment? (or/c hash? #f)))]))
+          [execute-agent-loop (-> agent-loop-chain? any/c environment? any/c)]
+          [current-get-agent-definition-proc (parameter/c (-> string? environment? (or/c hash? #f)))]
+          [current-execute-chain-proc
+           (parameter/c (-> agent-chain? any/c environment? conversation?))]))
 
 ;; ===== Parameters for Testing =====
 
-;; These parameters allow tests to mock external dependencies
+;; Parameters allow tests to mock external dependencies
 (define current-send-prompt-proc (make-parameter send-prompt))
 (define current-get-agent-definition-proc (make-parameter get-agent-definition))
-
-;; ===== Helpers   =====
-
-;; content->string : any -> string
-(define (content->string x)
-  (cond
-    [(conversation? x) ; you might in the future feed a whole
-     (string-join ; conversation down the chain – support it
-      (for/list ([m (conversation-messages x)])
-        (format "~a: ~a" (hash-ref m 'role) (hash-ref m 'content)))
-      "\n")]
-    [(list? x) (string-join (map content->string x) "\n")]
-    [else (format "~a" x)]))
+(define current-execute-chain-proc (make-parameter execute-agent-chain))
 
 ;; ===== Constants =====
 
 (define MAX-AGENT-RESOLUTION-DEPTH 5)
 
-;; Helper to check if patch mode is enabled and apply patch directive
-;; apply-patch-mode-if-enabled : string? hash? environment? -> string?
-(define (apply-patch-mode-if-enabled base-system-msg toml-data env)
-  (define patch-enabled-in-toml? (or (hash-ref toml-data 'patch #f) (hash-ref toml-data "patch" #f)))
-  (define patch-enabled-in-env? (lookup-variable/default "patch" env #f))
-  (if (or patch-enabled-in-toml? patch-enabled-in-env?)
-      (string-append base-system-msg "\n\n" patch-mode-directive)
-      base-system-msg))
+;; ===== Helper Functions =====
 
-;; ===== Default Model & System Message Functions =====
+;; @function{content->string}
+;; @description{Converts content to string representation}
+;; @param[x]{any/c} The content to convert
+;; @returns{string?} String representation of the content
+(define (content->string x)
+  (cond
+    [(conversation? x)
+     (string-join (for/list ([m (conversation-messages x)])
+                    (format "~a: ~a" (hash-ref m 'role) (hash-ref m 'content)))
+                  "\n")]
+    [(list? x) (string-join (map content->string x) "\n")]
+    [else (format "~a" x)]))
+
+;; @function{apply-patch-mode-if-enabled}
+;; @description{Applies patch mode directive if enabled in TOML data or environment}
+;; @param[base-system-msg]{string?} The base system message
+;; @param[toml-data]{hash?} TOML configuration data
+;; @param[env]{environment?} The environment to check
+;; @returns{string?} The system message with patch directive if enabled
+(define (apply-patch-mode-if-enabled base-system-msg toml-data env)
+  (let* ([patch-enabled-in-toml? (or (hash-ref toml-data 'patch #f) (hash-ref toml-data "patch" #f))]
+         [patch-enabled-in-env? (lookup-variable/default "patch" env #f)])
+    (if (or patch-enabled-in-toml? patch-enabled-in-env?)
+        (string-append base-system-msg "\n\n" patch-mode-directive)
+        base-system-msg)))
+
+;; ===== Model and System Message Functions =====
 
 ;; @function{get-default-model-for-provider}
 ;; @description{Returns a default model name for a given LLM provider}
@@ -90,16 +101,16 @@
 ;; @param[env]{environment?} The environment for context
 ;; @returns{string?} A default system message
 (define (get-default-system-message-for-model provider model env)
-  (define env-default
-    (lookup-variable/default "system_message"
-                             env
-                             (lookup-variable/default "system" env "You are a helpful assistant.")))
-  (case provider
-    [(openai) "You are a helpful assistant powered by OpenAI."]
-    [(anthropic) "You are Claude, a helpful AI assistant created by Anthropic."]
-    [(google) "You are Gemini, a helpful AI assistant created by Google."]
-    [(mistral) "You are Mistral, a helpful AI assistant."]
-    [else env-default]))
+  (let ([env-default (lookup-variable/default
+                      "system_message"
+                      env
+                      (lookup-variable/default "system" env "You are a helpful assistant."))])
+    (case provider
+      [(openai) "You are a helpful assistant powered by OpenAI."]
+      [(anthropic) "You are Claude, a helpful AI assistant created by Anthropic."]
+      [(google) "You are Gemini, a helpful AI assistant created by Google."]
+      [(mistral) "You are Mistral, a helpful AI assistant."]
+      [else env-default])))
 
 ;; ===== URL and File Handling =====
 
@@ -495,114 +506,204 @@
 
 ;; ===== Agent Execution =====
 
-;;function{execute-agent-element}
-;;description{Executes a single agent element with the provided input}
-;;param[element-ast]{agent-element?} The agent element AST to execute
-;;param[input]{any/c} The input to provide to the agent (can be a string or conversation)
-;;param[env]{environment?} The environment in which to execute the agent
-;;returns{conversation?} The output from the agent
+;; @function{execute-agent-loop}
+;; @description{Executes an agent loop (`!>>`) operation.}
+;; @param[loop-ast]{agent-loop-chain?} The AST node for the loop.
+;; @param[initial-input]{any/c} The input to the first iteration's HEAD.
+;; @param[parent-env]{environment?} The environment in which the loop is executed.
+;; @returns{any/c} The final result of the loop (e.g., from a 'break or 'return).
+(define (execute-agent-loop loop-ast initial-input parent-env)
+  (log-info "Executing agent loop (!>>)")
+
+  ;; Create a unique prompt tag for this loop instance. This defines the boundary
+  ;; for non-local exits like 'break, 'return, or budget exhaustion.
+  (define loop-prompt-tag (make-continuation-prompt-tag 'agent-loop))
+
+  ;; `call-with-continuation-prompt` establishes the control boundary.
+  ;; Any `abort-current-continuation` call targeting `loop-prompt-tag`
+  ;; will immediately jump here and return the aborted value.
+  (call-with-continuation-prompt
+   (lambda ()
+     (log-debug "Agent loop prompt set.")
+
+     ;; 1. Initialization (as per specification)
+     (define loop-env-L (make-environment parent-env))
+     (define loop-budget
+       (let ([constraints (agent-loop-chain-constraints loop-ast)])
+         (or (and (hash? constraints) (hash-ref constraints 'loop-budget #f)) 100)))
+
+     (log-debug "Loop budget set to: ~a" loop-budget)
+
+     ;; Recursive helper function to handle each iteration.
+     (let run-iteration ([k 0]
+                         [current-input initial-input])
+       (log-info "Loop iteration ~a/~a" (+ k 1) loop-budget)
+
+       ;; Check budget before starting the iteration.
+       (when (>= k loop-budget)
+         (log-warning "Loop budget exhausted. Terminating.")
+         (abort-current-continuation loop-prompt-tag 'budget-exhausted))
+
+       ;; 2. Create the ephemeral iteration environment `Ik`.
+       (define iter-env-Ik (make-environment loop-env-L))
+       ;; Initialize the command queue for `eval!`.
+       (define-variable! "__eval_queue" '() iter-env-Ik)
+       (log-debug "Created iteration environment Ik for k=~a" k)
+
+       ;; i. Execute HEAD in `Ik`.
+       (define head-chain (agent-chain (list (agent-loop-chain-head loop-ast))))
+       (define head-result (execute-agent-chain head-chain current-input iter-env-Ik))
+       (log-debug "HEAD executed. Result: ~s" head-result)
+
+       ;; ii. Check for loop termination signals from HEAD.
+       (when (memq head-result '(break return eof)) ;; TODO find in AST
+         (log-info "Loop terminating with signal from HEAD: ~s" head-result)
+         (abort-current-continuation loop-prompt-tag head-result))
+
+       ;; iii. Otherwise, execute TAIL in the same `Ik`.
+       (define tail-chain (agent-chain (agent-loop-chain-body loop-ast)))
+       (define tail-result (execute-agent-chain tail-chain head-result iter-env-Ik))
+       (log-debug "TAIL executed. Result: ~s" tail-result)
+
+       ;; The result of TAIL becomes the input for the next HEAD.
+       (run-iteration (+ k 1) tail-result)))
+   loop-prompt-tag))
+
+;; @function{execute-agent-element}
+;; @description{Executes a single agent element with the provided input}
+;; @param[element-ast]{agent-element?} The agent element AST to execute
+;; @param[input]{any/c} The input to provide to the agent
+;; @param[env]{environment?} The environment in which to execute the agent
+;; @returns{conversation?} The output from the agent
 (define (execute-agent-element element-ast input env)
   (with-handlers ([exn:fail? (lambda (e)
                                (log-error "Error executing agent element: ~a" (exn->string e))
                                input)])
     (define agent-ast (agent-element-agent element-ast))
-    (define agent-config (resolve-agent-specification agent-ast env 0 (content->string input)))
 
-    (if (not agent-config)
-        (begin
-          (log-warning "Could not resolve agent specification, skipping: ~s" agent-ast)
-          input)
+    ;; Special handling for the `eval!` agent
+    (cond
+      [(and (agent? agent-ast) (string=? (agent-id-name (agent-identifier agent-ast)) "eval!"))
+       (log-info "Executing built-in 'eval!' agent.")
+       (let* ([queue (lookup-variable/default "__eval_queue" env '())]
+              [commands-to-run (reverse queue)]) ; Execute in FIFO order
+         (log-debug "'eval!' found ~a commands in queue." (length commands-to-run))
 
-        (if (hash-ref agent-config 'nested-chain #f)
-            (let ([nested-chain (hash-ref agent-config 'nested-chain)])
-              (log-debug "Executing nested agent chain")
-              (execute-agent-chain nested-chain input env))
+         ;; Clear the queue in the environment
+         (set-variable! "__eval_queue" '() env)
 
-            (let* ([agent-provider (hash-ref agent-config 'provider)]
-                   [agent-model (hash-ref agent-config 'model)]
-                   ;; Parse model if it's a URN string
-                   [parsed-model
-                    (if (and (string? agent-model) (string-prefix? agent-model "urn:llm:"))
-                        (let ([parsed-urn (parse-llm-urn agent-model)]) (llm-urn-model parsed-urn))
-                        agent-model)]
-                   [agent-system-prompt (hash-ref agent-config 'system_message)]
-                   [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
+         ;; Create a response with the results of the commands
+         (if (null? commands-to-run)
+             (make-conversation (list (hash 'role "assistant" 'content "No commands to execute.")) "")
+             ;; Execute each command with the force flag set
+             (let ([results (for/list ([cmd commands-to-run])
+                              (interpret-command cmd #t env))])
+               (make-conversation
+                (list (hash 'role
+                            "assistant"
+                            'content
+                            (format "Executed ~a commands: ~s" (length results) results)))
+                ""))))]
 
-                   [agent-conversation
-                    (if (hash-has-key? agent-config 'conversation)
-                        ;; Conversation came from external llm-md file
-                        (hash-ref agent-config 'conversation)
-                        ;; Check if current input is already a conversation
-                        (if (conversation? input)
-                            ;; Use the existing conversation but update system message
-                            (make-conversation (conversation-messages input) agent-system-prompt)
-                            ;; Create a new conversation with just the current input
-                            (make-conversation (list (hash 'role "user" 'content input))
-                                               agent-system-prompt)))]
+      [else
+       ;; Standard agent handling
+       (define agent-config (resolve-agent-specification agent-ast env 0 (content->string input)))
+       (if (not agent-config)
+           (begin
+             (log-warning "Could not resolve agent specification, skipping: ~s" agent-ast)
+             input)
 
-                   [param-keywords (resolved-params->send-prompt-keywords agent-parameters)])
+           (if (hash-ref agent-config 'nested-chain #f)
+               (let ([nested-chain (hash-ref agent-config 'nested-chain)])
+                 (log-debug "Executing nested agent chain")
+                 (execute-agent-chain nested-chain input env))
 
-              (log-info "Sending prompt to agent: ~a (~a/~a) with effective params: ~s"
-                        (cond
-                          [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
-                          [(node-reference? agent-ast)
-                           (format "@~a" (agent-id-name (node-reference-identifier agent-ast)))]
-                          [else (format "~s" agent-ast)])
-                        agent-provider
-                        parsed-model
-                        agent-parameters)
+               (let* ([agent-provider (hash-ref agent-config 'provider)]
+                      [agent-model (hash-ref agent-config 'model)]
+                      ;; Parse model if it's a URN string
+                      [parsed-model
+                       (if (and (string? agent-model) (string-prefix? agent-model "urn:llm:"))
+                           (let ([parsed-urn (parse-llm-urn agent-model)]) (llm-urn-model parsed-urn))
+                           agent-model)]
+                      [agent-system-prompt (hash-ref agent-config 'system_message)]
+                      [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
 
-              ;; Convert agent parameters to hash for easier manipulation
-              (define agent-params-hash
-                (with-handlers ([exn:fail? (lambda (e)
-                                             (error 'execute-agent-element
-                                                    "malformed param-keywords list: ~a"
-                                                    param-keywords))])
-                  (apply hash param-keywords)))
+                      [agent-conversation
+                       (if (hash-has-key? agent-config 'conversation)
+                           ;; Conversation came from external llm-md file
+                           (hash-ref agent-config 'conversation)
+                           ;; Check if current input is already a conversation
+                           (if (conversation? input)
+                               ;; Use the existing conversation but update system message
+                               (make-conversation (conversation-messages input) agent-system-prompt)
+                               ;; Create a new conversation with just the current input
+                               (make-conversation (list (hash 'role "user" 'content input))
+                                                  agent-system-prompt)))]
 
-              ;; Default parameters (agent params take precedence if specified)
-              (define default-params-hash (hash '#:model parsed-model))
+                      [param-keywords (resolved-params->send-prompt-keywords agent-parameters)])
 
-              ;; Merge using hash-union with agent params taking precedence
-              (define final-params-hash
-                (hash-union default-params-hash
-                            agent-params-hash
-                            #:combine (lambda (default-val agent-val) agent-val)))
+                 (log-info "Sending prompt to agent: ~a (~a/~a) with effective params: ~s"
+                           (cond
+                             [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
+                             [(node-reference? agent-ast)
+                              (format "@~a" (agent-id-name (node-reference-identifier agent-ast)))]
+                             [else (format "~s" agent-ast)])
+                           agent-provider
+                           parsed-model
+                           agent-parameters)
 
-              ;; Convert back to parallel lists for keyword-apply
-              (define final-params-pairs (hash->list final-params-hash))
-              (define final-kw-list (map car final-params-pairs))
-              (define final-val-list (map cdr final-params-pairs))
+                 ;; Convert agent parameters to hash for easier manipulation
+                 (define agent-params-hash
+                   (with-handlers ([exn:fail? (lambda (e)
+                                                (error 'execute-agent-element
+                                                       "malformed param-keywords list: ~a"
+                                                       param-keywords))])
+                     (apply hash param-keywords)))
 
-              ;; Sort keywords as required by keyword-apply
-              (define sorted-kw-indices
-                (sort (range (length final-kw-list))
-                      (lambda (i j)
-                        (keyword<? (list-ref final-kw-list i) (list-ref final-kw-list j)))))
-              (define sorted-kw-list (map (lambda (i) (list-ref final-kw-list i)) sorted-kw-indices))
-              (define sorted-val-list
-                (map (lambda (i) (list-ref final-val-list i)) sorted-kw-indices))
+                 ;; Default parameters (agent params take precedence if specified)
+                 (define default-params-hash (hash '#:model parsed-model))
 
-              (log-debug "execute-agent-element kw-list: ~a\n  val-list: ~a"
-                         sorted-kw-list
-                         sorted-val-list)
+                 ;; Merge using hash-union with agent params taking precedence
+                 (define final-params-hash
+                   (hash-union default-params-hash
+                               agent-params-hash
+                               #:combine (lambda (default-val agent-val) agent-val)))
 
-              (log-debug "About to call keyword-apply...")
+                 ;; Convert back to parallel lists for keyword-apply
+                 (define final-params-pairs (hash->list final-params-hash))
+                 (define final-kw-list (map car final-params-pairs))
+                 (define final-val-list (map cdr final-params-pairs))
 
-              ;; Finally call the provider
-              (let ([result (keyword-apply (current-send-prompt-proc)
-                                           sorted-kw-list
-                                           sorted-val-list
-                                           (list agent-provider agent-conversation))])
-                ;; Return an updated conversation with the new response
-                (make-conversation (append (conversation-messages agent-conversation)
-                                           (list (hash 'role "assistant" 'content result)))
-                                   (conversation-system-message agent-conversation))))))))
+                 ;; Sort keywords as required by keyword-apply
+                 (define sorted-kw-indices
+                   (sort (range (length final-kw-list))
+                         (lambda (i j)
+                           (keyword<? (list-ref final-kw-list i) (list-ref final-kw-list j)))))
+                 (define sorted-kw-list
+                   (map (lambda (i) (list-ref final-kw-list i)) sorted-kw-indices))
+                 (define sorted-val-list
+                   (map (lambda (i) (list-ref final-val-list i)) sorted-kw-indices))
 
-;;function{combine-responses}
-;;description{Combines multiple responses into a single string}
-;;param[list-of-responses]{(listof any/c)} List of responses to combine
-;;returns{string?} Combined responses
+                 (log-debug "execute-agent-element kw-list: ~a\n  val-list: ~a"
+                            sorted-kw-list
+                            sorted-val-list)
+
+                 (log-debug "About to call keyword-apply...")
+
+                 ;; Finally call the provider
+                 (let ([result (keyword-apply (current-send-prompt-proc)
+                                              sorted-kw-list
+                                              sorted-val-list
+                                              (list agent-provider agent-conversation))])
+                   ;; Return an updated conversation with the new response
+                   (make-conversation (append (conversation-messages agent-conversation)
+                                              (list (hash 'role "assistant" 'content result)))
+                                      (conversation-system-message agent-conversation))))))])))
+
+;; @function{combine-responses}
+;; @description{Combines multiple responses into a single string}
+;; @param[list-of-responses]{(listof any/c)} List of responses to combine
+;; @returns{string?} Combined responses
 (define (combine-responses list-of-responses)
   (string-join (for/list ([response (in-list list-of-responses)])
                  (if (conversation? response)
@@ -610,12 +711,12 @@
                      (content->string response)))
                "\n\n---\n\n"))
 
-;;function execute-agent-chain
-;;description Executes an agent chain with the provided input
-;;param chain-ast [agent-chain?] The agent chain AST to execute
-;;param initial-input [any/c] The initial input to provide to the chain
-;;param env [environment?] The environment in which to execute the chain
-;;returns[conversation?] The final conversation after the chain has run
+;; @function{execute-agent-chain}
+;; @description{Executes an agent chain with the provided input}
+;; @param[chain-ast]{agent-chain?} The agent chain AST to execute
+;; @param[initial-input]{any/c} The initial input to provide to the chain
+;; @param[env]{environment?} The environment in which to execute the chain
+;; @returns{conversation?} The final conversation after the chain has run
 (define (execute-agent-chain chain-ast initial-input env)
   (log-debug "Executing agent chain")
 
@@ -643,119 +744,133 @@
 
     (log-debug "Flattened elements for chain: ~s" elements)
 
-    (unless (andmap agent-element? elements)
-      (log-error "Agent chain AST has non-agent-element items after flattening: ~s" elements)
-      (error 'execute-agent-chain "Invalid agent chain structure after flattening."))
+    ;; Special case: If this is a loop chain, dispatch to the loop executor
+    (if (agent-loop-chain? chain-ast)
+        (begin
+          (log-debug "Detected agent loop chain, dispatching to loop executor")
+          (execute-agent-loop chain-ast initial-input env))
+        (begin
+          (unless (andmap agent-element? elements)
+            (log-error "Agent chain AST has non-agent-element items after flattening: ~s" elements)
+            (error 'execute-agent-chain "Invalid agent chain structure after flattening."))
 
-    ;; Check if we have a single "user" agent - if so, implicitly add "assistant"
-    (define effective-elements
-      (if (and (= (length elements) 1)
-               (agent-element? (car elements))
-               (agent? (agent-element-agent (car elements)))
-               (string=? (agent-id-name (agent-identifier (agent-element-agent (car elements))))
-                         "user"))
-          ;; Add an implicit assistant agent to respond to the user
-          (begin
-            (log-debug "Single 'user' agent detected, adding implicit 'assistant' agent")
-            (list (car elements) ; Keep the user element
-                  (agent-element (agent (agent-id "assistant")) #f #f))) ; Add assistant
-          elements))
+          ;; Check if we have a single "user" agent - if so, implicitly add "assistant"
+          (let ([effective-elements
+                 (if (and (= (length elements) 1)
+                          (agent-element? (car elements))
+                          (agent? (agent-element-agent (car elements)))
+                          (string=?
+                           (agent-id-name (agent-identifier (agent-element-agent (car elements))))
+                           "user"))
+                     ;; Add an implicit assistant agent to respond to the user
+                     (begin
+                       (log-debug "Single 'user' agent detected, adding implicit 'assistant' agent")
+                       (list (car elements) ; Keep the user element
+                             (agent-element (agent (agent-id "assistant")) #f #f))) ; Add assistant
+                     elements)])
 
-    (if (null? effective-elements)
-        (if (conversation? initial-input)
-            initial-input
-            (make-conversation (list (hash 'role "user" 'content initial-input)) ""))
+            (if (null? effective-elements)
+                (if (conversation? initial-input)
+                    initial-input
+                    (make-conversation (list (hash 'role "user" 'content initial-input)) ""))
 
-        (let* ([first-element (car effective-elements)]
-               [rest-elements (cdr effective-elements)]
-               [first-result-conv (execute-agent-element first-element initial-input env)])
+                (let* ([first-element (car effective-elements)]
+                       [rest-elements (cdr effective-elements)]
+                       [first-result-conv (execute-agent-element first-element initial-input env)])
 
-          (if (null? rest-elements)
-              first-result-conv
+                  (if (null? rest-elements)
+                      first-result-conv
 
-              (let process-rest ([current-conv first-result-conv]
-                                 [remaining-elements rest-elements]
-                                 [fan-out-mode? #f]
-                                 [fan-out-results '()]
-                                 [fan-out-input-conv #f]) ; Track original conversation for fan-out
+                      (let process-rest ([current-conv first-result-conv]
+                                         [remaining-elements rest-elements]
+                                         [fan-out-mode? #f]
+                                         [fan-out-results '()]
+                                         [fan-out-input-conv
+                                          #f]) ; Track original conversation for fan-out
 
-                (if (null? remaining-elements)
-                    (if fan-out-mode?
-                        (let* ([combined-text (combine-responses (append fan-out-results
-                                                                         (list current-conv)))]
-                               [fan-in-conv
-                                (make-conversation
-                                 (append (conversation-messages (or fan-out-input-conv current-conv))
-                                         (list (hash 'role "user" 'content combined-text)))
-                                 (conversation-system-message current-conv))])
-                          fan-in-conv)
-                        current-conv)
+                        (if (null? remaining-elements)
+                            (if fan-out-mode?
+                                (let* ([combined-text (combine-responses
+                                                       (append fan-out-results (list current-conv)))]
+                                       [fan-in-conv
+                                        (make-conversation
+                                         (append (conversation-messages (or fan-out-input-conv
+                                                                            current-conv))
+                                                 (list (hash 'role "user" 'content combined-text)))
+                                         (conversation-system-message current-conv))])
+                                  fan-in-conv)
+                                current-conv)
 
-                    (let* ([current-element (car remaining-elements)]
-                           [next-elements (cdr remaining-elements)]
-                           [operation-struct (agent-element-operation current-element)]
-                           [operation (if operation-struct
-                                          (operation-type operation-struct)
-                                          'sequential)])
+                            (let* ([current-element (car remaining-elements)]
+                                   [next-elements (cdr remaining-elements)]
+                                   [operation-struct (agent-element-operation current-element)]
+                                   [operation (if operation-struct
+                                                  (operation-type operation-struct)
+                                                  'sequential)])
 
-                      (log-debug "Processing element ~s with operation: ~a, fan-out-mode: ~a"
-                                 (agent-element-agent current-element)
-                                 operation
-                                 fan-out-mode?)
+                              (log-debug "Processing element ~s with operation: ~a, fan-out-mode: ~a"
+                                         (agent-element-agent current-element)
+                                         operation
+                                         fan-out-mode?)
 
-                      (case operation
-                        [(sequential)
-                         (let ([next-conv (execute-agent-element current-element current-conv env)])
-                           (if fan-out-mode?
-                               (process-rest next-conv
-                                             next-elements
-                                             #t
-                                             (append fan-out-results (list next-conv))
-                                             fan-out-input-conv)
-                               (process-rest next-conv next-elements #f '() #f)))]
+                              (case operation
+                                [(sequential)
+                                 (let ([next-conv
+                                        (execute-agent-element current-element current-conv env)])
+                                   (if fan-out-mode?
+                                       (process-rest next-conv
+                                                     next-elements
+                                                     #t
+                                                     (append fan-out-results (list next-conv))
+                                                     fan-out-input-conv)
+                                       (process-rest next-conv next-elements #f '() #f)))]
 
-                        [(fan-out)
-                         (let* ([input-for-fan-out (if fan-out-mode? fan-out-input-conv current-conv)]
-                                [next-conv
-                                 (execute-agent-element current-element input-for-fan-out env)])
-                           (process-rest next-conv
-                                         next-elements
-                                         #t
-                                         (if fan-out-mode?
-                                             (append fan-out-results (list next-conv))
-                                             (list next-conv))
-                                         (or fan-out-input-conv current-conv)))]
+                                [(fan-out)
+                                 (let* ([input-for-fan-out
+                                         (if fan-out-mode? fan-out-input-conv current-conv)]
+                                        [next-conv (execute-agent-element current-element
+                                                                          input-for-fan-out
+                                                                          env)])
+                                   (process-rest next-conv
+                                                 next-elements
+                                                 #t
+                                                 (if fan-out-mode?
+                                                     (append fan-out-results (list next-conv))
+                                                     (list next-conv))
+                                                 (or fan-out-input-conv current-conv)))]
 
-                        [(fan-in)
-                         (if fan-out-mode?
-                             (let* ([all-results (append fan-out-results (list current-conv))]
-                                    [merged-input (combine-responses all-results)]
-                                    [merged-conv
-                                     (if fan-out-input-conv
-                                         (make-conversation
-                                          (append (conversation-messages fan-out-input-conv)
-                                                  (list (hash 'role "user" 'content merged-input)))
-                                          (conversation-system-message fan-out-input-conv))
-                                         (make-conversation
-                                          (list (hash 'role "user" 'content merged-input))
-                                          ""))]
-                                    [next-conv
-                                     (execute-agent-element current-element merged-conv env)])
-                               (process-rest next-conv next-elements #f '() #f))
-                             (begin
-                               (log-warning
-                                "Fan-in operation with no prior fan-out. Using current input.")
-                               (let ([next-conv
-                                      (execute-agent-element current-element current-conv env)])
-                                 (process-rest next-conv next-elements #f '() #f))))]
+                                [(fan-in)
+                                 (if fan-out-mode?
+                                     (let* ([all-results (append fan-out-results (list current-conv))]
+                                            [merged-input (combine-responses all-results)]
+                                            [merged-conv
+                                             (if fan-out-input-conv
+                                                 (make-conversation
+                                                  (append
+                                                   (conversation-messages fan-out-input-conv)
+                                                   (list (hash 'role "user" 'content merged-input)))
+                                                  (conversation-system-message fan-out-input-conv))
+                                                 (make-conversation
+                                                  (list (hash 'role "user" 'content merged-input))
+                                                  ""))]
+                                            [next-conv
+                                             (execute-agent-element current-element merged-conv env)])
+                                       (process-rest next-conv next-elements #f '() #f))
+                                     (begin
+                                       (log-warning
+                                        "Fan-in operation with no prior fan-out. Using current input.")
+                                       (let ([next-conv (execute-agent-element current-element
+                                                                               current-conv
+                                                                               env)])
+                                         (process-rest next-conv next-elements #f '() #f))))]
 
-                        [else
-                         (log-error "Unknown operation: ~a" operation)
-                         (process-rest current-conv
-                                       next-elements
-                                       fan-out-mode?
-                                       fan-out-results
-                                       fan-out-input-conv)])))))))))
+                                [else
+                                 (log-error "Unknown operation: ~a" operation)
+                                 (process-rest current-conv
+                                               next-elements
+                                               fan-out-mode?
+                                               fan-out-results
+                                               fan-out-input-conv)]))))))))))))
 
 ;; ===== Tests =====
 (module+ test

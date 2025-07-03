@@ -119,6 +119,9 @@ agent-arch-2 = "llm-md/corpus/agent-arch-2.md"
 mcts-agent-3 = "llm-md/corpus/mcts-agent-3.md"
 agent-arch-4 = "llm-md/corpus/agent-arch-4.md"
 agent-arch-5 = "llm-md/corpus/agent-arch-5.md"
+agent-loop-semantics = "llm-md/corpus/agent-loop-semantics.md"
+agent-loop-implementation = "llm-md/corpus/agent-loop-implementation.md"
+agent-loop-graph = "llm-md/corpus/agent-loop-graph.md"
 
 [scribblings]
 

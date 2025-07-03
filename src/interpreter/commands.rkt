@@ -33,6 +33,15 @@
 (define (interpret-command cmd force? env)
   (match cmd
 
+    ;; Handle eval-command - queue the command for later execution by eval! agent
+    [(? eval-command? ec)
+     (let ([command-to-queue (eval-command-expression ec)])
+       (log-debug "Queueing deferred command via 'eval!': ~s" command-to-queue)
+       (let ([current-queue (lookup-variable/default "__eval_queue" env '())])
+         ;; Append the new command to the queue in the environment
+         (set-variable! "__eval_queue" (append current-queue (list command-to-queue)) env))
+       'command-queued)] ; Return a symbol to indicate success
+
     [(? variable? v)
      (define var-id
        (match v

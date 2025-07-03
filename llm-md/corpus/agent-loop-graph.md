@@ -28,7 +28,7 @@ flowchart TB
     subgraph "eval! Mechanism"
         DeferCmd["Agent uses {{ eval! CMD }}"] --> QueueCmd["Add to __eval_queue in Ik
         (CMD, SRC)"]
-        EvalAgent["eval! agent runs"] --> ReadQueue["1. Read __eval_queue from Ik"]
+        EvalAgent["eval! agent runs"] --> ReadQueue[Read __eval_queue from Ik]
         ReadQueue --> ClearQueue[Clear the queue]
         ClearQueue --> ExecCmds[Execute commands with force flag]
         ExecCmds --> ReturnVals[Return list of values]
