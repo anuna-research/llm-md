@@ -220,8 +220,9 @@
 ;; @description Calculates similarity between two lines using fuzzy matching
 ;; @param line1 string? First line to compare
 ;; @param line2 string? Second line to compare
+;; @param timeout-seconds number? Timeout for fuzzy matching (default: 2)
 ;; @returns number? Similarity score between 0 and 1
-(define (calculate-line-similarity line1 line2)
+(define (calculate-line-similarity line1 line2 [timeout-seconds 2])
   (let* ([line1-clean (string-trim line1)]
          [line2-clean (string-trim line2)])
     (cond
@@ -232,12 +233,19 @@
       [(or (string=? line1-clean "") (string=? line2-clean "")) 0.0]
       ;; Use fuzzy matching
       [else
-       (let-values ([(found1? score1 matches1) (fuzzy-match line1-clean line2-clean)])
-         (let-values ([(found2? score2 matches2) (fuzzy-match line2-clean line1-clean)])
-           (let ([best-score (max (if found1? score1 0) (if found2? score2 0))])
-             (if (> best-score 0)
-                 (min 1.0 (/ best-score 150.0))
-                 0.0))))])))
+       (with-handlers ([exn:fail? (λ (e)
+                                    (log-debug "Fuzzy matching failed: ~a" (exn-message e))
+                                    0.0)])
+         (let ([ch (make-channel)])
+           (thread (λ ()
+                     (let-values ([(found1? score1 matches1) (fuzzy-match line1-clean line2-clean)])
+                       (let-values ([(found2? score2 matches2) (fuzzy-match line2-clean line1-clean)])
+                         (let ([best-score (max (if found1? score1 0) (if found2? score2 0))])
+                           (channel-put ch
+                                        (if (> best-score 0)
+                                            (min 1.0 (/ best-score 150.0))
+                                            0.0)))))))
+           (let ([result (sync/timeout timeout-seconds ch)]) (or result 0.0))))])))
 
 ;; @function apply-diff-operations
 ;; @description Applies diff operations to file lines
@@ -251,6 +259,12 @@
     (log-debug "Starting apply-diff-operations with ~a file lines and ~a operations"
                (length file-lines)
                (length diff-ops))
+
+    ;; Special handling for end-of-file operations to prevent hangs
+    (when (and (not (null? diff-ops)) (not (null? file-lines)))
+      (let ([last-ops (take-right diff-ops (min 3 (length diff-ops)))])
+        (log-debug "Last operations: ~a" (map car last-ops))))
+
     ;; Special case: if all operations are additions and file is empty (create scenario)
     (cond
       [(and (null? file-lines)
@@ -271,12 +285,23 @@
          (cond
            ;; No more operations - add any remaining file lines
            [(null? ops)
+            (when (>= file-pos (length file-lines))
+              (log-debug "File position ~a is at or beyond end of file (~a lines)"
+                         file-pos
+                         (length file-lines)))
             (let ([remaining (drop file-lines file-pos)])
               (log-debug "No more operations, adding ~a remaining lines" (length remaining))
               (append (reverse result) remaining))]
 
            ;; Process next operation
            [else
+            ;; Check if we're trying to operate beyond the end of the file
+            (when (> file-pos (length file-lines))
+              (log-warning "File position ~a exceeds file length ~a, treating as end-of-file"
+                           file-pos
+                           (length file-lines))
+              (set! file-pos (length file-lines)))
+
             (let ([op (car ops)]
                   [op-type (car (car ops))]
                   [op-content (cdr (car ops))])
@@ -294,9 +319,17 @@
                        (begin
                          (log-debug "Found context at position ~a" found-pos)
                          ;; Add all lines from current position up to and including the context line
-                         (let* ([lines-to-add (take (drop file-lines file-pos)
-                                                    (- found-pos file-pos -1))]
+                         ;; with bounds checking to prevent taking more lines than available
+                         (let* ([remaining-lines (drop file-lines file-pos)]
+                                [lines-needed (+ (- found-pos file-pos) 1)]
+                                [available-lines (length remaining-lines)]
+                                [lines-to-take (min lines-needed available-lines)]
+                                [lines-to-add (take remaining-lines lines-to-take)]
                                 [new-result (append (reverse lines-to-add) result)])
+                           (log-debug "Added ~a lines (needed ~a, available ~a)"
+                                      lines-to-take
+                                      lines-needed
+                                      available-lines)
                            (loop (add1 found-pos) ; Move past the context line
                                  (cdr ops) ; Next operation
                                  new-result))) ; Pass new-result directly
@@ -317,10 +350,18 @@
                    (if found-pos
                        (begin
                          (log-debug "Found line to remove at position ~a" found-pos)
-                         ;; Add lines before the removal (if any)
-                         (let* ([lines-before (take (drop file-lines file-pos)
-                                                    (- found-pos file-pos))]
+                         ;; Add lines before the removal (if any) with bounds checking
+                         (let* ([remaining-lines (drop file-lines file-pos)]
+                                [lines-before-count (- found-pos file-pos)]
+                                [available-lines (length remaining-lines)]
+                                [lines-to-take (min lines-before-count available-lines)]
+                                [lines-before (take remaining-lines lines-to-take)]
                                 [new-result (append (reverse lines-before) result)])
+                           (log-debug "Added ~a lines before removal (needed ~a, available ~a)"
+                                      lines-to-take
+                                      lines-before-count
+                                      available-lines)
+
                            (loop (add1 found-pos) ; Skip the removed line
                                  (cdr ops) ; Next operation
                                  new-result))) ; Pass new-result directly
@@ -342,7 +383,7 @@
                [lines-to-search remaining-lines])
       (cond
         ;; If not found ahead, try fuzzy matching
-        [(null? lines-to-search) (find-context-fuzzy-from-position remaining-lines target start-pos)]
+        [(null? lines-to-search) (find-context-fuzzy-from-position lines target start-pos)]
         [(string=? (car lines-to-search) target) (+ start-pos idx)]
         [else (loop (add1 idx) (cdr lines-to-search))]))))
 
@@ -351,13 +392,15 @@
 ;; @param remaining-lines (listof string?) Lines to search
 ;; @param target string? Line to find
 ;; @param start-pos exact-nonnegative-integer? Starting position in original file
+;; @param max-lines exact-nonnegative-integer? Maximum lines to check (default: 50)
 ;; @returns (or/c exact-nonnegative-integer? #f) Position or #f
-(define (find-context-fuzzy-from-position remaining-lines target start-pos)
+(define (find-context-fuzzy-from-position remaining-lines target start-pos [max-lines 50])
   (let ([best-match #f]
         [best-score 0.0]
-        [threshold 0.8]) ; High threshold for context matching
+        [threshold 0.7] ; Slightly lower threshold for better fuzzy matching
+        [lines-to-check (take remaining-lines (min (length remaining-lines) max-lines))])
 
-    (for ([line (in-list remaining-lines)]
+    (for ([line (in-list lines-to-check)]
           [idx (in-naturals)])
       (let ([score (calculate-line-similarity line target)])
         (when (and (> score threshold) (> score best-score))
@@ -365,7 +408,10 @@
           (set! best-score score))))
 
     (when best-match
-      (log-debug "Found fuzzy context match at offset ~a with score ~a" best-match best-score)
+      (log-debug "Found fuzzy context match at offset ~a with score ~a (checked ~a lines)"
+                 best-match
+                 best-score
+                 (length lines-to-check))
       (+ start-pos best-match))))
 
 ;; @function find-line-from-position
