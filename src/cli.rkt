@@ -48,7 +48,8 @@
                                       #:last-messages (or/c #f exact-nonnegative-integer?))
                              conversation?)]
                        [format-assistant-response (-> conversation? string?)]
-                       [validate-llm-md (-> path-string? boolean?)]))
+                       [validate-llm-md (-> path-string? boolean?)]
+                       [extract-prompt-from-llm-md (-> path-string? void?)]))
 
 ;; @function validate-llm-md
 ;; @description Validates the syntax of an LLM-MD file without executing it
@@ -72,6 +73,34 @@
        (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
          (log-info "Syntax is valid.")
          #t)))))
+;; @function extract-prompt-from-llm-md
+;; @description Extracts the raw prompt from an LLM-MD file and outputs it as JSON to stdout
+;; @param file-path [path-string?] Path to the LLM-MD file to process
+;; @return [void?] Outputs the conversation JSON to stdout
+(define/contract (extract-prompt-from-llm-md file-path)
+  (-> path-string? void?)
+  (unless (file-exists? file-path)
+    (raise-user-error 'extract-prompt-from-llm-md "File does not exist: ~a" file-path))
+
+  (log-info "Extracting prompt from file: ~a" file-path)
+  (with-handlers ([exn:fail:llm-md? (λ (e)
+                                      (log-error "LLM-MD parse error: ~a" (exn-message e))
+                                      (raise e))]
+                  [exn:fail? (λ (e)
+                               (log-error "Error extracting prompt: ~a" (exn-message e))
+                               (raise e))])
+    (with-input-from-file
+     file-path
+     (λ ()
+       (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
+         ;; Create a minimal environment for evaluation
+         (define initial-env (make-environment))
+
+         ;; Evaluate the LLM-MD file to get the conversation
+         (define-values (conversation populated-env) (evaluate-llm-md ast initial-env))
+
+         ;; Output the conversation as JSON to stdout
+         (displayln (conversation->json conversation)))))))
 
 ;; Function to check for updates
 (define (check-for-updates [silent? #f])
@@ -432,6 +461,7 @@
   (displayln "  parse     Parse an LLM-MD file and print its AST")
   (displayln "  evaluate  Process an LLM-MD file (default if command omitted)")
   (displayln "  run       Alias for 'evaluate'")
+  (displayln "  prompt    Extract raw prompt from LLM-MD file as JSON to stdout")
   (displayln "  validate  Check syntax without executing the file")
   (displayln "  create    Wizard to generate a new llm-md file")
   (displayln "  create context   Generate context from directory structure")
@@ -456,6 +486,7 @@
   (displayln "  llm-md parse file.md             Parse and print AST")
   (displayln "  llm-md evaluate file.md          Evaluate file (with default settings)")
   (displayln "  llm-md run file.md -o out.json   Evaluate and save to JSON")
+  (displayln "  llm-md prompt file.md            Extract prompt as JSON to stdout")
   (displayln "  llm-md validate file.md          Check syntax without executing")
   (displayln "  llm-md file.md                   Same as 'evaluate file.md' (for compatibility)")
   (displayln
@@ -598,6 +629,7 @@
                     (member arg
                             '("parse" "evaluate"
                                       "run"
+                                      "prompt"
                                       "validate"
                                       "help"
                                       "apply"
@@ -694,7 +726,7 @@
      (exit 0)]
 
     ;; Ensure we have an input file for commands that need it
-    [(and (member command '(parse evaluate run validate)) (not input-file))
+    [(and (member command '(parse evaluate run prompt validate)) (not input-file))
      (log-error "Error: Input file is required for this command")
      (exit 1)])
 
@@ -707,6 +739,7 @@
    (λ ()
      (case command
        [(parse) (parse-and-print-llm-md input-file)]
+       [(prompt) (extract-prompt-from-llm-md input-file)]
        [(evaluate run)
         (process-llm-md input-file
                         output-file
@@ -846,6 +879,7 @@
                       (member arg
                               '("parse" "evaluate"
                                         "run"
+                                        "prompt"
                                         "validate"
                                         "help"
                                         "create"
