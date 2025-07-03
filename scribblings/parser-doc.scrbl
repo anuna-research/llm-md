@@ -7,6 +7,24 @@
 The parser module provides functionality to parse LLM-MD files into their abstract syntax tree (AST) representation.
 It handles the syntactic analysis of the input and produces structured data according to the AST specification.
 
+@subsection{Special Agents}
+
+@defstruct[eval-agent ()]{
+  A special agent type that evaluates LLM-MD commands within agent loop iterations.
+  
+  When used in an agent chain with the `eval!` keyword, this agent:
+  @itemlist[
+    @item{Executes commands in the current iteration context}
+    @item{Updates the iteration state with the results}
+    @item{Enables runtime evaluation of dynamically generated commands}
+    @item{Can process variable assignments, control flow statements, and shell commands}
+  ]
+ 
+  In this example, `eval!` represents the evaluation agent that will process commands
+  in each iteration of the agent loop controlled by the Controller agent.
+}
+
+
 @subsection{Primary Functions}
 
 @defproc[(parse-llm-md [input input-port?])

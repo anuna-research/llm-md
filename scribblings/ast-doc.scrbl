@@ -40,6 +40,14 @@
  Represents an agent in the system.
 }
 
+@defstruct[eval-agent ()]{
+ Represents an evaluation agent that executes LLM-MD commands within an agent loop iteration.
+ 
+ The eval agent is a special agent type that evaluates commands submitted during an agent loop iteration
+ and updates the iteration state. This enables dynamic execution of commands, conditional logic,
+ and variable manipulation at runtime.
+}
+
 @defstruct[terminator ()]{
  Represents a terminator in the agent chain.
 }
@@ -197,6 +205,7 @@
    @item{@racket[agent-chain?]}
    @item{@racket[agent-loop-chain?]}
    @item{@racket[node-reference?]}
+   @item{@racket[eval-agent?]}
  ]
 }
 

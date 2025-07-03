@@ -85,6 +85,10 @@ The following token types are included:
 
 @racket[CONTINUE-KEYWORD] - Matches "@"@"continue"
 
+@racket[INPUT-KEYWORD] - Matches "@"@"input"
+
+@racket[EVAL-KEYWORD] - Matches "eval!"
+
 @racket[EQUALS] - Matches "="
 
 @racket[CONTEXT] - Represents a context marker

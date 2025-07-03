@@ -83,11 +83,12 @@ raco exe -o llm-md cli.rkt
         3.2.4 Implementation Details                    
       3.3 Parser                                        
         3.3.1 Overview                                  
-          3.3.1.1 Primary Functions                     
-          3.3.1.2 Exceptions                            
-          3.3.1.3 Parser Implementation Details         
-          3.3.1.4 Helper Functions                      
-          3.3.1.5 Advanced AST Structures               
+          3.3.1.1 Special Agents                        
+          3.3.1.2 Primary Functions                     
+          3.3.1.3 Exceptions                            
+          3.3.1.4 Parser Implementation Details         
+          3.3.1.5 Helper Functions                      
+          3.3.1.6 Advanced AST Structures               
                                                         
     4 Interpreter Module                                
       4.1 Interpreter                                   
@@ -386,6 +387,19 @@ Represents an element in an agent chain.
 Represents an agent in the system.
 
 ```racket
+(struct eval-agent ()                        
+    #:extra-constructor-name make-eval-agent)
+```
+
+Represents an evaluation agent that executes LLM-MD commands within an
+agent loop iteration.
+
+The eval agent is a special agent type that evaluates commands submitted
+during an agent loop iteration and updates the iteration state. This
+enables dynamic execution of commands, conditional logic, and variable
+manipulation at runtime.
+
+```racket
 (struct terminator ()                        
     #:extra-constructor-name make-terminator)
 ```
@@ -661,6 +675,8 @@ Valid agent types include:
 
 * `node-reference?`
 
+* `eval-agent?`
+
 ```racket
 (command-content? x) -> boolean?
   x : any/c                     
@@ -815,6 +831,10 @@ The following token types are included:
 
 `CONTINUE-KEYWORD` - Matches "@continue"
 
+`INPUT-KEYWORD` - Matches "@input"
+
+`EVAL-KEYWORD` - Matches "eval!"
+
 `EQUALS` - Matches "="
 
 `CONTEXT` - Represents a context marker
@@ -874,7 +894,32 @@ their abstract syntax tree (AST) representation. It handles the
 syntactic analysis of the input and produces structured data according
 to the AST specification.
 
-##### 3.3.1.1. Primary Functions
+##### 3.3.1.1. Special Agents
+
+```racket
+(struct eval-agent ()                        
+    #:extra-constructor-name make-eval-agent)
+```
+
+A special agent type that evaluates LLM-MD commands within agent loop
+iterations.
+
+When used in an agent chain with the ‘eval!‘ keyword, this agent:
+
+* Executes commands in the current iteration context
+
+* Updates the iteration state with the results
+
+* Enables runtime evaluation of dynamically generated commands
+
+* Can process variable assignments, control flow statements, and shell
+  commands
+
+In this example, ‘eval!‘ represents the evaluation agent that will
+process commands in each iteration of the agent loop controlled by the
+Controller agent.
+
+##### 3.3.1.2. Primary Functions
 
 ```racket
 (parse-llm-md input) -> llm-md-file?              
@@ -895,7 +940,7 @@ Returns three values:
 
 If parsing fails, raises `exn:fail:llm-md`.
 
-##### 3.3.1.2. Exceptions
+##### 3.3.1.3. Exceptions
 
 ```racket
 (struct exn:fail:llm-md exn:fail:syntax (token start-pos end-pos)
@@ -918,7 +963,7 @@ Fields:
 Inherits from `exn:fail:syntax`, providing standard syntax error
 functionality.
 
-##### 3.3.1.3. Parser Implementation Details
+##### 3.3.1.4. Parser Implementation Details
 
 The parser is implemented using `parser-tools/yacc` and handles:
 
@@ -948,7 +993,7 @@ The grammar includes precedence rules for operators:
 
 * FAN-OUT (right associative)
 
-##### 3.3.1.4. Helper Functions
+##### 3.3.1.5. Helper Functions
 
 ```racket
 (extract-agents text)                        
@@ -981,7 +1026,7 @@ Parses TOML content into a context message.
 Returns a `context-message` struct containing the parsed TOML data. If
 parsing fails, returns a context message with an empty hash.
 
-##### 3.3.1.5. Advanced AST Structures
+##### 3.3.1.6. Advanced AST Structures
 
 ```racket
 (struct agent-loop-chain (head body constraints)   

@@ -75,6 +75,11 @@
             identifier)
   #:transparent)
 
+;; Eval Agent
+;; Represents an eval! agent that executes commands in the iteration state.
+
+(struct eval-agent () #:transparent #:extra-constructor-name make-eval-agent)
+
 ;; Terminator
 ;; Represents a terminator in the agent chain.
 
@@ -240,6 +245,7 @@
       (error 'variable-operation (format "value must be a valid variable value, got: ~a" value)))
     (values name value))
   #:transparent)
+
 ;; Eval Command
 ;; Represents an eval! command, which dynamically executes LLM-MD syntax.
 
@@ -326,7 +332,7 @@
 
 ;; @brief Predicate for agent types (agents, terminators or node-ref).
 (define (agent-type? x)
-  (or (agent? x) (terminator? x) (agent-chain? x) (node-reference? x)))
+  (or (agent? x) (terminator? x) (agent-chain? x) (node-reference? x) (eval-agent? x)))
 
 ;; @brief Predicate for command content.
 (define (command-content? x)
@@ -379,6 +385,11 @@
     (define eval-cmd (eval-command expression))
     (check-true (eval-command? eval-cmd))
     (check-equal? (eval-command-expression eval-cmd) expression))
+
+  (test-case "Eval Agent"
+    (define eval-a (eval-agent))
+    (check-true (eval-agent? eval-a))
+    (check-true (agent-type? eval-a)))
 
   (test-case "Agent Label"
     (define label (agent-label "User"))

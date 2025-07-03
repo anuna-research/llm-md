@@ -393,6 +393,7 @@
                                               (agent-label (cdr a)) ; Just pass the string directly
                                               #f)))
                          (extract-agents $1))]
+                   [(EVAL-KEYWORD) (list (agent-element (eval-agent) #f #f))]
                    [(VARIABLE-NAME) (list (agent-element (node-reference (agent-id $1)) #f #f))]
                    [() ; Rule for empty agent
                     (list (agent-element (agent (agent-id "")) #f #f))])
