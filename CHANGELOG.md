@@ -1,4 +1,9 @@
 # Changelog
+## 0.1.0-alpha.53 - 2025-07-03
+
+### Fixed
+- Improve edge case handling of patch (#61)
+
 
 ## 0.1.0-alpha.52 - 2025-07-02
 
