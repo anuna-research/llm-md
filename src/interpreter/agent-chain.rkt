@@ -34,7 +34,7 @@
           [resolve-agent-specification
            (->* (any/c environment?) (exact-nonnegative-integer? (or/c string? #f)) (or/c hash? #f))]
           [execute-agent-element (-> agent-element? any/c environment? conversation?)]
-          [execute-agent-loop (-> agent-loop-chain? any/c environment? any/c)]
+          [execute-agent-loop (-> agent-loop-chain? any/c environment? (or/c symbol? any/c))]
           [current-get-agent-definition-proc (parameter/c (-> string? environment? (or/c hash? #f)))]
           [current-execute-chain-proc
            (parameter/c (-> agent-chain? any/c environment? conversation?))]))
@@ -44,7 +44,7 @@
 ;; Parameters allow tests to mock external dependencies
 (define current-send-prompt-proc (make-parameter send-prompt))
 (define current-get-agent-definition-proc (make-parameter get-agent-definition))
-(define current-execute-chain-proc (make-parameter execute-agent-chain))
+(define current-execute-chain-proc (make-parameter #f))
 
 ;; ===== Constants =====
 
@@ -552,7 +552,7 @@
 
        ;; i. Execute HEAD in `Ik`.
        (define head-chain (agent-chain (list (agent-loop-chain-head loop-ast))))
-       (define head-result (execute-agent-chain head-chain current-input iter-env-Ik))
+       (define head-result ((current-execute-chain-proc) head-chain current-input iter-env-Ik))
        (log-debug "HEAD executed. Result: ~s" head-result)
 
        ;; ii. Check for loop termination signals from HEAD.
@@ -562,12 +562,13 @@
 
        ;; iii. Otherwise, execute TAIL in the same `Ik`.
        (define tail-chain (agent-chain (agent-loop-chain-body loop-ast)))
-       (define tail-result (execute-agent-chain tail-chain head-result iter-env-Ik))
+       (define tail-result ((current-execute-chain-proc) tail-chain head-result iter-env-Ik))
        (log-debug "TAIL executed. Result: ~s" tail-result)
 
        ;; The result of TAIL becomes the input for the next HEAD.
        (run-iteration (+ k 1) tail-result)))
-   loop-prompt-tag))
+   loop-prompt-tag
+   (lambda (aborted-value) aborted-value))) ; Handler function for aborted values
 
 ;; @function{execute-agent-element}
 ;; @description{Executes a single agent element with the provided input}
@@ -871,6 +872,8 @@
                                                fan-out-mode?
                                                fan-out-results
                                                fan-out-input-conv)]))))))))))))
+;; Initialize the parameter after the function is defined
+(current-execute-chain-proc execute-agent-chain)
 
 ;; ===== Tests =====
 (module+ test

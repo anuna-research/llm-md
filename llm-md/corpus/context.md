@@ -96,6 +96,7 @@ llm-md.1 = "docs/man/man1/llm-md.1.gz"
 
 parser-tests = "tests/parser-tests.rkt"
 parser-debug = "tests/parser-debug.txt"
+test-agent-loop = "tests/test-agent-loop.rkt"
 
 [tests.examples]
 basic-messages = "tests/examples/basic-messages.md"
