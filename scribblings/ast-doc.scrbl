@@ -68,6 +68,14 @@
  Represents a sequential chain of agents.
 }
 
+@defstruct[agent-loop-chain ([head agent-element?]
+                             [body (listof agent-element?)]
+                             [constraints hash?])]{
+  Represents a loop operation in the agent chain. The @racket[head] agent controls the loop, 
+  the @racket[body] contains the agents that execute on each iteration, and @racket[constraints]
+  specifies execution limits such as maximum iterations or budget.
+}
+
 @section{Content Structures}
 
 @defstruct[text-content ([text string?])]{
@@ -105,6 +113,10 @@
 @defstruct[variable-operation ([name string?]
                               [value any/c])]{
  Represents a variable operation.
+}
+
+@defstruct[eval-command ([expression any/c])]{
+  Represents an eval! command, which dynamically executes LLM-MD syntax at runtime.
 }
 
 @defstruct[pending-response ()]{
@@ -183,6 +195,7 @@
    @item{@racket[agent?]}
    @item{@racket[terminator?]}
    @item{@racket[agent-chain?]}
+   @item{@racket[agent-loop-chain?]}
    @item{@racket[node-reference?]}
  ]
 }
@@ -199,6 +212,7 @@
    @item{@racket[break-statement?]}
    @item{@racket[continue-statement?]}
    @item{@racket[pending-response?]}
+   @item{@racket[eval-command?]}
    @item{@racket[comment?]}
    @item{@racket[text-content?]}
    @item{@racket[variable?]}

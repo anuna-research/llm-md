@@ -70,6 +70,7 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
                     @litchar|{>>>}|
                     @litchar|{>>=}|
                     @litchar|{=>>}|
+                    @litchar|{!>>}|
                     @litchar|{{}|
                     @litchar|{}}|
                     @litchar|{!!}|
@@ -118,7 +119,8 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
 @BNF[(list @nonterm{operation}
            @BNF-alt[@BNF-seq[@litchar|{>>=}| @elem{(Fan-Out)}]
                     @BNF-seq[@litchar|{>>>}| @elem{(Sequential Flow)}]
-                    @BNF-seq[@litchar|{=>>}| @elem{(Fan-In)}]])]
+                    @BNF-seq[@litchar|{=>>}| @elem{(Fan-In)}]
+                    @BNF-seq[@litchar|{!>>}| @elem{(Agent Loop)}]])]
 
 @subsection{Message Content}
 
@@ -244,6 +246,7 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
                     @nonterm{assignment}
                     @nonterm{variable-operation}
                     @nonterm{shell-command}
+                    @nonterm{eval-command}
                     @litchar|{??}|
                     @nonterm{comment}
                     @BNF-seq[@litchar|{@}| @nonterm{variable-name}]
@@ -317,6 +320,12 @@ The reference implementation is available at @hyperlink["https://gitlab.com/anun
                     @litchar|{@break}|
                     @litchar|{@continue}|
                     @litchar|{@input}|])]
+@subsection{Eval Command}
+
+@BNF[(list @nonterm{eval-command}
+            @BNF-seq[@litchar|{eval!}| 
+                     @nonterm{expression}])]
+
 
 @subsection{Comments}
 

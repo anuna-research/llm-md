@@ -109,6 +109,7 @@ Git repo:
           3.3.1.2 Exceptions                            
           3.3.1.3 Parser Implementation Details         
           3.3.1.4 Helper Functions                      
+          3.3.1.5 Advanced AST Structures               
                                                         
     4 Interpreter Module                                
       4.1 Interpreter                                   
@@ -233,7 +234,8 @@ Git repo:
         6.2.9 Variable Operations and Assignments       
         6.2.10 Shell Commands                           
         6.2.11 Control Statements                       
-        6.2.12 Comments                                 
+        6.2.12 Eval Command                             
+        6.2.13 Comments                                 
                                                         
     7 License                                           
                                                         
@@ -430,6 +432,17 @@ Represents a fan-in operation chain.
 
 Represents a sequential chain of agents.
 
+(struct agent-loop-chain (head body constraints)   
+    #:extra-constructor-name make-agent-loop-chain)
+  head : agent-element?                            
+  body : (listof agent-element?)                   
+  constraints : hash?                              
+
+Represents a loop operation in the agent chain. The head agent controls
+the loop, the body contains the agents that execute on each iteration,
+and constraints specifies execution limits such as maximum iterations or
+budget.
+
 3.1.4. Content Structures
 
 (struct text-content (text)                    
@@ -482,6 +495,13 @@ Represents a shell command.
   value : any/c                                      
 
 Represents a variable operation.
+
+(struct eval-command (expression)              
+    #:extra-constructor-name make-eval-command)
+  expression : any/c                           
+
+Represents an eval! command, which dynamically executes LLM-MD syntax at
+runtime.
 
 (struct pending-response ()                        
     #:extra-constructor-name make-pending-response)
@@ -589,6 +609,8 @@ Valid agent types include:
 
 * agent-chain?
 
+* agent-loop-chain?
+
 * node-reference?
 
 (command-content? x) -> boolean?
@@ -611,6 +633,8 @@ Valid command content includes:
 * continue-statement?
 
 * pending-response?
+
+* eval-command?
 
 * comment?
 
@@ -692,6 +716,8 @@ FAN-OUT - Matches ">>="
 FAN-IN - Matches "=>>"
 
 SEQUENTIAL-FLOW - Matches ">>>"
+
+AGENT-LOOP - Matches "!>>"
 
 LEFT-PAREN - Matches "("
 
@@ -834,7 +860,7 @@ The parser is implemented using parser-tools/yacc and handles:
 
 * Agent messages with chains and content
 
-* Operations between agents (fan-out, fan-in, sequential)
+* Operations between agents (fan-out, fan-in, sequential, agent-loop)
 
 * Message content including text, links, images, and commands
 
@@ -851,6 +877,8 @@ The grammar includes precedence rules for operators:
 * FAN-IN (right associative)
 
 * SEQUENTIAL-FLOW (right associative)
+
+* AGENT-LOOP (right associative)
 
 * FAN-OUT (right associative)
 
@@ -880,6 +908,39 @@ Parses TOML content into a context message.
 
 Returns a context-message struct containing the parsed TOML data. If
 parsing fails, returns a context message with an empty hash.
+
+3.3.1.5. Advanced AST Structures
+
+(struct agent-loop-chain (head body constraints)   
+    #:extra-constructor-name make-agent-loop-chain)
+  head : agent-element?                            
+  body : (listof agent-element?)                   
+  constraints : hash?                              
+
+Represents a loop operation between agents, where an agent chain is
+executed repeatedly.
+
+Fields:
+
+* head - The controlling agent that manages the loop
+
+* body - The sequence of agents executed in each iteration
+
+* constraints - A hash of constraints (e.g., budget, max iterations)
+
+(struct eval-command (expression)              
+    #:extra-constructor-name make-eval-command)
+  expression : any/c                           
+
+Represents an eval command which dynamically executes LLM-MD syntax at
+runtime.
+
+Fields:
+
+* expression - The expression to be evaluated
+
+The eval command allows for dynamic generation and execution of LLM-MD
+commands.
 
 4. Interpreter Module
 
@@ -3586,7 +3647,7 @@ gitlab.com/anuna/llm-md/parser
  >toml-line<   ::= >toml-tokens<                              
  >toml-tokens< ::= >toml-token<  |  >toml-token< >toml-tokens<
 
- >toml-token< ::= >text<  |  >uri<  |  @ >variable-name<  |  >newline<  |  =  |  "  |  (  |  )  |  [  |  ](  |  :  |  >>>  |  >>=  |  =>>  |  {  |  }  |  !!  |  ??  |  ;;  |  ```  |  _  |  $
+ >toml-token< ::= >text<  |  >uri<  |  @ >variable-name<  |  >newline<  |  =  |  "  |  (  |  )  |  [  |  ](  |  :  |  >>>  |  >>=  |  =>>  |  !>>  |  {  |  }  |  !!  |  ??  |  ;;  |  ```  |  _  |  $
 
 6.2.4. User and Agent Messages
 
@@ -3600,7 +3661,8 @@ gitlab.com/anuna/llm-md/parser
 
  >agent-with-label< ::= >text<  |  >text< : >text<
 
- >operation< ::= >>= (Fan-Out)  |  >>> (Sequential Flow)  |  =>> (Fan-In)
+ >operation< ::= >>= (Fan-Out)  |  >>> (Sequential Flow)  |  =>> (Fan-In)  |  !>> (Agent
+                 Loop)                                                                  
 
 6.2.5. Message Content
 
@@ -3633,9 +3695,9 @@ Agent message content is treated as plain text:
 
 6.2.8. Commands
 
- >llm-md-command<  ::= {{ [>force-modifier<] >command-content< }}                                                                                             
- >force-modifier<  ::= !!                                                                                                                                     
- >command-content< ::= >control-statement<  |  >assignment<  |  >variable-operation<  |  >shell-command<  |  ??  |  >comment<  |  @ >variable-name<  |  >text<
+ >llm-md-command<  ::= {{ [>force-modifier<] >command-content< }}                                                                                                                
+ >force-modifier<  ::= !!                                                                                                                                                        
+ >command-content< ::= >control-statement<  |  >assignment<  |  >variable-operation<  |  >shell-command<  |  >eval-command<  |  ??  |  >comment<  |  @ >variable-name<  |  >text<
 
 6.2.9. Variable Operations and Assignments
 
@@ -3653,7 +3715,11 @@ Agent message content is treated as plain text:
 
  >control-statement< ::= @return >expression<  |  @break  |  @continue  |  @input
 
-6.2.12. Comments
+6.2.12. Eval Command
+
+ >eval-command< ::= eval! >expression<
+
+6.2.13. Comments
 
  >comment< ::= ;; >text< >newline<
 

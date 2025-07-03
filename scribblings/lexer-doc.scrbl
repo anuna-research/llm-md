@@ -47,6 +47,8 @@ The following token types are included:
 
 @racket[SEQUENTIAL-FLOW] - Matches ">>>"
 
+@racket[AGENT-LOOP] - Matches "!>>"
+
 @racket[LEFT-PAREN] - Matches "("
 
 @racket[RIGHT-PAREN] - Matches ")"

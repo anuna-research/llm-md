@@ -49,7 +49,7 @@ The parser is implemented using @racket[parser-tools/yacc] and handles:
 @itemlist[
  @item{Context messages with TOML data}
  @item{Agent messages with chains and content}
- @item{Operations between agents (fan-out, fan-in, sequential)}
+ @item{Operations between agents (fan-out, fan-in, sequential, agent-loop)}
  @item{Message content including text, links, images, and commands}
 ]
 
@@ -62,6 +62,7 @@ The grammar includes precedence rules for operators:
  @item{COMMAND-END}
  @item{FAN-IN (right associative)}
  @item{SEQUENTIAL-FLOW (right associative)}
+ @item{AGENT-LOOP (right associative)}
  @item{FAN-OUT (right associative)}
 ]
 
@@ -86,4 +87,30 @@ The grammar includes precedence rules for operators:
  
  Returns a @racket[context-message] struct containing the parsed TOML data.
  If parsing fails, returns a context message with an empty hash.
+}
+
+@subsection{Advanced AST Structures}
+
+@defstruct[agent-loop-chain ([head agent-element?] 
+                             [body (listof agent-element?)]
+                             [constraints hash?])]{
+  Represents a loop operation between agents, where an agent chain is executed repeatedly.
+  
+  Fields:
+  @itemlist[
+    @item{@racket[head] - The controlling agent that manages the loop}
+    @item{@racket[body] - The sequence of agents executed in each iteration}
+    @item{@racket[constraints] - A hash of constraints (e.g., budget, max iterations)}
+  ]
+}
+
+@defstruct[eval-command ([expression any/c])]{
+  Represents an eval command which dynamically executes LLM-MD syntax at runtime.
+  
+  Fields:
+ @itemlist[
+    @item{@racket[expression] - The expression to be evaluated}
+  ]
+  
+  The eval command allows for dynamic generation and execution of LLM-MD commands.
 }

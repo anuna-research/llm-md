@@ -87,6 +87,7 @@ raco exe -o llm-md cli.rkt
           3.3.1.2 Exceptions                            
           3.3.1.3 Parser Implementation Details         
           3.3.1.4 Helper Functions                      
+          3.3.1.5 Advanced AST Structures               
                                                         
     4 Interpreter Module                                
       4.1 Interpreter                                   
@@ -211,7 +212,8 @@ raco exe -o llm-md cli.rkt
         6.2.9 Variable Operations and Assignments       
         6.2.10 Shell Commands                           
         6.2.11 Control Statements                       
-        6.2.12 Comments                                 
+        6.2.12 Eval Command                             
+        6.2.13 Comments                                 
                                                         
     7 License                                           
                                                         
@@ -434,6 +436,19 @@ Represents a fan-in operation chain.
 
 Represents a sequential chain of agents.
 
+```racket
+(struct agent-loop-chain (head body constraints)   
+    #:extra-constructor-name make-agent-loop-chain)
+  head : agent-element?                            
+  body : (listof agent-element?)                   
+  constraints : hash?                              
+```
+
+Represents a loop operation in the agent chain. The `head` agent
+controls the loop, the `body` contains the agents that execute on each
+iteration, and `constraints` specifies execution limits such as maximum
+iterations or budget.
+
 #### 3.1.4. Content Structures
 
 ```racket
@@ -500,6 +515,15 @@ Represents a shell command.
 ```
 
 Represents a variable operation.
+
+```racket
+(struct eval-command (expression)              
+    #:extra-constructor-name make-eval-command)
+  expression : any/c                           
+```
+
+Represents an eval! command, which dynamically executes LLM-MD syntax at
+runtime.
 
 ```racket
 (struct pending-response ()                        
@@ -633,6 +657,8 @@ Valid agent types include:
 
 * `agent-chain?`
 
+* `agent-loop-chain?`
+
 * `node-reference?`
 
 ```racket
@@ -657,6 +683,8 @@ Valid command content includes:
 * `continue-statement?`
 
 * `pending-response?`
+
+* `eval-command?`
 
 * `comment?`
 
@@ -748,6 +776,8 @@ The following token types are included:
 `FAN-IN` - Matches "=>>"
 
 `SEQUENTIAL-FLOW` - Matches ">>>"
+
+`AGENT-LOOP` - Matches "!>>"
 
 `LEFT-PAREN` - Matches "("
 
@@ -896,7 +926,7 @@ The parser is implemented using `parser-tools/yacc` and handles:
 
 * Agent messages with chains and content
 
-* Operations between agents (fan-out, fan-in, sequential)
+* Operations between agents (fan-out, fan-in, sequential, agent-loop)
 
 * Message content including text, links, images, and commands
 
@@ -913,6 +943,8 @@ The grammar includes precedence rules for operators:
 * FAN-IN (right associative)
 
 * SEQUENTIAL-FLOW (right associative)
+
+* AGENT-LOOP (right associative)
 
 * FAN-OUT (right associative)
 
@@ -948,6 +980,43 @@ Parses TOML content into a context message.
 
 Returns a `context-message` struct containing the parsed TOML data. If
 parsing fails, returns a context message with an empty hash.
+
+##### 3.3.1.5. Advanced AST Structures
+
+```racket
+(struct agent-loop-chain (head body constraints)   
+    #:extra-constructor-name make-agent-loop-chain)
+  head : agent-element?                            
+  body : (listof agent-element?)                   
+  constraints : hash?                              
+```
+
+Represents a loop operation between agents, where an agent chain is
+executed repeatedly.
+
+Fields:
+
+* `head` - The controlling agent that manages the loop
+
+* `body` - The sequence of agents executed in each iteration
+
+* `constraints` - A hash of constraints (e.g., budget, max iterations)
+
+```racket
+(struct eval-command (expression)              
+    #:extra-constructor-name make-eval-command)
+  expression : any/c                           
+```
+
+Represents an eval command which dynamically executes LLM-MD syntax at
+runtime.
+
+Fields:
+
+* `expression` - The expression to be evaluated
+
+The eval command allows for dynamic generation and execution of LLM-MD
+commands.
 
 ## 4. Interpreter Module
 
@@ -4115,7 +4184,7 @@ The reference implementation is available at
  <_toml-line_>  ` ::= `<_toml-tokens_>                                    
  <_toml-tokens_>` ::= `<_toml-token_>`  |  `<_toml-token_> <_toml-tokens_>
 
- <_toml-token_>` ::= `<_text_>`  |  `<_uri_>`  |  @` <_variable-name_>`  |  `<_newline_>`  |  =  |  "  |  (  |  )  |  [  |  ](  |  :  |  >>>  |  >>=  |  =>>  |  {  |  }  |  !!  |  ??  |  ;;  |  “`  |  _  |  $`
+ <_toml-token_>` ::= `<_text_>`  |  `<_uri_>`  |  @` <_variable-name_>`  |  `<_newline_>`  |  =  |  "  |  (  |  )  |  [  |  ](  |  :  |  >>>  |  >>=  |  =>>  |  !>>  |  {  |  }  |  !!  |  ??  |  ;;  |  “`  |  _  |  $`
 
 #### 6.2.4. User and Agent Messages
 
@@ -4129,7 +4198,8 @@ The reference implementation is available at
 
  <_agent-with-label_>` ::= `<_text_>`  |  `<_text_> `:` <_text_>
 
- <_operation_>` ::= ``>>=` \(Fan-Out\)`  |  >>>` \(Sequential Flow\)`  |  =>>` \(Fan-In\)
+ <_operation_>` ::= ``>>=` \(Fan-Out\)`  |  >>>` \(Sequential            
+                     Flow\)`  |  =>>` \(Fan-In\)`  |  !>>` \(Agent Loop\)
 
 #### 6.2.5. Message Content
 
@@ -4162,9 +4232,9 @@ Agent message content is treated as plain text:
 
 #### 6.2.8. Commands
 
- <_llm-md-command_> ` ::= ``{{` \[<_force-modifier_>\] <_command-content_> `}}`                                                                                                             
- <_force-modifier_> ` ::= ``!!`                                                                                                                                                             
- <_command-content_>` ::= `<_control-statement_>`  |  `<_assignment_>`  |  `<_variable-operation_>`  |  `<_shell-command_>`  |  ??  |  `<_comment_>`  |  @` <_variable-name_>`  |  `<_text_>
+ <_llm-md-command_> ` ::= ``{{` \[<_force-modifier_>\] <_command-content_> `}}`                                                                                                                                    
+ <_force-modifier_> ` ::= ``!!`                                                                                                                                                                                    
+ <_command-content_>` ::= `<_control-statement_>`  |  `<_assignment_>`  |  `<_variable-operation_>`  |  `<_shell-command_>`  |  `<_eval-command_>`  |  ??  |  `<_comment_>`  |  @` <_variable-name_>`  |  `<_text_>
 
 #### 6.2.9. Variable Operations and Assignments
 
@@ -4182,7 +4252,11 @@ Agent message content is treated as plain text:
 
  <_control-statement_>` ::= ``@return` <_expression_>`  |  @break  |  @continue  |  @input`
 
-#### 6.2.12. Comments
+#### 6.2.12. Eval Command
+
+ <_eval-command_>` ::= ``eval!` <_expression_>
+
+#### 6.2.13. Comments
 
  <_comment_>` ::= ``;;` <_text_> <_newline_>
 
