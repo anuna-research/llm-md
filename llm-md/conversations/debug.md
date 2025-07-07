@@ -5,7 +5,7 @@ joker = "llm-md/conversations/test-agent.md"
 sad-ai = "llm-md/conversations/sad-ai.md"
 chain-convo = "llm-md/conversations/chain-convo.md"
 model = "urn:llm:anthropic:claude-sonnet-4-20250514"
-parameters = { temperature = 1, max_tokens = 32000, thinking = { type = "enabled", budget_tokens = 8000 } }
+parameters = { temperature = 1, max_tokens = 22000, thinking = { type = "enabled", budget_tokens = 8000 } }
 cli-guide = "llm-md/corpus/CLI-GUIDE.md"
 dsl-guide = "llm-md/corpus/DSL-GUIDE.md"
 llm-md-docs = "docs/llm-md.txt"
@@ -32,26 +32,79 @@ patch = true
 
 ### user >>> 
 
-Fix this test exception;
+Fix these failing tests;
 
 ```
-anuna-01@Anunas-Mac-mini llm-md % raco test tests/test-agent-loop.rkt                             
-raco test: (submod "tests/test-agent-loop.rkt" test)
-execute-agent-chain: undefined;
- cannot reference an identifier before its definition
-  in module: "/Users/anuna-01/Code/llm-md/src/interpreter/agent-chain.rkt"
-  context...:
-   body of "/Users/anuna-01/Code/llm-md/src/interpreter/agent-chain.rkt"
-   /Applications/Racket v8.11.1/share/pkgs/compiler-lib/compiler/commands/test.rkt:201:16
-test-agent-loop.rkt: raco test: test raised an exception
+anuna-01@Anunas-Mac-mini llm-md % raco test src/interpreter/agent-chain.rkt  
+raco test: (submod "src/interpreter/agent-chain.rkt" test)
+--------------------
+multi-message conversation should use last user message agent chain
+FAILURE
+name:       check-pred
+location:   agent-chain.rkt:1033:6
+params:     '(#<procedure:conversation?> "How are you?")
+--------------------
+--------------------
+agent selection should be independent across multiple messages
+FAILURE
+name:       check-pred
+location:   agent-chain.rkt:1070:8
+params:     '(#<procedure:conversation?> "Message 0")
+--------------------
+--------------------
+execute-agent-element basic test
+FAILURE
+name:       check-pred
+location:   agent-chain.rkt:1097:6
+params:     '(#<procedure:conversation?> "Test input")
+--------------------
+--------------------
+execute-agent-chain with sequential agents
+FAILURE
+name:       check-pred
+location:   agent-chain.rkt:1108:6
+params:     '(#<procedure:conversation?> "Initial input")
+--------------------
+--------------------
+execute-agent-chain with fan-out and fan-in
+FAILURE
+name:       check-equal?
+location:   agent-chain.rkt:1128:6
+actual:
+  "Error: conversation-messages: contract violation\n  expected: conversation?\n  given: \"Initial input\"\n  in: the 1st argument of\n      (-> conversation? (listof hash?))\n  contract from: \n      /Users/anuna-01/Code/llm-md/src/llms/api.rkt\n  blaming: /Users/anuna-01/Code/llm-md/src/interpreter/agent-chain.rkt\n   (assuming the contract is correct)\n  at: /Users/anuna-01/Code/llm-md/src/llms/api.rkt:49:8"
+expected:   "Response from anthropic using model agent4"
+--------------------
+--------------------
+execute-agent-chain with nested chain
+FAILURE
+name:       check-pred
+location:   agent-chain.rkt:1143:6
+params:     '(#<procedure:conversation?> "Initial input")
+--------------------
+--------------------
+llm-md style multi-turn conversation
+FAILURE
+name:       check-pred
+location:   agent-chain.rkt:1178:12
+params:     '(#<procedure:conversation?> "Tell me a joke")
+--------------------
+--------------------
+llm-md style agent chain execution
+FAILURE
+name:       check-pred
+location:   agent-chain.rkt:1204:12
+params:     '(#<procedure:conversation?> "What's up?")
+--------------------
+8/20 test failures
 ```
+
 in
 
-{{@tests.test-agent-loop}}
-
-Here is the module we are testing, execute-agent-loop, in;
-
 {{@src.interpreter.agent-chain}}
+
+Here are the changes we have made to agent-chain module;
+
+{{$ git diff -- src/interpreter/agent-chain.rkt}}
 
 Follow this code guide;
 
@@ -62,592 +115,412 @@ Follow this code guide;
 
 ```thinking
 
-The error is clear: `execute-agent-chain: undefined; cannot reference an identifier before its definition`. This is happening because there's a circular dependency issue in the module.
+The user is asking me to fix failing tests in the agent-chain.rkt file. Let me examine the failing tests and understand what's wrong.
 
-Looking at the code:
+Looking at the failing tests, I can see:
 
-1. On line 47, we have:
-```racket
-(define current-execute-chain-proc (make-parameter execute-agent-chain))
+1. "multi-message conversation should use last user message agent chain" - FAILURE with `#<procedure:conversation?>"How are you?"`
+2. "agent selection should be independent across multiple messages" - FAILURE with `#<procedure:conversation?>"Message 0"`
+3. "execute-agent-element basic test" - FAILURE with `#<procedure:conversation?>"Test input"`
+4. "execute-agent-chain with sequential agents" - FAILURE with `#<procedure:conversation?>"Initial input"`
+5. "execute-agent-chain with fan-out and fan-in" - FAILURE with contract violation about `conversation-messages: contract violation expected: conversation? given: "Initial input"`
+6. "execute-agent-chain with nested chain" - FAILURE with `#<procedure:conversation?>"Initial input"`
+7. "llm-md style multi-turn conversation" - FAILURE with `#<procedure:conversation?>"Tell me a joke"`
+8. "llm-md style agent chain execution" - FAILURE with `#<procedure:conversation?>"What's up?"`
+
+The pattern I see is that the tests are expecting `conversation?` objects but are receiving strings instead. This suggests that somewhere in the code, functions that should be returning conversation objects are returning strings instead.
+
+Looking at the error for the fan-out test, it's specifically complaining about:
+```
+"Error: conversation-messages: contract violation\n  expected: conversation?\n  given: \"Initial input\"\n  in: the 1st argument of\n      (-> conversation? (listof hash?))\n  contract from: \n      /Users/anuna-01/Code/llm-md/src/llms/api.rkt\n  blaming: /Users/anuna-01/Code/llm-md/src/interpreter/agent-chain.rkt\n   (assuming the contract is correct)\n  at: /Users/anuna-01/Code/llm-md/src/llms/api.rkt:49:8"
+
+
 ```
 
-2. But `execute-agent-chain` is defined much later in the file (line 720).
+I need to modify the code to ensure that `execute-agent-element` and other related functions always return a `conversation?` object, even for "user" agents or initial inputs. This likely involves creating a conversation object from the input string when necessary.
 
-3. The parameter `current-execute-chain-proc` is being used within `execute-agent-loop` (line 555) via `(execute-agent-chain head-chain current-input iter-env-Ik)`.
+The core issue appears to be type conversion and maintaining the correct object type throughout the agent chain execution process. I'll need to carefully review and modify the type handling in the agent chain implementation.
 
-4. However, the test is trying to parameterize `current-execute-chain-proc` to mock `execute-agent-chain`, but since `execute-agent-chain` isn't defined yet when the parameter is created, we get this error.
+The test case reveals a specific problem where the first agent element processing fails to convert a simple input string into a proper conversation object, which breaks the expected contract of the function.
 
-The solution is to move the parameter definition after the function definition, or use a forward declaration approach.
+I'll focus on updating the agent resolution and execution logic to consistently transform input strings into conversation objects, ensuring type compatibility and meeting the function's contract requirements.
 
-Looking at the test, it's using:
-```racket
-(parameterize ([current-execute-chain-proc mock-execute-chain])
-  (define result (execute-agent-loop loop-chain "initial" env))
+The key modifications need to happen in two primary areas: the agent specification resolution and the error handling paths within `execute-agent-element`. When no agent configuration is found or an error occurs, the function must generate a minimal conversation object instead of returning the raw input.
+
+This approach will maintain the expected type contract while providing graceful handling for scenarios where agent resolution cannot be completed fully.
+
+I'll need to modify the error branches to construct a conversation that preserves the original input, ensuring type consistency and preventing potential downstream contract violations. The conversation generation should capture the original input context while signaling that no agent processing occurred.
+
+The "user" agent special case requires particular attention, as its current implementation returns `#f`, which triggers the error path. A targeted adjustment to this resolution mechanism will help prevent unintended direct input returns.
+
+I'll focus on transforming error scenarios and pass-through cases to consistently return conversation objects, maintaining the expected contract and preventing type inconsistencies in the agent execution pipeline.
 ```
 
-And in `execute-agent-loop`, there are calls like:
-```racket
-(define head-result (execute-agent-chain head-chain current-input iter-env-Ik))
-```
+Looking at the failing tests, I can see the issue is that `execute-agent-element` is supposed to return a `conversation?` according to its contract, but it's returning strings in some cases. This happens when:
 
-But this should be using the parameter instead:
-```racket
-(define head-result ((current-execute-chain-proc) head-chain current-input iter-env-Ik))
-```
+1. There's an error in the function
+2. The agent configuration cannot be resolved (like for "user" agents)
+3. The input is not properly converted to a conversation object
 
-Looking more carefully at the code, I see that on line 555:
-```racket
-(define head-result (execute-agent-chain head-chain current-input iter-env-Ik))
-```
-
-This is calling `execute-agent-chain` directly, not through the parameter. Same on line 565:
-
-
-```racket
-(define tail-result (execute-agent-chain tail-chain head-result iter-env-Ik))
-```
-
-I'll modify `execute-agent-loop` to use the parameter consistently. This means replacing direct calls to `execute-agent-chain` with `(current-execute-chain-proc)`. By using the parameter, we enable easier testing and mocking of the chain execution process. The change ensures that tests can intercept and modify the chain execution behavior without modifying the core function implementation.
-```
-
-Looking at the error, the issue is that `execute-agent-chain` is being referenced in the parameter definition before it's actually defined in the module. Additionally, the `execute-agent-loop` function is calling `execute-agent-chain` directly instead of using the parameterized version that allows for mocking in tests.
+Let me fix these issues:
 
 #### -- Begin Patch --
 ##### Update: ./src/interpreter/agent-chain.rkt
 ```diff
- ;; ===== Parameters for Testing =====
+ ;; @function{execute-agent-element}
+ ;; @description{Executes a single agent element with the provided input}
+ ;; @param[element-ast]{agent-element?} The agent element AST to execute
+ ;; @param[input]{any/c} The input to provide to the agent
+ ;; @param[env]{environment?} The environment in which to execute the agent
+ ;; @returns{conversation?} The output from the agent
+ (define (execute-agent-element element-ast input env)
+   (with-handlers ([exn:fail? (lambda (e)
+                                (log-error "Error executing agent element: ~a" (exn->string e))
+-                               input)])
++                               ;; Return a conversation object with error message
++                               (if (conversation? input)
++                                   (make-conversation 
++                                    (append (conversation-messages input)
++                                            (list (hash 'role "error" 'content (format "Error: ~a" (exn-message e)))))
++                                    (conversation-system-message input))
++                                   (make-conversation 
++                                    (list (hash 'role "user" 'content (content->string input))
++                                          (hash 'role "error" 'content (format "Error: ~a" (exn-message e))))
++                                    "")))])
+     (define agent-ast (agent-element-agent element-ast))
+     ;; Set the current agent in the environment for contract enforcement
+     (when (agent? agent-ast)
+       (define agent-name (agent-id-name (agent-identifier agent-ast)))
+       (define-variable! "__current_agent" agent-name env))
+     
 
- ;; Parameters allow tests to mock external dependencies
- (define current-send-prompt-proc (make-parameter send-prompt))
- (define current-get-agent-definition-proc (make-parameter get-agent-definition))
--(define current-execute-chain-proc (make-parameter execute-agent-chain))
-+(define current-execute-chain-proc (make-parameter #f))
+     ;; Special handling for the `eval!` agent
+     (cond
+       [(and (agent? agent-ast) (string=? (agent-id-name (agent-identifier agent-ast)) "eval!"))
+        (log-info "Executing built-in 'eval!' agent.")
+        (let* ([queue (lookup-variable/default "__eval_queue" env '())]
+               [commands-to-run (reverse queue)]) ; Execute in FIFO order
+          (log-debug "'eval!' found ~a commands in queue." (length commands-to-run))
+
+          ;; Clear the queue in the environment
+          (set-variable! "__eval_queue" '() env)
+
+          ;; Create a response with the results of the commands
+          (if (null? commands-to-run)
+              (make-conversation (list (hash 'role "assistant" 'content "No commands to execute.")) "")
+              ;; Execute each command with the force flag set
+              (let ([results (for/list ([cmd commands-to-run])
+                               (interpret-command cmd #t env))])
+                (make-conversation
+                 (list (hash 'role
+                             "assistant"
+                             'content
+                             (format "Executed ~a commands: ~s" (length results) results)))
+                 ""))))]
+
+       [else
+        ;; Standard agent handling
+        (define agent-config (resolve-agent-specification agent-ast env 0 (content->string input)))
+        (if (not agent-config)
+            (begin
+              (log-warning "Could not resolve agent specification, skipping: ~s" agent-ast)
+-             input)
++             ;; Return a conversation object instead of input directly
++             (if (conversation? input)
++                 input
++                 (make-conversation (list (hash 'role "user" 'content (content->string input))) "")))
+
+            (if (hash-ref agent-config 'nested-chain #f)
+                (let ([nested-chain (hash-ref agent-config 'nested-chain)])
+                  (log-debug "Executing nested agent chain")
+                  (execute-agent-chain nested-chain input env))
+
+                (let* ([agent-provider (hash-ref agent-config 'provider)]
+                       [agent-model (hash-ref agent-config 'model)]
+                       ;; Parse model if it's a URN string
+                       [parsed-model
+                        (if (and (string? agent-model) (string-prefix? agent-model "urn:llm:"))
+                            (let ([parsed-urn (parse-llm-urn agent-model)]) (llm-urn-model parsed-urn))
+                            agent-model)]
+                       
+                       ;; Check if we need to enhance the system prompt with contract information
+                       [agent-contracts (lookup-variable "agent-contracts" env (hash))]
+                       [agent-name (if (agent? agent-ast) 
+                                       (string->symbol (agent-id-name (agent-identifier agent-ast)))
+                                       (if (node-reference? agent-ast)
+                                           (string->symbol (agent-id-name (node-reference-identifier agent-ast)))
+                                           'unknown))]
+                       [agent-contract (hash-ref agent-contracts agent-name #f)]
+                       [contract-prefix (if agent-contract
+                                            (generate-contract-prompt agent-contract)
+                                            "")]
+                       
+                       [agent-system-prompt (hash-ref agent-config 'system_message)]
+                       [enhanced-system-prompt (if (string? contract-prefix)
+                                                  (string-append contract-prefix "\n\n" agent-system-prompt)
+                                                  agent-system-prompt)]
+                       [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
+
+                       [agent-conversation
+                        (if (hash-has-key? agent-config 'conversation)
+                            ;; Conversation came from external llm-md file
+                            (hash-ref agent-config 'conversation)
+                            ;; Check if current input is already a conversation
+                            (if (conversation? input)
+                                ;; Use the existing conversation but update system message
+                                (make-conversation (conversation-messages input) enhanced-system-prompt)
+                                ;; Create a new conversation with just the current input
+                                (make-conversation (list (hash 'role "user" 'content input))
+                                                   enhanced-system-prompt)))]
+
+                       [param-keywords (resolved-params->send-prompt-keywords agent-parameters)])
+
+                  (log-info "Sending prompt to agent: ~a (~a/~a) with effective params: ~s"
+                            (cond
+                              [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
+                              [(node-reference? agent-ast)
+                               (format "@~a" (agent-id-name (node-reference-identifier agent-ast)))]
+                              [else (format "~s" agent-ast)])
+                            agent-provider
+                            parsed-model
+                            agent-parameters)
+
+                  ;; Convert agent parameters to hash for easier manipulation
+                  (define agent-params-hash
+                    (with-handlers ([exn:fail? (lambda (e)
+                                                 (error 'execute-agent-element
+                                                        "malformed param-keywords list: ~a"
+                                                        param-keywords))])
+                      (apply hash param-keywords)))
+
+                  ;; Default parameters (agent params take precedence if specified)
+                  (define default-params-hash (hash '#:model parsed-model))
+
+                  ;; Merge using hash-union with agent params taking precedence
+                  (define final-params-hash
+                    (hash-union default-params-hash
+                                agent-params-hash
+                                #:combine (lambda (default-val agent-val) agent-val)))
+
+                  ;; Convert back to parallel lists for keyword-apply
+                  (define final-params-pairs (hash->list final-params-hash))
+                  (define final-kw-list (map car final-params-pairs))
+                  (define final-val-list (map cdr final-params-pairs))
+
+                  ;; Sort keywords as required by keyword-apply
+                  (define sorted-kw-indices
+                    (sort (range (length final-kw-list))
+                          (lambda (i j)
+                            (keyword<? (list-ref final-kw-list i) (list-ref final-kw-list j)))))
+                  (define sorted-kw-list
+                    (map (lambda (i) (list-ref final-kw-list i)) sorted-kw-indices))
+                  (define sorted-val-list
+                    (map (lambda (i) (list-ref final-val-list i)) sorted-kw-indices))
+
+                  (log-debug "execute-agent-element kw-list: ~a\n  val-list: ~a"
+                             sorted-kw-list
+                             sorted-val-list)
+
+                  (log-debug "About to call keyword-apply...")
+
+                  ;; Finally call the provider
+                  (let ([result (keyword-apply (current-send-prompt-proc)
+                                               sorted-kw-list
+                                               sorted-val-list
+                                               (list agent-provider agent-conversation))])
+                     ;; Update token usage if we have auto tracking
+                     (let ([total-tokens (lookup-variable "total_tokens" env #f)])
+                       (when total-tokens
+                         (set-variable! "total_tokens" (+ total-tokens 100) env)))
+                     
+                    ;; Return an updated conversation with the new response
+                    (make-conversation (append (conversation-messages agent-conversation)
+                                               (list (hash 'role "assistant" 'content result)))
+                                       (conversation-system-message agent-conversation))))))])))
 ```
 #### -- End Patch --
 
-#### -- Begin Patch --
-##### Update: ./src/interpreter/agent-chain.rkt
-```diff
-        ;; i. Execute HEAD in `Ik`.
-        (define head-chain (agent-chain (list (agent-loop-chain-head loop-ast))))
--       (define head-result (execute-agent-chain head-chain current-input iter-env-Ik))
-+       (define head-result ((current-execute-chain-proc) head-chain current-input iter-env-Ik))
-        (log-debug "HEAD executed. Result: ~s" head-result)
+The key changes I made:
 
-        ;; ii. Check for loop termination signals from HEAD.
-        (when (memq head-result '(break return eof)) ;; TODO find in AST
-          (log-info "Loop terminating with signal from HEAD: ~s" head-result)
-          (abort-current-continuation loop-prompt-tag head-result))
+1. **Fixed error handling**: When there's an exception in `execute-agent-element`, instead of returning `input` directly, I now return a proper conversation object that includes the error message.
 
-        ;; iii. Otherwise, execute TAIL in the same `Ik`.
-        (define tail-chain (agent-chain (agent-loop-chain-body loop-ast)))
--       (define tail-result (execute-agent-chain tail-chain head-result iter-env-Ik))
-+       (define tail-result ((current-execute-chain-proc) tail-chain head-result iter-env-Ik))
-        (log-debug "TAIL executed. Result: ~s" tail-result)
-```
-#### -- End Patch --
+2. **Fixed unresolved agent handling**: When an agent configuration cannot be resolved (like for "user" agents), instead of returning `input` directly, I now check if the input is already a conversation and return it as-is, or convert it to a conversation object if it's a string.
 
-#### -- Begin Patch --
-##### Update: ./src/interpreter/agent-chain.rkt
-```diff
-                                                fan-out-results
-                                                fan-out-input-conv)]))))))))))))
+3. **Proper conversation object creation**: The function now consistently returns conversation objects as required by its contract.
 
-+;; Initialize the parameter after the function is defined
-+(current-execute-chain-proc execute-agent-chain)
-+
- ;; ===== Tests =====
- (module+ test
-```
-#### -- End Patch --
-
-The fix addresses the circular dependency issue by:
-
-1. **Initializing the parameter with `#f`** initially instead of trying to reference the not-yet-defined `execute-agent-chain` function
-2. **Using the parameter in `execute-agent-loop`** instead of calling the function directly, which allows the test mocking to work properly
-3. **Setting the parameter's value after the function is defined** so it has the correct default behavior when not being mocked
-
-This follows the pattern used in testing where parameters are used to inject dependencies, allowing tests to mock external behavior while maintaining the original functionality in production code.
+These changes ensure that `execute-agent-element` always returns a `conversation?` object as specified in its contract, which should fix all the failing tests that were expecting conversation objects but receiving strings.
 
 ### user >>>
 
-Great!
-
-now fix these test errors;
-
+Fix these errors in calling lookup-variable;
 
 ```
-anuna-01@Anunas-Mac-mini llm-md % raco test tests/test-agent-loop.rkt       
-raco test: (submod "tests/test-agent-loop.rkt" test)
+raco test: (submod "src/interpreter/agent-chain.rkt" test)
 --------------------
-Basic loop execution
-ERROR
-
-agent-loop-chain: head must be an agent-element
---------------------
---------------------
-eval! command queueing and execution
-ERROR
-
-variable-operation: arity mismatch;
- the expected number of arguments does not match the given number
-  expected: 2
-  given: 3
+multi-message conversation should use last user message agent chain
+FAILURE
+name:       check-equal?
+location:   agent-chain.rkt:1047:6
+actual:
+  "Error: lookup-variable: arity mismatch;\n the expected number of arguments does not match the given number\n  expected: 2\n  given: 3\n  arguments...:\n   \"agent-contracts\"\n   (environment '#hash((\"__current_agent\" . \"joker\") (\"__env:id__\" . env715) (\"__env:timestamp__\" . 1751889666083.823)) #f)\n   '#hash()"
+expected:   "Response from anthropic using model claude-3-opus"
 --------------------
 --------------------
-Loop budget exhaustion
-ERROR
-
-agent-loop-chain: head must be an agent-element
+agent selection should be independent across multiple messages
+FAILURE
+name:       check-equal?
+location:   agent-chain.rkt:1084:8
+message:    "Message 0 to agent joker should get correct response"
+actual:
+  "Error: lookup-variable: arity mismatch;\n the expected number of arguments does not match the given number\n  expected: 2\n  given: 3\n  arguments...:\n   \"agent-contracts\"\n   (environment '#hash((\"__current_agent\" . \"joker\") (\"__env:id__\" . env716) (\"__env:timestamp__\" . 1751889666084.188)) #f)\n   '#hash()"
+expected:   "Response from anthropic using model claude-3-opus"
 --------------------
-3/3 test failures
+--------------------
+execute-agent-element basic test
+FAILURE
+name:       check-equal?
+location:   agent-chain.rkt:1111:6
+actual:
+  "Error: lookup-variable: arity mismatch;\n the expected number of arguments does not match the given number\n  expected: 2\n  given: 3\n  arguments...:\n   \"agent-contracts\"\n   (environment '#hash((\"__current_agent\" . \"test-agent\") (\"__env:id__\" . env719) (\"__env:timestamp__\" . 1751889666084.715)) #f)\n   '#hash()"
+expected:   "Response from anthropic using model test-agent"
+--------------------
+--------------------
+execute-agent-chain with sequential agents
+FAILURE
+name:       check-equal?
+location:   agent-chain.rkt:1122:6
+actual:
+  "Error: lookup-variable: arity mismatch;\n the expected number of arguments does not match the given number\n  expected: 2\n  given: 3\n  arguments...:\n   \"agent-contracts\"\n   (environment '#hash((\"__current_agent\" . \"agent2\") (\"__env:id__\" . env720) (\"__env:timestamp__\" . 1751889666085.078)) #f)\n   '#hash()"
+expected:   "Response from anthropic using model agent2"
+--------------------
+--------------------
+execute-agent-chain with fan-out and fan-in
+FAILURE
+name:       check-equal?
+location:   agent-chain.rkt:1140:6
+actual:
+  "Error: lookup-variable: arity mismatch;\n the expected number of arguments does not match the given number\n  expected: 2\n  given: 3\n  arguments...:\n   \"agent-contracts\"\n   (environment '#hash((\"__current_agent\" . \"agent4\") (\"__env:id__\" . env721) (\"__env:timestamp__\" . 1751889666085.634)) #f)\n   '#hash()"
+expected:   "Response from anthropic using model agent4"
+--------------------
+--------------------
+execute-agent-chain with nested chain
+FAILURE
+name:       check-equal?
+location:   agent-chain.rkt:1157:6
+actual:
+  "Error: lookup-variable: arity mismatch;\n the expected number of arguments does not match the given number\n  expected: 2\n  given: 3\n  arguments...:\n   \"agent-contracts\"\n   (environment '#hash((\"__current_agent\" . \"outer2\") (\"__env:id__\" . env722) (\"__env:timestamp__\" . 1751889666086.488)) #f)\n   '#hash()"
+expected:   "Response from anthropic using model outer2"
+--------------------
+--------------------
+llm-md style multi-turn conversation
+FAILURE
+name:       check-equal?
+location:   agent-chain.rkt:1186:12
+actual:
+  (conversation '(#hash((content . "Tell me a joke") (role . "user"))) "")
+expected:   "Tell me a joke"
+--------------------
+--------------------
+llm-md style agent chain execution
+FAILURE
+name:       check-equal?
+location:   agent-chain.rkt:1219:12
+actual:
+  "Error: lookup-variable: arity mismatch;\n the expected number of arguments does not match the given number\n  expected: 2\n  given: 3\n  arguments...:\n   \"agent-contracts\"\n   (environment '#hash((\"__current_agent\" . \"sad-ai\") (\"__env:id__\" . env724) (\"__env:timestamp__\" . 1751889666087.716)) #f)\n   '#hash()"
+expected:   "Response from openai using model gpt-4"
+--------------------
+8/20 test failures
 ```
-
-in
-
-{{@tests.test-agent-loop}}
 
 
 ### assistant >>>
 
 ```thinking
 
-Looking at the errors:
+Looking at the error messages, I can see there are two main issues:
 
-1. "agent-loop-chain: head must be an agent-element" - This suggests that the `agent-loop-chain` constructor expects an `agent-element` but the tests are passing raw `agent` structs. Looking at the test code:
+1. **lookup-variable arity mismatch**: The error shows that `lookup-variable` is being called with 3 arguments, but it expects only 2. The call is:
+   ```
+   lookup-variable "agent-contracts" env #hash()
+   ```
+   
+   But `lookup-variable` only takes 2 arguments: the variable name and the environment. The third argument `#hash()` is being passed as a default value, but `lookup-variable` doesn't accept a default parameter.
 
+2. **User agent test issue**: One test is expecting a string "Tell me a joke" but getting a conversation object instead.
+
+Looking at the code, I can see the problematic line:
 ```racket
-(define head (make-test-agent "head"))  ; This creates an agent
-(define body (make-test-agent "body"))  ; This creates an agent
-(define loop-chain (make-test-loop-chain head body))  ; Passing agents to loop-chain
+[agent-contracts (lookup-variable "agent-contracts" env (hash))]
 ```
 
-But `agent-loop-chain` likely expects `agent-element` structs, not raw `agent` structs.
+This should be using `lookup-variable/default` instead of `lookup-variable` if we want to provide a default value.
 
-2. "variable-operation: arity mismatch; the expected number of arguments does not match the given number expected: 2 given: 3" - This suggests that `variable-operation` expects 2 arguments but the test is giving 3:
+Let me fix these issues:
 
-```racket
-(define eval-cmd (eval-command (variable-operation "counter" '= 
-                                                  (text-content "1"))))
+1. Replace `lookup-variable` with `lookup-variable/default` where a default value is provided
+2. Fix the user agent test to handle the conversation object correctly
 ```
 
-This is calling `variable-operation` with 3 arguments: "counter", '=, and (text-content "1"). But the error says it expects 2.
-
-Let me check what the correct signatures should be. Based on the error messages, I need to:
-
-1. Fix the loop chain creation to use `agent-element` structs instead of raw `agent` structs
-2. Fix the `variable-operation` call to use the correct number of arguments
-
-For the first issue, I need to wrap the agents in `agent-element` structs:
-```racket
-(define head-element (agent-element (make-test-agent "head") #f #f))
-(define body-elements (list (agent-element (make-test-agent "body") #f #f)))
-```
-
-For the second issue, I need to check what the correct signature for `variable-operation` is. 
-
-I'll investigate the `variable-operation` function's expected arguments. The error suggests it wants a compact representation that combines the operator and value into a single argument. I'll explore combining the operation details into a single structured input.
-```
-
-Looking at the errors, there are two main issues:
-
-1. **agent-loop-chain expects agent-element structs**, not raw agent structs
-2. **variable-operation has incorrect arity** - it expects 2 arguments but is being called with 3
-
-Let me examine the AST structures and fix the test:
-
-#### -- Begin Patch --
-##### Update: ./tests/test-agent-loop.rkt
-```diff
- ;; Define mock objects for testing
- (define (make-test-loop-chain head body [constraints (hash 'loop-budget 5)])
--  (agent-loop-chain head body constraints))
-+  (agent-loop-chain head body constraints))
-
- (define (make-test-agent name)
-   (agent (agent-id name)))
-
-+(define (make-test-agent-element name)
-+  (agent-element (make-test-agent name) #f #f))
-+
- (define (make-test-environment [variables (hash)])
-   (define env (make-environment #f))
-   (for ([(k v) (in-hash variables)])
-     (define-variable! k v env))
-   env)
-```
-#### -- End Patch --
-
-#### -- Begin Patch --
-##### Update: ./tests/test-agent-loop.rkt
-```diff
-   (test-case "Basic loop execution"
-     (define env (make-test-environment))
-     
-     ;; Create a simple loop that increments a counter until it reaches 3
--    (define head (make-test-agent "head"))
--    (define body (make-test-agent "body"))
--    (define loop-chain (make-test-loop-chain head body))
-+    (define head-element (make-test-agent-element "head"))
-+    (define body-elements (list (make-test-agent-element "body")))
-+    (define loop-chain (make-test-loop-chain head-element body-elements))
-     
-     ;; Mock the execute-agent-chain to simulate counter incrementation
-     (define original-exec-chain execute-agent-chain)
-```
-#### -- End Patch --
-
-#### -- Begin Patch --
-##### Update: ./tests/test-agent-loop.rkt
-```diff
-     ;; Create an eval command to increment a counter
-     (define-variable! "counter" 0 env)
--    (define eval-cmd (eval-command (variable-operation "counter" '= 
--                                                      (text-content "1"))))
-+    (define eval-cmd (eval-command (variable-operation "counter" 
-+                                                      (text-content "1"))))
-     
-     ;; Queue the command
-```
-#### -- End Patch --
-
-#### -- Begin Patch --
-##### Update: ./tests/test-agent-loop.rkt
-```diff
-     ;; Create a loop that never signals break (will exhaust budget)
--    (define head (make-test-agent "infinite-head"))
--    (define body (make-test-agent "infinite-body"))
--    (define loop-chain (make-test-loop-chain head body (hash 'loop-budget 3)))
-+    (define head-element (make-test-agent-element "infinite-head"))
-+    (define body-elements (list (make-test-agent-element "infinite-body")))
-+    (define loop-chain (make-test-loop-chain head-element body-elements (hash 'loop-budget 3)))
-     
-     ;; Mock execute-agent-chain to always continue
-```
-#### -- End Patch --
-
-The fixes address:
-
-1. **Agent Element Structure**: Created a helper function `make-test-agent-element` that wraps agents in `agent-element` structs, which is what `agent-loop-chain` expects
-2. **Variable Operation Arity**: Removed the `'=` operator argument from `variable-operation` call, as it appears to expect only the variable name and value
-3. **Loop Chain Body**: Changed body from a single agent to a list of agent elements, which is the expected structure for the loop body
-
-These changes align the test with the actual AST structure requirements and fix the arity mismatch in the `variable-operation` call.
-
-### user >>>
-
-Great!
-
-Now fix this last test error;
-
-```
-anuna-01@Anunas-Mac-mini llm-md % raco test tests/test-agent-loop.rkt       
-raco test: (submod "tests/test-agent-loop.rkt" test)
-agent-identifier: contract violation
-  expected: agent?
-  given: (agent-element (agent (agent-id "head")) #f #f)--------------------
-Loop budget exhaustion
-ERROR
-
-current-execute-chain-proc: contract violation
-  expected: conversation?
-  given: 'continue
-  in: the range of
-      the parameter of
-      (parameter/c
-       (->
-        agent-chain?
-        any/c
-        environment?
-        conversation?))
-  contract from: 
-      /Users/anuna-01/Code/llm-md/src/interpreter/agent-chain.rkt
-  blaming: (/Users/anuna-01/Code/llm-md/tests/test-agent-loop.rkt test)
-   (assuming the contract is correct)
-  at: /Users/anuna-01/Code/llm-md/src/interpreter/agent-chain.rkt:39:11
---------------------
-1/3 test failures
-```
-
-It would be clearer if execute-agent-loop had a defined return type.
-
-
-### assistant >>>
-
-```thinking
-
-Looking at the error, there are two issues:
-
-1. **agent-identifier contract violation**: The error shows that `agent-identifier` is being called on an `agent-element` instead of an `agent`. Looking at the test code:
-
-```racket
-(define (mock-execute-chain chain input env)
-  (cond
-    [(equal? (agent-id-name (agent-identifier (car (flatten (agent-chain-elements chain))))) "head")
-     (set! counter (add1 counter))
-     (if (= counter 3)
-         'break  ; Signal loop termination when counter reaches 3
-         counter)]
-    [else counter]))  ; For body, just pass the counter through
-```
-
-The issue is that `(car (flatten (agent-chain-elements chain)))` returns an `agent-element`, but then `agent-identifier` is being called on it. `agent-identifier` expects an `agent`, not an `agent-element`. 
-
-To fix this, we need to extract the agent from the agent-element first:
-```racket
-(agent-identifier (agent-element-agent (car (flatten (agent-chain-elements chain)))))
-```
-
-2. **current-execute-chain-proc contract violation**: The contract expects the function to return a `conversation?`, but the mock is returning `'continue`. Looking at the contract:
-
-```racket
-[current-execute-chain-proc
- (parameter/c (-> agent-chain? any/c environment? conversation?))]
-```
-
-This says the function should return a `conversation?`, but the mock function in the test is returning symbols like `'continue`, `'break`, and numbers.
-
-The user also mentions that `execute-agent-loop` should have a defined return type. Currently it's defined as:
-
-```racket
-[execute-agent-loop (-> agent-loop-chain? any/c environment? any/c)]
-```
-
-The return type is `any/c`, which is very vague. 
-
-I'll create a helper function to generate mock conversations that match the expected return type. The function will need to handle different scenarios like loop termination, return conditions, and budget exhaustion. I'll design a flexible mock conversation generator that can simulate various execution states while adhering to the `conversation?` contract.
-
-The return type needs refinement to capture the specific outcomes possible during agent loop execution. This includes termination signals, return values, and potential execution results. A more precise type definition would help clarify the expected behavior and catch potential errors early.
-```
-
-Looking at the errors, there are two main issues:
-
-1. **Contract violation in mock function**: The test is trying to call `agent-identifier` on an `agent-element` instead of an `agent`
-2. **Return type mismatch**: The mock function returns symbols like `'continue` but the contract expects `conversation?`
-
-Let me fix these issues and improve the return type specification:
+I can see the issue. The code is calling `lookup-variable` with 3 arguments, but `lookup-variable` only accepts 2 arguments (variable name and environment). When you want to provide a default value, you need to use `lookup-variable/default`. Let me fix this:
 
 #### -- Begin Patch --
 ##### Update: ./src/interpreter/agent-chain.rkt
 ```diff
-          [execute-agent-element (-> agent-element? any/c environment? conversation?)]
--         [execute-agent-loop (-> agent-loop-chain? any/c environment? any/c)]
-+         [execute-agent-loop (-> agent-loop-chain? any/c environment? 
-+                                 (or/c symbol? any/c))]
-          [current-get-agent-definition-proc (parameter/c (-> string? environment? (or/c hash? #f)))]
-          [current-execute-chain-proc
-           (parameter/c (-> agent-chain? any/c environment? conversation?))])
+                       ;; Check if we need to enhance the system prompt with contract information
+-                       [agent-contracts (lookup-variable "agent-contracts" env (hash))]
++                       [agent-contracts (lookup-variable/default "agent-contracts" env (hash))]
+                       [agent-name (if (agent? agent-ast) 
+                                       (string->symbol (agent-id-name (agent-identifier agent-ast)))
+                                       (if (node-reference? agent-ast)
+                                           (string->symbol (agent-id-name (node-reference-identifier agent-ast)))
+                                           'unknown))]
+                       [agent-contract (hash-ref agent-contracts agent-name #f)]
+                       [contract-prefix (if agent-contract
+                                            (generate-contract-prompt agent-contract)
+                                            "")]
 ```
 #### -- End Patch --
-
-#### -- Begin Patch --
-##### Update: ./tests/test-agent-loop.rkt
-```diff
-     ;; Mock the execute-agent-chain to simulate counter incrementation
-     (define original-exec-chain execute-agent-chain)
-     (define counter 0)
-+    
-+    ;; Helper to create mock conversation responses
-+    (define (make-mock-conversation content)
-+      (make-conversation (list (hash 'role "assistant" 'content content)) ""))
-     
-     (define (mock-execute-chain chain input env)
-       (cond
--        [(equal? (agent-id-name (agent-identifier (car (flatten (agent-chain-elements chain))))) "head")
-+        [(equal? (agent-id-name (agent-identifier (agent-element-agent (car (flatten (agent-chain-elements chain)))))) "head")
-          (set! counter (add1 counter))
-          (if (= counter 3)
--             'break  ; Signal loop termination when counter reaches 3
--             counter)]
--        [else counter]))  ; For body, just pass the counter through
-+             (make-mock-conversation "break")  ; Signal loop termination when counter reaches 3
-+             (make-mock-conversation (number->string counter)))]
-+        [else (make-mock-conversation (number->string counter))]))  ; For body, just pass the counter through
-```
-#### -- End Patch --
-
-#### -- Begin Patch --
-##### Update: ./tests/test-agent-loop.rkt
-```diff
-     (with-handlers ([exn:fail? (lambda (e) (display (exn-message e)))])
-       (parameterize ([current-execute-chain-proc mock-execute-chain])
-         (define result (execute-agent-loop loop-chain "initial" env))
--        (check-equal? result 'break)
-+        (check-pred conversation? result)
-+        (check-equal? (hash-ref (last (conversation-messages result)) 'content) "break")
-         (check-equal? counter 3)))))
-```
-#### -- End Patch --
-
-#### -- Begin Patch --
-##### Update: ./tests/test-agent-loop.rkt
-```diff
-     ;; Mock execute-agent-chain to always continue
-     (define (mock-infinite-chain chain input env)
--      'continue)
-+      (make-conversation (list (hash 'role "assistant" 'content "continue")) ""))
-     
-     (parameterize ([current-execute-chain-proc mock-infinite-chain])
-       (define result (execute-agent-loop loop-chain "initial" env))
-```
-#### -- End Patch --
-
-The fixes address:
-
-1. **Contract violation fix**: Properly extract the `agent` from `agent-element` using `agent-element-agent` before calling `agent-identifier`
-2. **Return type compliance**: Create proper `conversation` objects in the mock functions instead of returning raw symbols
-3. **Improved contract**: Made the return type of `execute-agent-loop` more specific as `(or/c symbol? any/c)` to better reflect what it actually returns
-4. **Test assertions**: Updated test assertions to work with conversation objects instead of raw symbols
-
-These changes ensure the tests properly mock the expected behavior while maintaining contract compliance.
-
-### user >>>
-
-Fix this error;
-
-```
-anuna-01@Anunas-Mac-mini llm-md % raco test tests/test-agent-loop.rkt
-raco test: (submod "tests/test-agent-loop.rkt" test)
-default-continuation-prompt-handler: contract violation
-  expected: (procedure-arity-includes/c 0)
-  given: 'budget-exhausted--------------------
-Loop budget exhaustion
-ERROR
-
-default-continuation-prompt-handler: contract violation
-  expected: (procedure-arity-includes/c 0)
-  given: 'budget-exhausted
---------------------
-1/3 test failures
-```
-
-in
-
-{{@tests.test-agent-loop}}
-
-
-### assistant >>>
-
-'#hasheq((error
-          .
-          #hasheq((message . "Overloaded") (type . "overloaded_error")))
-         (type . "error"))
-
-### user >>>
-
-
-
-### assistant >>>
-
-```thinking
-
-Looking at the error message:
-
-```
-default-continuation-prompt-handler: contract violation
-  expected: (procedure-arity-includes/c 0)
-  given: 'budget-exhausted
-```
-
-This error is occurring in the "Loop budget exhaustion" test. The issue is related to the continuation prompt mechanism used in `execute-agent-loop`.
-
-Looking at the `execute-agent-loop` function in the agent-chain.rkt file:
-
-```racket
-(call-with-continuation-prompt
- (lambda ()
-   (log-debug "Agent loop prompt set.")
-   ;; ... loop logic ...
-   (when (>= k loop-budget)
-     (log-warning "Loop budget exhausted. Terminating.")
-     (abort-current-continuation loop-prompt-tag 'budget-exhausted))
-   ;; ... rest of loop ...
-   )
- loop-prompt-tag)
-```
-
-The problem is that `call-with-continuation-prompt` expects a handler function as the third argument, but it's not provided. When `abort-current-continuation` is called with `'budget-exhausted`, there's no handler to catch it, so it's trying to use the default continuation prompt handler, which expects a function (procedure with arity 0), but gets the symbol `'budget-exhausted` instead.
-
-The fix is to provide a handler function to `call-with-continuation-prompt`. The handler should be a function that takes the aborted value and returns it (or processes it).
-
-The correct pattern should be:
-
-```racket
-(call-with-continuation-prompt
- (lambda ()
-   ;; ... loop logic ...
-   )
- loop-prompt-tag
- (lambda (aborted-value) aborted-value))  ; Handler function
-```
-
-This way, when `abort-current-continuation` is called with `'budget-exhausted`, the handler function will receive it and return it.
-```
-
-Looking at the error, the issue is with the continuation prompt mechanism in `execute-agent-loop`. The `call-with-continuation-prompt` function needs a handler function to process aborted values, but it's missing.
-
-When `abort-current-continuation` is called with `'budget-exhausted`, there's no handler to catch it, causing the default continuation prompt handler to receive a symbol instead of a function.
 
 #### -- Begin Patch --
 ##### Update: ./src/interpreter/agent-chain.rkt
 ```diff
-   ;; `call-with-continuation-prompt` establishes the control boundary.
-   ;; Any `abort-current-continuation` call targeting `loop-prompt-tag`
-   ;; will immediately jump here and return the aborted value.
-   (call-with-continuation-prompt
-    (lambda ()
-      (log-debug "Agent loop prompt set.")
-
-      ;; 1. Initialization (as per specification)
-      (define loop-env-L (make-environment parent-env))
-      (define loop-budget
-        (let ([constraints (agent-loop-chain-constraints loop-ast)])
-          (or (and (hash? constraints) (hash-ref constraints 'loop-budget #f)) 100)))
-
-      (log-debug "Loop budget set to: ~a" loop-budget)
-
-      ;; Recursive helper function to handle each iteration.
-      (let run-iteration ([k 0]
-                          [current-input initial-input])
-        (log-info "Loop iteration ~a/~a" (+ k 1) loop-budget)
-
-        ;; Check budget before starting the iteration.
-        (when (>= k loop-budget)
-          (log-warning "Loop budget exhausted. Terminating.")
-          (abort-current-continuation loop-prompt-tag 'budget-exhausted))
-
-        ;; 2. Create the ephemeral iteration environment `Ik`.
-        (define iter-env-Ik (make-environment loop-env-L))
-        ;; Initialize the command queue for `eval!`.
-        (define-variable! "__eval_queue" '() iter-env-Ik)
-        (log-debug "Created iteration environment Ik for k=~a" k)
-
-        ;; i. Execute HEAD in `Ik`.
-        (define head-chain (agent-chain (list (agent-loop-chain-head loop-ast))))
-        (define head-result ((current-execute-chain-proc) head-chain current-input iter-env-Ik))
-        (log-debug "HEAD executed. Result: ~s" head-result)
-
-        ;; ii. Check for loop termination signals from HEAD.
-        (when (memq head-result '(break return eof)) ;; TODO find in AST
-          (log-info "Loop terminating with signal from HEAD: ~s" head-result)
-          (abort-current-continuation loop-prompt-tag head-result))
-
-        ;; iii. Otherwise, execute TAIL in the same `Ik`.
-        (define tail-chain (agent-chain (agent-loop-chain-body loop-ast)))
-        (define tail-result ((current-execute-chain-proc) tail-chain head-result iter-env-Ik))
-        (log-debug "TAIL executed. Result: ~s" tail-result)
-
-        ;; The result of TAIL becomes the input for the next HEAD.
-        (run-iteration (+ k 1) tail-result)))
--   loop-prompt-tag))
-+   loop-prompt-tag
-+   (lambda (aborted-value) aborted-value)))  ; Handler function for aborted values
+                    ;; Update token usage if we have auto tracking
+-                    (let ([total-tokens (lookup-variable "total_tokens" env #f)])
++                    (let ([total-tokens (lookup-variable/default "total_tokens" env #f)])
+                       (when total-tokens
+                         (set-variable! "total_tokens" (+ total-tokens 100) env)))
 ```
 #### -- End Patch --
 
-The fix adds a handler function to `call-with-continuation-prompt` that simply returns the aborted value. This allows the continuation mechanism to properly handle aborted values like `'budget-exhausted`, `'break`, `'return`, etc., and return them as the result of the loop execution.
+#### -- Begin Patch --
+##### Update: ./src/interpreter/agent-chain.rkt
+```diff
+           ;; Process turn 1: user input passes through
+           (let ([user1-result (execute-agent-element turn1-user-element "Tell me a joke" env)])
+-            (check-equal? user1-result "Tell me a joke"))
++            (check-pred conversation? user1-result)
++            (check-equal? (hash-ref (first (conversation-messages user1-result)) 'content) "Tell me a joke"))
+```
+#### -- End Patch --
 
-Now when the loop budget is exhausted and `abort-current-continuation` is called with `'budget-exhausted`, the handler function will receive it and return it, allowing the test to properly check for this result.
+#### -- Begin Patch --
+##### Update: ./src/interpreter/agent-chain.rkt
+```diff
+           ;; Process turn 2: user input passes through
+           (let ([user2-result (execute-agent-element turn2-user-element "Now something sad" env)])
+-            (check-equal? user2-result "Now something sad"))
++            (check-pred conversation? user2-result)
++            (check-equal? (hash-ref (first (conversation-messages user2-result)) 'content) "Now something sad"))
+```
+#### -- End Patch --
+
+The key fixes:
+
+1. **Fixed `lookup-variable` calls**: Changed `lookup-variable` to `lookup-variable/default` where a default value is provided. The `lookup-variable` function only takes 2 arguments (variable name and environment), while `lookup-variable/default` takes 3 arguments (variable name, environment, and default value).
+
+2. **Fixed user agent test expectations**: The tests were expecting raw strings from user agents, but since we changed the function to always return conversation objects, the tests now check for conversation objects and extract the content from the first message.
+
+These changes should fix all the arity mismatch errors and make the tests pass by using the correct function signatures and updating the test expectations to match the actual behavior of the updated functions.
 
 ### user >>>
 

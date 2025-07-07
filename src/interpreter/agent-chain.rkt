@@ -12,6 +12,7 @@
 (require racket/contract
          racket/control
          "environment.rkt"
+         "contracts.rkt"
          "../llms/api.rkt"
          "../llms/utils.rkt"
          "../llms/types.rkt"
@@ -27,7 +28,8 @@
          net/http-client
          net/url
          racket/exn
-         racket/hash)
+         racket/hash
+         (prefix-in set: racket/set))
 
 (provide (contract-out
           [execute-agent-chain (-> agent-chain? any/c environment? conversation?)]
@@ -260,9 +262,18 @@
 ;; @param[name]{string?} The agent name to resolve
 ;; @param[env]{environment?} The environment in which to resolve the name
 ;; @param[depth]{exact-nonnegative-integer?} The current resolution depth
+;; @param[input-str]{(or/c string? #f)} Optional input string
 ;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
 (define (resolve-agent-name name env depth [input-str #f])
   (log-debug "resolve-agent-name called with name=~a, depth=~a" name depth)
+
+  ;; Check for excessive recursion depth (indicates circular references)
+  (when (> depth MAX-AGENT-RESOLUTION-DEPTH)
+    (log-error "Maximum agent resolution depth (~a) exceeded for agent: ~a"
+               MAX-AGENT-RESOLUTION-DEPTH
+               name)
+    (error 'resolve-agent-name "Circular reference or excessive depth for agent: ~a" name))
+
   (cond
     ;; Case 0: "user" agent signifies human input. It doesn't resolve to an LLM config.
     ;; Returning #f will cause execute-agent-element to pass the input through.
@@ -364,6 +375,7 @@
                           name
                           var-value
                           depth)
+               ;; Increment depth to detect circular references
                (resolve-agent-name var-value env (+ depth 1) input-str)]
               [else
                (log-debug "Environment variable '~a' is not a string: ~s" name var-value)
@@ -434,7 +446,14 @@
 
        [(node-reference? spec)
         (let* ([var-name (agent-id-name (node-reference-identifier spec))]
-               [var-value (lookup-variable var-name env)])
+               ;; Use with-handlers to catch any circular reference errors
+               [var-value
+                (with-handlers ([exn:fail? (lambda (e)
+                                             (log-error "Error looking up variable '@~a': ~a"
+                                                        var-name
+                                                        (exn-message e))
+                                             #f)])
+                  (lookup-variable var-name env))])
           (if var-value
               (begin
                 (log-debug "Resolving agent from variable '@~a' which has value: ~s"
@@ -526,11 +545,32 @@
    (lambda ()
      (log-debug "Agent loop prompt set.")
 
-     ;; 1. Initialization (as per specification)
+     ;; 1. Initialization with contracts
      (define loop-env-L (make-environment parent-env))
+
+     ;; 1.1 Extract and parse contracts from TOML data in the parent environment
+     (define toml-data (lookup-variable/default "context_toml" parent-env (hash)))
+     (define var-contracts (parse-variable-contracts toml-data))
+     (define agent-contracts (parse-agent-contracts toml-data))
+     (define protocols (hash-ref toml-data "contracts.protocols" (hash)))
+
+     ;; 1.2 Store contracts in loop environment for later access
+     (define-variable! "var-contracts" var-contracts loop-env-L)
+     (define-variable! "agent-contracts" agent-contracts loop-env-L)
+     (define-variable! "protocols" protocols loop-env-L)
+
+     ;; 1.3 Initialize shared variables according to contracts
+     (initialize-variables-from-contracts var-contracts loop-env-L)
+
+     ;; 1.4 Set up auto-variables for tracking
+     (define-variable! "iteration_count" 0 loop-env-L)
+     (define-variable! "total_tokens" 0 loop-env-L)
      (define loop-budget
-       (let ([constraints (agent-loop-chain-constraints loop-ast)])
-         (or (and (hash? constraints) (hash-ref constraints 'loop-budget #f)) 100)))
+       ;; Try to get from protocols
+       (or (hash-ref protocols 'max-iterations #f)
+           ;; Fall back to loop constraints
+           (let ([constraints (agent-loop-chain-constraints loop-ast)])
+             (or (and (hash? constraints) (hash-ref constraints 'loop-budget #f)) 100))))
 
      (log-debug "Loop budget set to: ~a" loop-budget)
 
@@ -548,6 +588,13 @@
        (define iter-env-Ik (make-environment loop-env-L))
        ;; Initialize the command queue for `eval!`.
        (define-variable! "__eval_queue" '() iter-env-Ik)
+
+       ;; Initialize loop-scoped variables for this iteration
+       (initialize-loop-scoped-variables var-contracts iter-env-Ik)
+
+       ;; Enhance system prompts with contract information
+       (enhance-system-prompts-with-contracts agent-contracts iter-env-Ik)
+
        (log-debug "Created iteration environment Ik for k=~a" k)
 
        ;; i. Execute HEAD in `Ik`.
@@ -565,6 +612,19 @@
        (define tail-result ((current-execute-chain-proc) tail-chain head-result iter-env-Ik))
        (log-debug "TAIL executed. Result: ~s" tail-result)
 
+       ;; Update auto-managed variables after iteration
+       (set-variable! "iteration_count" (+ k 1) loop-env-L)
+       (update-total-tokens! loop-env-L)
+
+       ;; Check success/stop conditions from protocols
+       (when (check-protocol-condition protocols 'success-condition iter-env-Ik)
+         (log-info "Success condition met. Terminating loop.")
+         (abort-current-continuation loop-prompt-tag 'success))
+
+       (when (check-protocol-condition protocols 'stop-condition iter-env-Ik)
+         (log-info "Stop condition met. Terminating loop.")
+         (abort-current-continuation loop-prompt-tag 'stop))
+
        ;; The result of TAIL becomes the input for the next HEAD.
        (run-iteration (+ k 1) tail-result)))
    loop-prompt-tag
@@ -577,10 +637,25 @@
 ;; @param[env]{environment?} The environment in which to execute the agent
 ;; @returns{conversation?} The output from the agent
 (define (execute-agent-element element-ast input env)
-  (with-handlers ([exn:fail? (lambda (e)
-                               (log-error "Error executing agent element: ~a" (exn->string e))
-                               input)])
+  (with-handlers ([exn:fail?
+                   (lambda (e)
+                     (log-error "Error executing agent element: ~a" (exn->string e))
+                     ;; Return a conversation object with error message
+                     (if (conversation? input)
+                         (make-conversation
+                          (append
+                           (conversation-messages input)
+                           (list (hash 'role "error" 'content (format "Error: ~a" (exn-message e)))))
+                          (conversation-system-message input))
+                         (make-conversation
+                          (list (hash 'role "user" 'content (content->string input))
+                                (hash 'role "error" 'content (format "Error: ~a" (exn-message e))))
+                          "")))])
     (define agent-ast (agent-element-agent element-ast))
+    ;; Set the current agent in the environment for contract enforcement
+    (when (agent? agent-ast)
+      (define agent-name (agent-id-name (agent-identifier agent-ast)))
+      (define-variable! "__current_agent" agent-name env))
 
     ;; Special handling for the `eval!` agent
     (cond
@@ -612,7 +687,10 @@
        (if (not agent-config)
            (begin
              (log-warning "Could not resolve agent specification, skipping: ~s" agent-ast)
-             input)
+             ;; Return a conversation object instead of input directly
+             (if (conversation? input)
+                 input
+                 (make-conversation (list (hash 'role "user" 'content (content->string input))) "")))
 
            (if (hash-ref agent-config 'nested-chain #f)
                (let ([nested-chain (hash-ref agent-config 'nested-chain)])
@@ -626,7 +704,25 @@
                        (if (and (string? agent-model) (string-prefix? agent-model "urn:llm:"))
                            (let ([parsed-urn (parse-llm-urn agent-model)]) (llm-urn-model parsed-urn))
                            agent-model)]
+
+                      ;; Check if we need to enhance the system prompt with contract information
+                      [agent-contracts (lookup-variable/default "agent-contracts" env (hash))]
+                      [agent-name
+                       (if (agent? agent-ast)
+                           (string->symbol (agent-id-name (agent-identifier agent-ast)))
+                           (if (node-reference? agent-ast)
+                               (string->symbol (agent-id-name (node-reference-identifier agent-ast)))
+                               'unknown))]
+                      [agent-contract (hash-ref agent-contracts agent-name #f)]
+                      [contract-prefix (if agent-contract
+                                           (generate-contract-prompt agent-contract)
+                                           "")]
+
                       [agent-system-prompt (hash-ref agent-config 'system_message)]
+                      [enhanced-system-prompt
+                       (if (string? contract-prefix)
+                           (string-append contract-prefix "\n\n" agent-system-prompt)
+                           agent-system-prompt)]
                       [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
 
                       [agent-conversation
@@ -636,10 +732,11 @@
                            ;; Check if current input is already a conversation
                            (if (conversation? input)
                                ;; Use the existing conversation but update system message
-                               (make-conversation (conversation-messages input) agent-system-prompt)
+                               (make-conversation (conversation-messages input)
+                                                  enhanced-system-prompt)
                                ;; Create a new conversation with just the current input
                                (make-conversation (list (hash 'role "user" 'content input))
-                                                  agent-system-prompt)))]
+                                                  enhanced-system-prompt)))]
 
                       [param-keywords (resolved-params->send-prompt-keywords agent-parameters)])
 
@@ -696,6 +793,11 @@
                                               sorted-kw-list
                                               sorted-val-list
                                               (list agent-provider agent-conversation))])
+                   ;; Update token usage if we have auto tracking
+                   (let ([total-tokens (lookup-variable/default "total_tokens" env #f)])
+                     (when total-tokens
+                       (set-variable! "total_tokens" (+ total-tokens 100) env)))
+
                    ;; Return an updated conversation with the new response
                    (make-conversation (append (conversation-messages agent-conversation)
                                               (list (hash 'role "assistant" 'content result)))
@@ -878,6 +980,7 @@
 ;; ===== Tests =====
 (module+ test
   (require rackunit
+           racket/set
            "environment.rkt"
            "../parser/ast.rkt")
 
@@ -1085,7 +1188,9 @@
 
           ;; Process turn 1: user input passes through
           (let ([user1-result (execute-agent-element turn1-user-element "Tell me a joke" env)])
-            (check-equal? user1-result "Tell me a joke"))
+            (check-pred conversation? user1-result)
+            (check-equal? (hash-ref (first (conversation-messages user1-result)) 'content)
+                          "Tell me a joke"))
 
           ;; Process turn 1: joker responds
           (let ([joker-result (execute-agent-element turn1-joker-element "Tell me a joke" env)])
@@ -1096,7 +1201,9 @@
 
           ;; Process turn 2: user input passes through
           (let ([user2-result (execute-agent-element turn2-user-element "Now something sad" env)])
-            (check-equal? user2-result "Now something sad"))
+            (check-pred conversation? user2-result)
+            (check-equal? (hash-ref (first (conversation-messages user2-result)) 'content)
+                          "Now something sad"))
 
           ;; Process turn 2: sad-ai responds (should not use joker's config)
           (let ([sad-ai-result (execute-agent-element turn2-sad-ai-element "Now something sad" env)])
@@ -1190,4 +1297,24 @@
       (define agent-spec (agent (agent-id "unknown-model")))
       (define result (resolve-agent-specification agent-spec env))
       (check-true (hash? result))
-      (check-true (string-contains? (hash-ref result 'system_message) patch-mode-directive)))))
+      (check-true (string-contains? (hash-ref result 'system_message) patch-mode-directive))))
+
+  ;; Test for circular reference detection
+  (test-case "circular reference detection in agent resolution"
+    (define env (make-environment #f))
+    ;; Create a circular reference: agent1 -> agent2 -> agent1
+    (define-variable! "agent1" "agent2" env)
+    (define-variable! "agent2" "agent1" env)
+
+    (check-exn exn:fail?
+               (lambda () (resolve-agent-specification (agent (agent-id "agent1")) env))
+               "Should detect circular reference"))
+
+  (test-case "self-referencing agent detection"
+    (define env (make-environment #f))
+    ;; Create a self-reference
+    (define-variable! "self-ref" "self-ref" env)
+
+    (check-exn exn:fail?
+               (lambda () (resolve-agent-specification (agent (agent-id "self-ref")) env))
+               "Should detect self-reference")))

@@ -24,16 +24,15 @@ environment = "src/interpreter/environment.rkt"
 fix-diff = "src/interpreter/fix-diff.rkt"
 constants = "src/interpreter/constants.rkt"
 agent-definitions = "src/interpreter/agent-definitions.rkt"
-test-temp = "src/interpreter/test-temp.txt"
 commands = "src/interpreter/commands.rkt"
 types = "src/interpreter/types.rkt"
 agent-chain = "src/interpreter/agent-chain.rkt"
 evaluation = "src/interpreter/evaluation.rkt"
 context = "src/interpreter/context.rkt"
+contracts = "src/interpreter/contracts.rkt"
 utils = "src/interpreter/utils.rkt"
 fuzzy-match = "src/interpreter/fuzzy-match.rkt"
 interpreter = "src/interpreter/interpreter.rkt"
-parser-debug = "src/interpreter/parser-debug.txt"
 agents = "src/interpreter/agents.rkt"
 
 
@@ -123,6 +122,7 @@ agent-arch-5 = "llm-md/corpus/agent-arch-5.md"
 agent-loop-semantics = "llm-md/corpus/agent-loop-semantics.md"
 agent-loop-implementation = "llm-md/corpus/agent-loop-implementation.md"
 agent-loop-graph = "llm-md/corpus/agent-loop-graph.md"
+agent-contracts = "llm-md/corpus/agent-contracts.md"
 
 [scribblings]
 

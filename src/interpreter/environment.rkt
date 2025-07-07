@@ -1,5 +1,13 @@
 #lang racket
 
+#|
+  @title{Environment Management}
+  @author{Anuna Research}
+  @date{2025-07-07}
+
+  This module provides functions for managing environments in LLM-MD.
+ |#
+
 (require racket/contract
          "../logging.rkt"
          "types.rkt")
@@ -25,6 +33,7 @@
                        [variable-exists? (-> string? environment? boolean?)]
                        [get-environment-chain (-> environment? (listof environment?))]
                        [get-all-bindings (-> environment? (hash/c string? any/c))]
+                       [check-variable-access (-> string? string? environment? boolean?)]
                        [merge-environments! (-> environment? environment? boolean? void?)]
                        [with-extended-environment
                         (-> environment? (listof string?) (listof any/c) (-> environment? any) any)]))
@@ -47,6 +56,28 @@
         (set! global-environment-instance (environment (make-hash) #f))
         (set-env-metadata! global-environment-instance ENV-NAME-KEY "global")
         global-environment-instance)))
+
+;; @function{check-variable-access}
+;; @description{Checks if an agent has access to a variable based on contracts}
+;; @param[agent-name]{any/c} The name of the agent (symbol or string)
+;; @param[var-name]{any/c} The name of the variable (symbol or string)
+;; @param[env]{environment?} The environment to check in
+;; @returns{boolean?} #t if access is allowed, #f otherwise
+(define (check-variable-access agent-name var-name env)
+  (define agent-contracts (lookup-variable "agent-contracts" env))
+  (define agent-contract (hash-ref agent-contracts agent-name #f))
+
+  ;; If no contract exists, allow access (backward compatibility)
+  (if (not agent-contract)
+      #t
+      ;; Otherwise check if the variable is in the agent's requires list
+      (let ([requires (if (procedure? agent-contract)
+                          (error "Invalid agent contract type")
+                          (hash-ref agent-contract 'requires '()))])
+        ;; Convert member results to proper boolean values
+        (or (and (member var-name requires) #t)
+            ;; Special variables are always accessible
+            (and (member var-name '(iteration_count total_tokens __eval_queue)) #t)))))
 
 ;; @function make-environment
 ;; @description Creates a new environment with optional parent
@@ -167,13 +198,57 @@
 ;; @return The variable's value or #f if not found
 ;; Update the lookup-variable function to handle dot notation
 (define (lookup-variable name env)
+  (lookup-variable-internal name env #t))
+
+;; Internal lookup function with optional access control
+(define (lookup-variable-internal name env check-access?)
   (log-debug "lookup-variable called with name: ~a\n" name)
 
   ;; Skip metadata keys
   (when (or (equal? name ENV-NAME-KEY) (equal? name ENV-ID-KEY) (equal? name ENV-TIMESTAMP-KEY))
     (if (environment-parent env)
-        (lookup-variable name (environment-parent env))
+        (lookup-variable-internal name (environment-parent env) check-access?)
         #f))
+
+  ;; Check if this is an agent requesting a variable and enforce access control
+  ;; Only do access control if check-access? is true and this isn't a system variable
+  (define system-variables
+    '("__current_agent" "__eval_queue" "context_toml" "var-contracts" "agent-contracts" "protocols"))
+  (define current-agent
+    (and check-access?
+         (not (member name system-variables))
+         (lookup-variable-internal "__current_agent" env #f)))
+  (when (and check-access?
+             current-agent
+             (not (equal? name "__current_agent")) ; Allow agent to see its own name
+             (not (or (equal? name ENV-NAME-KEY)
+                      (equal? name ENV-ID-KEY)
+                      (equal? name ENV-TIMESTAMP-KEY)))
+             (not (member name system-variables)))
+    (define agent-contracts (or (lookup-variable-internal "agent-contracts" env #f) (hash)))
+    (define agent-name
+      (if (symbol? current-agent)
+          current-agent
+          (string->symbol current-agent)))
+    (define agent-contract (hash-ref agent-contracts agent-name #f))
+
+    ;; If contract exists, enforce 'requires' list
+    (when agent-contract
+      (define requires (hash-ref agent-contract 'requires '()))
+      (define var-name
+        (if (string? name)
+            (string->symbol name)
+            name))
+      ;; Skip check for built-in/special variables
+      (unless (or (member var-name '(iteration_count total_tokens __eval_queue))
+                  (member var-name requires))
+        (log-warning "Access denied: Agent ~a attempted to access ~a without permission"
+                     current-agent
+                     name)
+        (error 'lookup-variable
+               "Access denied: Agent ~a cannot access variable ~a (contract violation)"
+               current-agent
+               name))))
 
   (log-debug "Current environment: ~a\n" (get-env-metadata env ENV-NAME-KEY "unnamed"))
   (log-debug "Current environment bindings: ~a\n"
@@ -192,7 +267,7 @@
         ;; Handle dot notation
         (let* ([base-name (substring name 0 dot-position)]
                [rest-path (substring name (add1 dot-position))]
-               [base-value (lookup-variable base-name env)])
+               [base-value (lookup-variable-internal base-name env check-access?)])
           (if base-value
               (access-nested-value base-value rest-path)
               #f))
@@ -201,7 +276,8 @@
           [(hash-ref (environment-bindings env) name #f)
            =>
            values]
-          [(environment-parent env) (lookup-variable name (environment-parent env))]
+          [(environment-parent env)
+           (lookup-variable-internal name (environment-parent env) check-access?)]
           [else #f])))
 
   (log-debug "lookup-variable result for ~a: ~a\n" name result)
@@ -214,7 +290,7 @@
 ;; @param default Value to return if variable is not found
 ;; @return The variable's value or default if not found
 (define (lookup-variable/default name env default)
-  (or (lookup-variable name env) default))
+  (or (lookup-variable-internal name env #t) default))
 
 ;; @function find-defining-environment
 ;; @description Finds the environment where a variable is defined
@@ -506,4 +582,14 @@
     (check-false (environment-parent env))
 
     (define child-env (make-environment env))
-    (check-eq? (environment-parent child-env) env)))
+    (check-eq? (environment-parent child-env) env))
+
+  (test-case "Variable access control"
+    (define env (make-environment #f))
+    (define agent-contracts (hash 'test-agent (hash 'requires '(allowed-var))))
+    (define-variable! "agent-contracts" agent-contracts env)
+
+    (check-true (check-variable-access 'test-agent 'allowed-var env))
+    (check-false (check-variable-access 'test-agent 'restricted-var env))
+    (check-true (check-variable-access 'test-agent 'iteration_count env)) ; Special variable
+    (check-true (check-variable-access 'unknown-agent 'any-var env)))) ; No contract = allowed

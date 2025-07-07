@@ -47,6 +47,22 @@
        (match v
          [(? variable? v) (variable-id v)]
          [_ v]))
+
+     ;; Get current agent from environment
+     (define current-agent (lookup-variable/default "__current_agent" env #f))
+
+     ;; Check access control if we have an agent and the var-id is a symbol
+     (when (and current-agent (symbol? var-id))
+       (unless (check-variable-access (if (symbol? current-agent)
+                                          current-agent
+                                          (string->symbol current-agent))
+                                      var-id
+                                      env)
+         (error 'interpret-command
+                "Access denied: Agent ~a cannot access variable ~a (contract violation)"
+                current-agent
+                var-id)))
+
      (define value (lookup-variable var-id env))
      (cond
        [(hash? value)
@@ -100,6 +116,25 @@
     [(? variable-operation? vo)
      (define name (variable-operation-name vo))
      (define value (variable-operation-value vo))
+
+     ;; Check write access control
+     (define current-agent (lookup-variable/default "__current_agent" env #f))
+     (when (and current-agent (symbol? name))
+       (define agent-contracts (lookup-variable 'agent-contracts env (hash)))
+       (define agent-contract
+         (hash-ref agent-contracts
+                   (if (symbol? current-agent)
+                       current-agent
+                       (string->symbol current-agent))
+                   #f))
+       (when agent-contract
+         (define provides (hash-ref agent-contract 'provides '()))
+         (unless (member name provides)
+           (error 'interpret-command
+                  "Write access denied: Agent ~a cannot modify variable ~a (contract violation)"
+                  current-agent
+                  name))))
+
      (define evaluated-value (interpret-expression value env))
      (set-variable! name evaluated-value env)
      evaluated-value]
@@ -109,6 +144,25 @@
        (match (assignment-variable a)
          [(? variable? v) (variable-id v)]
          [other (error 'interpret-command "Invalid variable: ~a" other)]))
+
+     ;; Check write access control for assignment
+     (define current-agent (lookup-variable/default "__current_agent" env #f))
+     (when (and current-agent (symbol? var-name))
+       (define agent-contracts (lookup-variable 'agent-contracts env (hash)))
+       (define agent-contract
+         (hash-ref agent-contracts
+                   (if (symbol? current-agent)
+                       current-agent
+                       (string->symbol current-agent))
+                   #f))
+       (when agent-contract
+         (define provides (hash-ref agent-contract 'provides '()))
+         (unless (member var-name provides)
+           (error 'interpret-command
+                  "Write access denied: Agent ~a cannot assign to variable ~a (contract violation)"
+                  current-agent
+                  var-name))))
+
      (define value (assignment-value a))
      (define evaluated-value (interpret-expression value env))
      (set-variable! var-name evaluated-value env)
