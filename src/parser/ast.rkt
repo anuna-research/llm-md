@@ -332,7 +332,12 @@
 
 ;; @brief Predicate for agent types (agents, terminators or node-ref).
 (define (agent-type? x)
-  (or (agent? x) (terminator? x) (agent-chain? x) (node-reference? x) (eval-agent? x)))
+  (or (agent? x)
+      (terminator? x)
+      (agent-chain? x)
+      (node-reference? x)
+      (eval-agent? x)
+      (agent-loop-chain? x)))
 
 ;; @brief Predicate for command content.
 (define (command-content? x)

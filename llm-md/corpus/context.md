@@ -1,9 +1,10 @@
 ### context >>>
 test-file = "llm-md/corpus/test.txt"
 hugo = "llm-md/corpus/hugo.md"
-fix2 = "fix2.patch"
 fix3 = "llm-md/corpus/agent-chain-fix.md"
 fix4 = "llm-md/corpus/fix4.md"
+fix5 = "agent-loop-fix.md"
+log-1 = "agent-chain-1.log"
 changelog-agent = "llm-md/conversations/changelog.md"
 
 [src]
@@ -13,6 +14,7 @@ logger = "src/logging.rkt"
 cli = "src/cli.rkt"
 
 [src.parser]
+
 lexer = "src/parser/lexer.rkt"
 parser = "src/parser/parser.rkt"
 ast = "src/parser/ast.rkt"
@@ -85,6 +87,9 @@ index = "docs/index.html"
 tech-docs = "docs/tech-docs.html"
 manual-style = "docs/manual-style.css"
 scribble-common = "docs/scribble-common.js"
+racket-guide = "llm-md/corpus/RACKET-GUIDE.md"
+cli-guide = "llm-md/corpus/CLI-GUIDE.md"
+dsl-guide = "llm-md/corpus/DSL-GUIDE.md"
 
 [docs.man]
 
@@ -111,6 +116,10 @@ escaped-text = "tests/examples/escaped-text.md"
 test-context-parameters = "tests/llms/test-context-parameters.rkt"
 test-agent-chain-custom-provider = "tests/llms/test-agent-chain-custom-provider.rkt"
 test-provider-integration = "tests/llms/test-provider-integration.rkt"
+
+[tests.agents]
+haiku-user = "spec/haiku.md"
+haiku-agent = "spec/haiku-agent.md"
 
 [agents]
 

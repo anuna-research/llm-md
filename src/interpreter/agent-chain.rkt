@@ -18,9 +18,10 @@
          "../llms/types.rkt"
          "../parser/ast.rkt"
          "../logging.rkt"
-         "../interpreter/evaluation.rkt"
-         "../interpreter/utils.rkt"
-         "../interpreter/types.rkt"
+         "evaluation.rkt"
+         "utils.rkt"
+         "interpreter.rkt"
+         "types.rkt"
          "commands.rkt"
          "../parser/parser.rkt"
          "agent-definitions.rkt"
@@ -191,62 +192,82 @@
                                  (log-error "Failed to parse agent source «~a»: ~a"
                                             source-string
                                             (exn-message e))
-                                 #f)])
+                                 (values #f #f #f))])
       (with-input-from-string content (λ () (parse-llm-md (current-input-port))))))
 
-  ;; -- 3 --------------------------------------------------------------------
-  ;; evaluate it in a fresh child-environment --------------------------------
-  (define sub-env (make-environment #f))
-  (when input-str
-    (define-variable! "input" input-str sub-env))
+  ;; If parsing failed, ast will be #f. We must stop and return #f.
+  (if (not ast)
+      #f
+      ;; -- 3 --------------------------------------------------------------------
+      ;; Check if this LLM-MD file contains executable agent chains ---------------\
+      (let ([agent-messages (filter agent-message? (llm-md-file-messages ast))])
 
-  (define-values (conv _populated)
-    (evaluate-llm-md ast sub-env #:input-content input-str)) ; keep conversation
+        (if (not (null? agent-messages))
+            ;; This file contains executable agent chains - return nested chain config
+            (begin
+              (log-debug
+               "LLM-MD file contains ~a executable agent message(s), treating as nested chain"
+               (length agent-messages))
+              (hash 'nested-chain-file ast 'source source-string 'input input-str))
 
-  ;; -- 4 --------------------------------------------------------------------
-  ;; extract data we need ----------------------------------------------------
-  (define provider-str
-    (lookup-variable/default "llm-provider"
-                             sub-env
-                             (lookup-variable/default "llm-provider" parent-env "anthropic")))
-  (define provider
-    (if (symbol? provider-str)
-        provider-str
-        (string->symbol provider-str)))
+            ;; This file only contains configuration - evaluate and extract config
+            (let* ([_ (log-debug
+                       "LLM-MD file contains only configuration, evaluating for agent config")]
+                   ;; -- 3a ---------------------------------------------------------------
+                   ;; evaluate it in a fresh child-environment -------------------------
+                   [sub-env (make-environment parent-env)] ; Inherit from parent
+                   [_ (when input-str
+                        (define-variable! "input" input-str sub-env))])
+              (define-values (conv _populated)
+                (evaluate-llm-md ast sub-env #:input-content input-str)) ; keep conversation
 
-  (define model-urn (lookup-variable "llm-model" sub-env))
-  (define model-id
-    (cond
-      [(and model-urn (regexp-match #rx"^urn:llm:[^:]+:(.*)$" model-urn))
-       =>
-       (λ (m) (second m))]
-      [else model-urn]))
+              ;; -- 4 --------------------------------------------------------------------
+              ;; extract data we need ----------------------------------------------------
+              (let* ([provider-str (lookup-variable/default
+                                    "llm-provider"
+                                    _populated
+                                    (lookup-variable/default "llm-provider" parent-env "anthropic"))]
+                     [provider (if (symbol? provider-str)
+                                   provider-str
+                                   (string->symbol provider-str))]
+                     [model-urn (lookup-variable "llm-model" _populated)]
+                     [model-id
+                      (cond
+                        [(and model-urn (string? model-urn) (string-prefix? model-urn "urn:llm:"))
+                         (let ([parsed-urn (parse-llm-urn model-urn)]) (llm-urn-model parsed-urn))]
+                        [else model-urn])]
+                     [base-system-msg
+                      (lookup-variable/default
+                       "system"
+                       _populated
+                       (lookup-variable/default "system" _populated "You are a helpful assistant."))]
+                     ;; Extract TOML data from the sub-environment's context
+                     [sub-toml-data (let ([contexts (filter context-message?
+                                                            (llm-md-file-messages ast))])
+                                      (if (and contexts (pair? contexts))
+                                          (context-message-toml-data (first contexts))
+                                          (make-hash)))]
+                     ;; Apply patch mode if enabled in agent's context or parent environment
+                     [system-msg
+                      (apply-patch-mode-if-enabled base-system-msg sub-toml-data parent-env)]
+                     [params (lookup-variable/default "parameters" _populated (make-hash))])
 
-  (define base-system-msg
-    (lookup-variable/default
-     "system"
-     sub-env
-     (lookup-variable/default "system" sub-env "You are a helpful assistant.")))
+                (unless model-id
+                  (log-error "Agent source «~a» does not define a model." source-string)
+                  #f)
 
-  ;; Extract TOML data from the sub-environment's context
-  (define sub-toml-data
-    (let ([contexts (filter context-message? (llm-md-file-messages ast))])
-      (if (and contexts (pair? contexts))
-          (context-message-toml-data (first contexts))
-          (make-hash))))
-
-  ;; Apply patch mode if enabled in agent's context or parent environment
-  (define system-msg (apply-patch-mode-if-enabled base-system-msg sub-toml-data parent-env))
-
-  (define params (lookup-variable/default "parameters" sub-env (make-hash)))
-
-  (unless model-id
-    (log-error "Agent source «~a» does not define a model." source-string)
-    #f)
-
-  ;; -- 5 --------------------------------------------------------------------
-  ;; build configuration hash -------------------------------------------------
-  (hash 'provider provider 'model model-id 'system system-msg 'parameters params 'conversation conv))
+                ;; -- 5 --------------------------------------------------------------------
+                ;; build configuration hash -------------------------------------------------
+                (hash 'provider
+                      provider
+                      'model
+                      model-id
+                      'system
+                      system-msg
+                      'parameters
+                      params
+                      'conversation
+                      conv)))))))
 
 ;; @function{resolve-agent-name}
 ;; @description{Resolves an agent name (string) to a configuration}
@@ -419,7 +440,17 @@
 ;; @param[input]{(or/c string? #f) = #f} Optional input string for context
 ;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
 (define (resolve-agent-specification spec env [depth 0] [input #f])
-  (log-debug "Resolving agent specification: ~s (depth ~a)" spec depth)
+  (log-debug "Resolving agent specification: ~s (depth ~a) type: ~a"
+             spec
+             depth
+             (cond
+               [(agent? spec) 'agent]
+               [(node-reference? spec) 'node-reference]
+               [(agent-chain? spec) 'agent-chain]
+               [(agent-loop-chain? spec) 'agent-loop-chain]
+               [(string? spec) 'string]
+               [(terminator? spec) 'terminator]
+               [else 'unknown]))
 
   (cond
     [(> depth MAX-AGENT-RESOLUTION-DEPTH)
@@ -427,6 +458,10 @@
                 MAX-AGENT-RESOLUTION-DEPTH
                 spec)
      #f]
+    ;; Add explicit handling for agent-loop-chain
+    [(agent-loop-chain? spec)
+     (log-debug "Found agent-loop-chain spec, should be handled at execute-agent-chain level")
+     (hash 'agent-loop-chain spec)]
     [else
      ;; Ensure fresh resolution for each specification - don't reuse previous state
      (cond
@@ -558,7 +593,7 @@
      (define-variable! "total_tokens" 0 loop-env-L)
      (define loop-budget
        ;; Try to get from protocols
-       (or (hash-ref protocols 'max-iterations #f)
+       (or (hash-ref protocols 'max-iterations (hash-ref protocols "max-iterations" #f))
            ;; Fall back to loop constraints
            (let ([constraints (agent-loop-chain-constraints loop-ast)])
              (or (and (hash? constraints) (hash-ref constraints 'loop-budget #f)) 100))))
@@ -690,6 +725,7 @@
              ;; Standard agent handling
              (define agent-config
                (resolve-agent-specification agent-ast env 0 (content->string input)))
+
              (if (not agent-config)
                  (begin
                    (log-warning "Could not resolve agent specification, skipping: ~s" agent-ast)
@@ -699,120 +735,216 @@
                        (make-conversation (list (hash 'role "user" 'content (content->string input)))
                                           "")))
 
-                 (if (hash-ref agent-config 'nested-chain #f)
-                     (let ([nested-chain (hash-ref agent-config 'nested-chain)])
-                       (log-debug "Executing nested agent chain")
-                       (execute-agent-chain nested-chain input env))
+                 (if (hash-ref agent-config 'agent-loop-chain #f)
+                     ;; This is an agent loop chain
+                     (let ([loop-chain (hash-ref agent-config 'agent-loop-chain)])
+                       (log-debug "Executing agent loop from element")
+                       (execute-agent-loop loop-chain input env))
 
-                     (let* ([agent-provider (hash-ref agent-config 'provider)]
-                            [agent-model (hash-ref agent-config 'model)]
-                            ;; Parse model if it's a URN string
-                            [parsed-model (if (and (string? agent-model)
-                                                   (string-prefix? agent-model "urn:llm:"))
-                                              (let ([parsed-urn (parse-llm-urn agent-model)])
-                                                (llm-urn-model parsed-urn))
-                                              agent-model)]
+                     (if (hash-ref agent-config 'nested-chain #f)
+                         (let ([nested-chain (hash-ref agent-config 'nested-chain)])
+                           (log-debug "Executing nested agent chain")
+                           (execute-agent-chain nested-chain input env))
 
-                            ;; Check if we need to enhance the system prompt with contract information
-                            [agent-contracts (lookup-variable/default "agent-contracts" env (hash))]
-                            [agent-name
-                             (if (agent? agent-ast)
-                                 (string->symbol (agent-id-name (agent-identifier agent-ast)))
-                                 (if (node-reference? agent-ast)
-                                     (string->symbol (agent-id-name (node-reference-identifier
-                                                                     agent-ast)))
-                                     'unknown))]
-                            [agent-contract (hash-ref agent-contracts agent-name #f)]
-                            [contract-prefix (if agent-contract
-                                                 (generate-contract-prompt agent-contract)
-                                                 "")]
+                         (if (hash-ref agent-config 'nested-chain-file #f)
+                             ;; This is a nested LLM-MD file with executable agent chains
+                             (let* ([nested-ast (hash-ref agent-config 'nested-chain-file)]
+                                    [source-path (hash-ref agent-config 'source)]
+                                    [agent-input (hash-ref agent-config 'input #f)]
+                                    ;; Create environment for nested file, inheriting from current
+                                    [nested-env (make-environment env)])
 
-                            [agent-system-prompt (hash-ref agent-config 'system)]
-                            [enhanced-system-prompt
-                             (if (string? contract-prefix)
-                                 (string-append contract-prefix "\n\n" agent-system-prompt)
-                                 agent-system-prompt)]
-                            [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
+                               (log-debug "Executing nested LLM-MD file: ~a" source-path)
 
-                            [agent-conversation
-                             (if (hash-has-key? agent-config 'conversation)
-                                 ;; Conversation came from external llm-md file
-                                 (hash-ref agent-config 'conversation)
-                                 ;; Check if current input is already a conversation
-                                 (if (conversation? input)
-                                     ;; Use the existing conversation but update system message
-                                     (make-conversation (conversation-messages input)
-                                                        enhanced-system-prompt)
-                                     ;; Create a new conversation with just the current input
-                                     (make-conversation (list (hash 'role "user" 'content input))
-                                                        enhanced-system-prompt)))]
+                               ;; Set up input variable if provided
+                               (when agent-input
+                                 (define-variable! "input" agent-input nested-env))
 
-                            [param-keywords (resolved-params->send-prompt-keywords agent-parameters)])
+                               ;; Also make current input available to nested file
+                               (define-variable! "current_input" (content->string input) nested-env)
 
-                       (log-info "Sending prompt to agent: ~a (~a/~a) with effective params: ~s"
-                                 (cond
-                                   [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
-                                   [(node-reference? agent-ast)
-                                    (format "@~a"
-                                            (agent-id-name (node-reference-identifier agent-ast)))]
-                                   [else (format "~s" agent-ast)])
-                                 agent-provider
-                                 parsed-model
-                                 agent-parameters)
+                               ;; Evaluate the nested file to populate its environment
+                               (define-values (initial-conv populated-env)
+                                 (evaluate-llm-md nested-ast
+                                                  nested-env
+                                                  #:input-content (content->string input)))
 
-                       ;; Convert agent parameters to hash for easier manipulation
-                       (define agent-params-hash
-                         (with-handlers ([exn:fail? (lambda (e)
-                                                      (error 'execute-agent-element
-                                                             "malformed param-keywords list: ~a"
-                                                             param-keywords))])
-                           (apply hash param-keywords)))
+                               ;; Execute each agent message in the nested file
+                               (define agent-messages
+                                 (filter agent-message? (llm-md-file-messages nested-ast)))
+                               (log-debug "Found ~a agent messages in nested file ~a"
+                                          (length agent-messages)
+                                          source-path)
+                               (for ([msg agent-messages]
+                                     [i (in-naturals)])
+                                 (log-debug "Agent message ~a: ~s" i msg)
+                                 (log-debug "  - Agent chain: ~s" (agent-message-agent-chain msg))
+                                 (log-debug "  - Chain type: ~a"
+                                            (let ([chain (agent-message-agent-chain msg)])
+                                              (cond
+                                                [(agent-loop-chain? chain) 'agent-loop-chain]
+                                                [(agent-chain? chain) 'agent-chain]
+                                                [else 'unknown]))))
 
-                       ;; Default parameters (agent params take precedence if specified)
-                       (define default-params-hash (hash '#:model parsed-model))
+                               (if (null? agent-messages)
+                                   ;; No agent messages to execute - return current input as conversation
+                                   (if (conversation? input)
+                                       input
+                                       (make-conversation
+                                        (list (hash 'role "user" 'content (content->string input)))
+                                        ""))
 
-                       ;; Merge using hash-union with agent params taking precedence
-                       (define final-params-hash
-                         (hash-union default-params-hash
-                                     agent-params-hash
-                                     #:combine (lambda (default-val agent-val) agent-val)))
+                                   ;; Execute agent messages sequentially
+                                   (let loop ([messages agent-messages]
+                                              [current-conv (if (conversation? input)
+                                                                input
+                                                                (make-conversation
+                                                                 (list (hash 'role
+                                                                             "user"
+                                                                             'content
+                                                                             (content->string input)))
+                                                                 ""))])
+                                     (if (null? messages)
+                                         current-conv
+                                         (let* ([msg (car messages)]
+                                                [msg-chain (agent-message-agent-chain msg)]
+                                                [msg-content (agent-message-content msg)]
+                                                ;; Interpret the message content in the populated environment
+                                                [interpreted-content (interpret-content-list->string
+                                                                      msg-content
+                                                                      populated-env)]
+                                                ;; Create input for this message
+                                                [msg-input
+                                                 (if (string=? interpreted-content "")
+                                                     current-conv
+                                                     (make-conversation
+                                                      (append (conversation-messages current-conv)
+                                                              (list (hash 'role
+                                                                          "user"
+                                                                          'content
+                                                                          interpreted-content)))
+                                                      (conversation-system-message current-conv)))]
+                                                ;; Execute the agent chain
+                                                [result-conv (execute-agent-chain msg-chain
+                                                                                  msg-input
+                                                                                  populated-env)])
+                                           (loop (cdr messages) result-conv))))))
 
-                       ;; Convert back to parallel lists for keyword-apply
-                       (define final-params-pairs (hash->list final-params-hash))
-                       (define final-kw-list (map car final-params-pairs))
-                       (define final-val-list (map cdr final-params-pairs))
+                             (let* ([agent-provider (hash-ref agent-config 'provider)]
+                                    [agent-model (hash-ref agent-config 'model)]
+                                    ;; Parse model if it's a URN string
+                                    [parsed-model (if (and (string? agent-model)
+                                                           (string-prefix? agent-model "urn:llm:"))
+                                                      (llm-urn-model (parse-llm-urn agent-model))
+                                                      agent-model)]
 
-                       ;; Sort keywords as required by keyword-apply
-                       (define sorted-kw-indices
-                         (sort (range (length final-kw-list))
-                               (lambda (i j)
-                                 (keyword<? (list-ref final-kw-list i) (list-ref final-kw-list j)))))
-                       (define sorted-kw-list
-                         (map (lambda (i) (list-ref final-kw-list i)) sorted-kw-indices))
-                       (define sorted-val-list
-                         (map (lambda (i) (list-ref final-val-list i)) sorted-kw-indices))
+                                    ;; Check if we need to enhance the system prompt with contract information
+                                    [agent-contracts
+                                     (lookup-variable/default "agent-contracts" env (hash))]
+                                    [agent-name
+                                     (if (agent? agent-ast)
+                                         (string->symbol (agent-id-name (agent-identifier agent-ast)))
+                                         (if (node-reference? agent-ast)
+                                             (string->symbol (agent-id-name (node-reference-identifier
+                                                                             agent-ast)))
+                                             'unknown))]
+                                    [agent-contract (hash-ref agent-contracts agent-name #f)]
+                                    [contract-prefix (if agent-contract
+                                                         (generate-contract-prompt agent-contract)
+                                                         "")]
 
-                       (log-debug "execute-agent-element kw-list: ~a\n  val-list: ~a"
-                                  sorted-kw-list
-                                  sorted-val-list)
+                                    [agent-system-prompt (hash-ref agent-config 'system)]
+                                    [enhanced-system-prompt
+                                     (if (string? contract-prefix)
+                                         (string-append contract-prefix "\n\n" agent-system-prompt)
+                                         agent-system-prompt)]
+                                    [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
 
-                       (log-debug "About to call keyword-apply...")
+                                    [agent-conversation
+                                     (if (hash-has-key? agent-config 'conversation)
+                                         ;; Conversation came from external llm-md file
+                                         (hash-ref agent-config 'conversation)
+                                         ;; Check if current input is already a conversation
+                                         (if (conversation? input)
+                                             ;; Use the existing conversation but update system message
+                                             (make-conversation (conversation-messages input)
+                                                                enhanced-system-prompt)
+                                             ;; Create a new conversation with just the current input
+                                             (make-conversation
+                                              (list (hash 'role "user" 'content input))
+                                              enhanced-system-prompt)))]
 
-                       ;; Finally call the provider
-                       (let ([result (keyword-apply (current-send-prompt-proc)
-                                                    sorted-kw-list
-                                                    sorted-val-list
-                                                    (list agent-provider agent-conversation))])
-                         ;; Update token usage if we have auto tracking
-                         (let ([total-tokens (lookup-variable/default "total_tokens" env #f)])
-                           (when total-tokens
-                             (set-variable! "total_tokens" (+ total-tokens 100) env)))
+                                    [param-keywords (resolved-params->send-prompt-keywords
+                                                     agent-parameters)])
 
-                         ;; Return an updated conversation with the new response
-                         (make-conversation (append (conversation-messages agent-conversation)
-                                                    (list (hash 'role "assistant" 'content result)))
-                                            (conversation-system-message
-                                             agent-conversation))))))])))))
+                               (log-info
+                                "Sending prompt to agent: ~a (~a/~a) with effective params: ~s"
+                                (cond
+                                  [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
+                                  [(node-reference? agent-ast)
+                                   (format "@~a"
+                                           (agent-id-name (node-reference-identifier agent-ast)))]
+                                  [else (format "~s" agent-ast)])
+                                agent-provider
+                                parsed-model
+                                agent-parameters)
+
+                               ;; Convert agent parameters to hash for easier manipulation
+                               (define agent-params-hash
+                                 (with-handlers ([exn:fail?
+                                                  (lambda (e)
+                                                    (error 'execute-agent-element
+                                                           "malformed param-keywords list: ~a"
+                                                           param-keywords))])
+                                   (apply hash param-keywords)))
+
+                               ;; Default parameters (agent params take precedence if specified)
+                               (define default-params-hash (hash '#:model parsed-model))
+
+                               ;; Merge using hash-union with agent params taking precedence
+                               (define final-params-hash
+                                 (hash-union default-params-hash
+                                             agent-params-hash
+                                             #:combine (lambda (default-val agent-val) agent-val)))
+
+                               ;; Convert back to parallel lists for keyword-apply
+                               (define final-params-pairs (hash->list final-params-hash))
+                               (define final-kw-list (map car final-params-pairs))
+                               (define final-val-list (map cdr final-params-pairs))
+
+                               ;; Sort keywords as required by keyword-apply
+                               (define sorted-kw-indices
+                                 (sort (range (length final-kw-list))
+                                       (lambda (i j)
+                                         (keyword<? (list-ref final-kw-list i)
+                                                    (list-ref final-kw-list j)))))
+                               (define sorted-kw-list
+                                 (map (lambda (i) (list-ref final-kw-list i)) sorted-kw-indices))
+                               (define sorted-val-list
+                                 (map (lambda (i) (list-ref final-val-list i)) sorted-kw-indices))
+
+                               (log-debug "execute-agent-element kw-list: ~a\n  val-list: ~a"
+                                          sorted-kw-list
+                                          sorted-val-list)
+
+                               (log-debug "About to call keyword-apply...")
+
+                               ;; Finally call the provider
+                               (let ([result (keyword-apply (current-send-prompt-proc)
+                                                            sorted-kw-list
+                                                            sorted-val-list
+                                                            (list agent-provider
+                                                                  agent-conversation))])
+                                 ;; Update token usage if we have auto tracking
+                                 (let ([total-tokens (lookup-variable/default "total_tokens" env #f)])
+                                   (when total-tokens
+                                     (set-variable! "total_tokens" (+ total-tokens 100) env)))
+
+                                 ;; Return an updated conversation with the new response
+                                 (make-conversation
+                                  (append (conversation-messages agent-conversation)
+                                          (list (hash 'role "assistant" 'content result)))
+                                  (conversation-system-message agent-conversation))))))))])))))
 
 ;; @function{combine-responses}
 ;; @description{Combines multiple responses into a single string}
@@ -832,7 +964,13 @@
 ;; @param[env]{environment?} The environment in which to execute the chain
 ;; @returns{conversation?} The final conversation after the chain has run
 (define (execute-agent-chain chain-ast initial-input env)
-  (log-debug "Executing agent chain")
+
+  (log-debug "Executing agent chain: ~s" chain-ast)
+  (log-debug "Chain type: ~a"
+             (cond
+               [(agent-loop-chain? chain-ast) 'agent-loop-chain]
+               [(agent-chain? chain-ast) 'agent-chain]
+               [else 'unknown]))
 
   (with-handlers
       ([exn:fail:user? (lambda (e)
@@ -856,12 +994,17 @@
     ;; Flatten in case parser returned nested lists (multiple agents in TEXT)
     (define elements (flatten elements-wrapper))
 
-    (log-debug "Flattened elements for chain: ~s" elements)
+    (log-debug "Chain elements (before flattening): ~s" elements-wrapper)
+    (log-debug "Chain elements (after flattening): ~s" elements)
 
     ;; Special case: If this is a loop chain, dispatch to the loop executor
     (if (agent-loop-chain? chain-ast)
         (begin
           (log-debug "Detected agent loop chain, dispatching to loop executor")
+          (log-debug "Loop head: ~s" (agent-loop-chain-head chain-ast))
+          (log-debug "Loop body: ~s" (agent-loop-chain-body chain-ast))
+          (log-debug "Loop constraints: ~s" (agent-loop-chain-constraints chain-ast))
+
           (execute-agent-loop chain-ast initial-input env))
         (begin
           (unless (andmap agent-element? elements)

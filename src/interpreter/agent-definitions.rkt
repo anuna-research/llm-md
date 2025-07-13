@@ -28,10 +28,12 @@
 
     ;; Create the agents hash in the environment if it doesn't exist
     (define agents-hash
-      (or (lookup-variable "agents" env)
-          (let ([new-hash (make-hash)])
-            (define-variable! "agents" new-hash env)
-            new-hash)))
+      (let ([existing (lookup-variable/default "agents" env #f)])
+        (if (and (hash? existing) (not (immutable? existing)))
+            existing ; Reuse if it's already a mutable hash
+            (let ([new-hash (make-hash)])
+              (define-variable! "agents" new-hash env) ; Define/overwrite with a mutable hash
+              new-hash))))
 
     ;; Process each agent definition
     (for ([agent-def agents-data])

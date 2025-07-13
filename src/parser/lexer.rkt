@@ -103,48 +103,47 @@
  [simple-path-with-slash (:: (:+ filename-char) (:+ (:: "/" (:+ filename-char))))])
 
 (define (llm-md-lexer)
-  (lexer-src-pos
-   [(eof) (token-EOF)]
-   ;; Match "###" at beginning of line for other messages
-   [(:: bol "###" (:* whitespace-char)) (token-MESSAGE-DELIMITER)]
-   ;; Whitespace
-   [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]
-   ["@return" (token-RETURN-KEYWORD)]
-   ["@break" (token-BREAK-KEYWORD)]
-   ["@continue" (token-CONTINUE-KEYWORD)]
-   ["@input" (token-INPUT-KEYWORD)]
-   ["eval!" (token-EVAL-KEYWORD)]
-   ;; Variable references - only tokenize as variables in user messages or agent chain mode
-   [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
-   [command-start (token-COMMAND-START)]
-   [command-end (token-COMMAND-END)]
-   [force-modifier (token-FORCE-MODIFIER)]
-   [pending-response (token-PENDING-RESPONSE)]
-   [comment-start (token-COMMENT-START)]
-   [escaped-text-delim (token-ESCAPED-TEXT)]
-   ["(" (token-LEFT-PAREN)]
-   [")" (token-RIGHT-PAREN)]
-   ["[" (token-LINK-START)]
-   ["](" (token-LINK-END)]
-   ["![" (token-IMAGE-START)]
-   ["\"" (token-STRING-DELIMITER)]
-   [":" (token-COLON)]
-   ["=" (token-EQUALS)]
-   ["_" (token-TERMINATOR)]
-   ["$" (token-SHELL-COMMAND-SEPARATOR)]
-   [">>=" (token-FAN-OUT)]
-   [">>>" (token-SEQUENTIAL-FLOW)]
-   ["=>>" (token-FAN-IN)]
-   ["!>>" (token-AGENT-LOOP)]
-   ;; URIs and other text
-   [uri (token-URI lexeme)]
-   ;; File paths with different patterns
-   [relative-path-with-prefix (token-PATH lexeme)]
-   [absolute-path (token-PATH lexeme)]
-   [simple-path-with-slash (token-PATH lexeme)]
-   [(:+ (:- identifier-char)) (token-TEXT lexeme)]
-   [safe-text (token-TEXT lexeme)]
-   [any-char (token-TEXT lexeme)]))
+  (lexer-src-pos [(eof) (token-EOF)]
+                 ;; --- Whitespace and Headers ---
+                 [(:+ whitespace-char) (return-without-pos ((llm-md-lexer) input-port))]
+                 [(:: bol "###" (:* whitespace-char)) (token-MESSAGE-DELIMITER)]
+                 ;; --- Keywords ---
+                 ["@return" (token-RETURN-KEYWORD)]
+                 ["@break" (token-BREAK-KEYWORD)]
+                 ["@continue" (token-CONTINUE-KEYWORD)]
+                 ["@input" (token-INPUT-KEYWORD)]
+                 ["eval!" (token-EVAL-KEYWORD)]
+                 ;; --- Operators and Delimiters (HIGH PRECEDENCE) ---
+                 [">>=" (token-FAN-OUT)]
+                 [">>>" (token-SEQUENTIAL-FLOW)]
+                 ["=>>" (token-FAN-IN)]
+                 ["!>>" (token-AGENT-LOOP)] ; Explicitly match the loop operator
+                 [command-start (token-COMMAND-START)]
+                 [command-end (token-COMMAND-END)]
+                 [force-modifier (token-FORCE-MODIFIER)]
+                 [pending-response (token-PENDING-RESPONSE)]
+                 [comment-start (token-COMMENT-START)]
+                 [escaped-text-delim (token-ESCAPED-TEXT)]
+                 ["(" (token-LEFT-PAREN)]
+                 [")" (token-RIGHT-PAREN)]
+                 ["[" (token-LINK-START)]
+                 ["](" (token-LINK-END)]
+                 ["![" (token-IMAGE-START)]
+                 ["\"" (token-STRING-DELIMITER)]
+                 [":" (token-COLON)]
+                 ["=" (token-EQUALS)]
+                 ["_" (token-TERMINATOR)]
+                 ["$" (token-SHELL-COMMAND-SEPARATOR)]
+                 ;; --- Value Tokens ---
+                 [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
+                 [uri (token-URI lexeme)]
+                 [relative-path-with-prefix (token-PATH lexeme)]
+                 [absolute-path (token-PATH lexeme)]
+                 [simple-path-with-slash (token-PATH lexeme)]
+                 ;; --- Fallback for Text (LOWER PRECEDENCE) ---
+                 [(:+ (:- identifier-char)) (token-TEXT lexeme)]
+                 [safe-text (token-TEXT lexeme)]
+                 [any-char (token-TEXT lexeme)]))
 
 ;; Map tokens back to their original text representation
 (define (token->text tok)

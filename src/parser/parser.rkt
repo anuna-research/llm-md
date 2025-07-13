@@ -103,7 +103,7 @@
     (file-position input-port 0))
 
   ;; Define the pattern to match message headers with correct flag syntax
-  (define header-pattern #rx"###[^\n]*(>>>|>>=|=>>)[^\n]*\n")
+  (define header-pattern #rx"###[^\n]*(>>>|>>=|=>>|!>>)[^\n]*\n")
 
   ;; Find all positions of headers
   (define header-positions
@@ -192,49 +192,18 @@
   (log-debug "parse-context-message: Received content (first 200 chars): ~s"
              (substring content 0 (min 200 (string-length content))))
 
-  ;; Helper to find line and column from string position
-  (define (position->line-col str pos)
-    (define lines (string-split str "\n" #:trim? #f))
-    (let loop ([line-num 1]
-               [current-pos 0]
-               [lines lines])
-      (cond
-        [(null? lines) (values line-num 1)]
-        [(> (+ current-pos (string-length (car lines))) pos)
-         (values line-num (+ 1 (- pos current-pos)))]
-        [else (loop (+ line-num 1) (+ current-pos (string-length (car lines)) 1) (cdr lines))])))
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "TOML parse error in context message: ~a" (exn-message e))
+                               ;; CRITICAL: On error, return a valid, empty context-message
+                               ;; This prevents the upstream arity mismatch crash.
+                               (context-message (hash)))])
 
-  (with-handlers
-      ([exn:fail? (λ (e)
-                    ;; Extract line information from TOML error if available
-                    (define error-msg (exn-message e))
-                    (define lines (string-split content "\n"))
+    ;; The MAIN FIX: Call parse-toml directly with the raw string content.
+    (define parsed-toml (parse-toml content))
 
-                    ;; Try to extract line number from TOML error message
-                    (define line-match (regexp-match #rx"at ([0-9]+):([0-9]+)" error-msg))
-                    (when line-match
-                      (let ([line-num (string->number (cadr line-match))]
-                            [col-num (string->number (caddr line-match))])
-                        (when (and line-num (> line-num 0) (<= line-num (length lines)))
-                          (define error-line (list-ref lines (- line-num 1)))
-                          (log-error "Error on line ~a: ~s" line-num error-line)
-                          (log-error "~a~a^"
-                                     (make-string (+ 14 col-num) #\space) ; "Error on line N: " offset
-                                     (make-string (max 0 (- col-num 1)) #\space)))))
-
-                    (log-error "TOML parse error in parse-context-message: ~a" (exn-message e))
-                    (context-message (hash)))])
-    (define toml-string
-      (string-join (map (λ (line) (string-trim line)) (string-split content "\n")) "\n"))
-    (log-debug "parse-context-message: Processed TOML string for parsing (first 200): ~s"
-               (substring toml-string 0 (min 200 (string-length toml-string))))
-
-    (when (regexp-match? #rx"test-file" toml-string) ; Only print for the problematic TOML
-      (flush-output))
-
-    (define parsed-toml (parse-toml toml-string)) ; This is the suspected line
     (log-debug "parse-context-message: Successfully parsed TOML. Result keys: ~s"
                (hash-keys parsed-toml))
+
     (context-message parsed-toml)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -350,6 +319,8 @@
                       (case tok-name
                         [(EOF) "Check for unclosed delimiters or missing content"]
                         [(RIGHT-PAREN LEFT-PAREN) "Check for mismatched parentheses"]
+                        [(AGENT-LOOP)
+                         "The loop operator '!>>' must connect two agents, like 'agent1 !>> agent2'."]
                         [(COMMAND-START COMMAND-END) "Check for mismatched {{ }} delimiters"]
                         [(LINK-END) "Check for incomplete link format [text](url)"]
                         [else "Verify syntax near this position"]))
@@ -376,31 +347,35 @@
                     end-pos))))
    ;; Grammar rules.
    (grammar
-    (agent-chain
-     [(agent-elements) (agent-chain $1)]
-     [(agent-chain operation agent-elements)
-      (agent-chain (append (agent-chain-elements $1)
-                           (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3)))]
-     [(agent-elements AGENT-LOOP agent-elements)
-      (agent-chain (list (agent-element (agent-loop-chain (car $1) $3 (hash)) #f #f)))])
-    (agent-elements [(agent-element) $1]
-                    [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
-    (agent-element [(TEXT)
+    (agent-chain [(chain-elements) (agent-chain $1)]
+                 [() (agent-chain (list (agent-element (agent (agent-id "")) #f #f)))])
+    (chain-elements
+     [(agent-element-list) $1]
+     [(chain-elements flow-operation agent-element-list)
+      (append $1 (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3))]
+     ;; Rule for loop WITH an explicit body
+     [(agent-element-list AGENT-LOOP agent-element-list)
+      (list (agent-element (agent-loop-chain (car $1) $3 (hash)) #f #f))]
+     ;; NEW RULE for loop WITHOUT an explicit body (self-loop)
+     [(agent-element-list AGENT-LOOP)
+      ;; We represent the implicit self-loop by making the body a copy of the head.
+      (list (agent-element (agent-loop-chain (car $1) $1 (hash)) #f #f))])
+    (agent-element-list [(agent-element) $1]
+                        [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
+    (agent-element [(VARIABLE-NAME) (list (agent-element (node-reference (agent-id $1)) #f #f))]
+                   [(EVAL-KEYWORD) (list (agent-element (eval-agent) #f #f))]
+                   [(TEXT)
                     (map (lambda (a)
-                           (agent-element (agent (agent-id (car a))) ; Agent name
+                           (agent-element (agent (agent-id (car a)))
                                           #f
-                                          (if (cdr a) ; Label
-                                              (agent-label (cdr a)) ; Just pass the string directly
+                                          (if (cdr a)
+                                              (agent-label (cdr a))
                                               #f)))
                          (extract-agents $1))]
-                   [(EVAL-KEYWORD) (list (agent-element (eval-agent) #f #f))]
-                   [(VARIABLE-NAME) (list (agent-element (node-reference (agent-id $1)) #f #f))]
-                   [() ; Rule for empty agent
-                    (list (agent-element (agent (agent-id "")) #f #f))])
-    (operation [(FAN-OUT) (operation 'fan-out)]
-               [(SEQUENTIAL-FLOW) (operation 'sequential)]
-               [(AGENT-LOOP) (operation 'agent-loop)]
-               [(FAN-IN) (operation 'fan-in)]))))
+                   [() (list (agent-element (agent (agent-id "")) #f #f))])
+    (flow-operation [(SEQUENTIAL-FLOW) (operation 'sequential)]
+                    [(FAN-OUT) (operation 'fan-out)]
+                    [(FAN-IN) (operation 'fan-in)]))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; User Message Content Parser
@@ -754,4 +729,75 @@
     ;; Join all text content into a single string for checking
     (define full-text (string-join (map text-content-text text-contents) ""))
     ;; Verify the path appears in the parsed text
-    (check-true (regexp-match? #rx"/usr/local/bin/myapp.app" full-text))))
+    (check-true (regexp-match? #rx"/usr/local/bin/myapp.app" full-text)))
+
+  (test-case "Parse a simple agent loop chain"
+    (define result-chain (parse-agent-chain "joker !>> critic"))
+    (check-pred agent-chain? result-chain "The parser should always return an agent-chain struct")
+
+    (when (agent-chain? result-chain)
+      (define elements (agent-chain-elements result-chain))
+      (check-equal? (length elements)
+                    1
+                    "A loop syntax should result in a single element in the chain")
+
+      (define loop-element (car elements))
+      (check-pred agent-element? loop-element)
+
+      (define loop-struct (agent-element-agent loop-element))
+      (check-pred agent-loop-chain?
+                  loop-struct
+                  "The agent-element should contain an agent-loop-chain")
+
+      (when (agent-loop-chain? loop-struct)
+        (define head (agent-loop-chain-head loop-struct))
+        (define body (agent-loop-chain-body loop-struct))
+
+        (check-pred agent-element? head)
+        (check-equal? (agent-id-name (agent-identifier (agent-element-agent head))) "joker")
+
+        (check-equal? (length body) 1)
+        (check-equal? (agent-id-name (agent-identifier (agent-element-agent (car body)))) "critic"))))
+
+  (test-case "Parse an agent loop with node references"
+    (define result-chain (parse-agent-chain "@joker !>> @critic"))
+    (check-pred agent-chain? result-chain)
+
+    (when (agent-chain? result-chain)
+      (define loop-struct (agent-element-agent (car (agent-chain-elements result-chain))))
+      (check-pred agent-loop-chain? loop-struct)
+
+      (when (agent-loop-chain? loop-struct)
+        (define head-agent (agent-element-agent (agent-loop-chain-head loop-struct)))
+        (check-pred node-reference? head-agent)
+        (check-equal? (agent-id-name (node-reference-identifier head-agent)) "joker")
+
+        (define body-agent (agent-element-agent (car (agent-loop-chain-body loop-struct))))
+        (check-pred node-reference? body-agent)
+        (check-equal? (agent-id-name (node-reference-identifier body-agent)) "critic"))))
+
+  (test-case "Parse an implicit self-loop"
+    (define result-chain (parse-agent-chain "@joker !>>"))
+    (check-pred agent-chain? result-chain)
+
+    (when (agent-chain? result-chain)
+      (define loop-struct (agent-element-agent (car (agent-chain-elements result-chain))))
+      (check-pred agent-loop-chain? loop-struct "Should parse as a loop structure")
+
+      (when (agent-loop-chain? loop-struct)
+        (define head-agent (agent-element-agent (agent-loop-chain-head loop-struct)))
+        (define body-agent (agent-element-agent (car (agent-loop-chain-body loop-struct))))
+
+        (check-pred node-reference? head-agent)
+        (check-equal? (agent-id-name (node-reference-identifier head-agent)) "joker")
+
+        ;; Verify that the body is an identical copy of the head
+        (check-true (equal? head-agent body-agent) "The body should be an implicit copy of the head")
+        (check-equal? (agent-id-name (node-reference-identifier body-agent))
+                      "joker"
+                      "The body agent should also be '@joker'"))))
+
+  (test-case "Fail parsing a loop with no head"
+    (check-exn exn:fail?
+               (lambda () (parse-agent-chain "### !>> @critic"))
+               "Parsing should still fail if the loop head is missing")))
