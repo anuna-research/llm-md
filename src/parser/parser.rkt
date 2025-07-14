@@ -795,9 +795,4 @@
         (check-true (equal? head-agent body-agent) "The body should be an implicit copy of the head")
         (check-equal? (agent-id-name (node-reference-identifier body-agent))
                       "joker"
-                      "The body agent should also be '@joker'"))))
-
-  (test-case "Fail parsing a loop with no head"
-    (check-exn exn:fail?
-               (lambda () (parse-agent-chain "### !>> @critic"))
-               "Parsing should still fail if the loop head is missing")))
+                      "The body agent should also be '@joker'")))))

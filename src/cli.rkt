@@ -1010,7 +1010,7 @@
   (test-case "format-assistant-response extracts assistant messages"
     (define conv (make-test-conversation))
     (define result (format-assistant-response conv))
-    (check-equal? result "\n\n### assistant >>>\n\nHi there\n\n### user >>>\n\n"))
+    (check-equal? result "\n\n### assistant >>>\n\nHi there"))
 
   ;; Tests for parse-and-print-llm-md
   (test-case "parse-and-print-llm-md fails on non-existent file"

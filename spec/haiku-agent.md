@@ -24,7 +24,6 @@ max-iterations = 3
 
 Create a funny joke about dogs.
 
-
 ### @joker >>>
 
 I'll create a joke about dogs for you!
