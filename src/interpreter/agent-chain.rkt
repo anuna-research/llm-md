@@ -556,7 +556,7 @@
 ;; @param[loop-ast]{agent-loop-chain?} The AST node for the loop.
 ;; @param[initial-input]{any/c} The input to the first iteration's HEAD.
 ;; @param[parent-env]{environment?} The environment in which the loop is executed.
-;; @returns{any/c} The final result of the loop (e.g., from a 'break or 'return).
+;; @returns{conversation?} The final conversation from the loop execution.
 (define (execute-agent-loop loop-ast initial-input parent-env)
   (log-info "Executing agent loop (!>>)")
 
@@ -564,122 +564,154 @@
   ;; for non-local exits like 'break, 'return, or budget exhaustion.
   (define loop-prompt-tag (make-continuation-prompt-tag 'agent-loop))
 
+  ;; Store the initial conversation to track the full history
+  (define initial-conversation
+    (if (conversation? initial-input)
+        initial-input
+        (make-conversation (list (hash 'role "user" 'content (content->string initial-input))) "")))
+
+  ;; Accumulate all conversations from iterations
+  (define all-iteration-messages '())
+
   ;; `call-with-continuation-prompt` establishes the control boundary.
   ;; Any `abort-current-continuation` call targeting `loop-prompt-tag`
   ;; will immediately jump here and return the aborted value.
-  (call-with-continuation-prompt
-   (lambda ()
-     (log-debug "Agent loop prompt set.")
+  (define loop-result
+    (call-with-continuation-prompt
+     (lambda ()
+       (log-debug "Agent loop prompt set.")
 
-     ;; 1. Initialization with contracts
-     (define loop-env-L (make-environment parent-env))
+       ;; 1. Initialization with contracts
+       (define loop-env-L (make-environment parent-env))
 
-     ;; 1.1 Extract and parse contracts from TOML data in the parent environment
-     (define toml-data (lookup-variable/default "context_toml" parent-env (hash)))
-     (define var-contracts (parse-variable-contracts toml-data))
-     (define agent-contracts (parse-agent-contracts toml-data))
-     (define protocols
-       (cond
-         ;; Try different possible locations for protocols
-         [(hash-ref toml-data 'contracts.protocols #f)]
-         [(hash-ref toml-data "contracts.protocols" #f)]
-         [(and (hash-ref toml-data 'contracts #f)
-               (hash-ref (hash-ref toml-data 'contracts) 'protocols #f))]
-         [(and (hash-ref toml-data "contracts" #f)
-               (hash-ref (hash-ref toml-data "contracts") "protocols" #f))]
-         [else (hash)]))
+       ;; 1.1 Extract and parse contracts from TOML data in the parent environment
+       (define toml-data (lookup-variable/default "context_toml" parent-env (hash)))
+       (define var-contracts (parse-variable-contracts toml-data))
+       (define agent-contracts (parse-agent-contracts toml-data))
+       (define protocols
+         (cond
+           ;; Try different possible locations for protocols
+           [(hash-ref toml-data 'contracts.protocols #f)]
+           [(hash-ref toml-data "contracts.protocols" #f)]
+           [(and (hash-ref toml-data 'contracts #f)
+                 (hash-ref (hash-ref toml-data 'contracts) 'protocols #f))]
+           [(and (hash-ref toml-data "contracts" #f)
+                 (hash-ref (hash-ref toml-data "contracts") "protocols" #f))]
+           [else (hash)]))
 
-     ;; 1.2 Store contracts in loop environment for later access
-     (define-variable! "var-contracts" var-contracts loop-env-L)
-     (define-variable! "agent-contracts" agent-contracts loop-env-L)
-     (define-variable! "protocols" protocols loop-env-L)
+       ;; 1.2 Store contracts in loop environment for later access
+       (define-variable! "var-contracts" var-contracts loop-env-L)
+       (define-variable! "agent-contracts" agent-contracts loop-env-L)
+       (define-variable! "protocols" protocols loop-env-L)
 
-     ;; 1.3 Initialize shared variables according to contracts
-     (initialize-variables-from-contracts var-contracts loop-env-L)
+       ;; 1.3 Initialize shared variables according to contracts
+       (initialize-variables-from-contracts var-contracts loop-env-L)
 
-     ;; 1.4 Set up auto-variables for tracking
-     (define-variable! "iteration_count" 0 loop-env-L)
-     (define-variable! "total_tokens" 0 loop-env-L)
-     (define loop-budget
-       ;; Try to get from protocols
-       (or (hash-ref protocols 'max-iterations (hash-ref protocols "max-iterations" #f))
-           ;; Fall back to loop constraints
-           (let ([constraints (agent-loop-chain-constraints loop-ast)])
-             (or (and (hash? constraints) (hash-ref constraints 'loop-budget #f)) 100))))
+       ;; 1.4 Set up auto-variables for tracking
+       (define-variable! "iteration_count" 0 loop-env-L)
+       (define-variable! "total_tokens" 0 loop-env-L)
+       (define loop-budget
+         ;; Try to get from protocols
+         (or (hash-ref protocols 'max-iterations (hash-ref protocols "max-iterations" #f))
+             ;; Fall back to loop constraints
+             (let ([constraints (agent-loop-chain-constraints loop-ast)])
+               (or (and (hash? constraints) (hash-ref constraints 'loop-budget #f)) 100))))
 
-     (log-debug "Loop budget set to: ~a" loop-budget)
+       (log-debug "Loop budget set to: ~a" loop-budget)
 
-     ;; Recursive helper function to handle each iteration.
-     (let run-iteration ([k 0]
-                         [current-input initial-input])
-       (log-info "Loop iteration ~a/~a" (+ k 1) loop-budget)
+       ;; Recursive helper function to handle each iteration.
+       (let run-iteration ([k 0]
+                           [current-input initial-input])
+         (log-info "Loop iteration ~a/~a" (+ k 1) loop-budget)
 
-       ;; Check budget before starting the iteration.
-       (when (>= k loop-budget)
-         (log-warning "Loop budget exhausted. Terminating.")
-         (abort-current-continuation loop-prompt-tag 'budget-exhausted))
+         ;; Check budget before starting the iteration.
+         (when (>= k loop-budget)
+           (log-warning "Loop budget exhausted. Terminating.")
+           (abort-current-continuation loop-prompt-tag 'budget-exhausted))
 
-       ;; 2. Create the ephemeral iteration environment `Ik`.
-       (define iter-env-Ik (make-environment loop-env-L))
-       ;; Initialize the command queue for `eval!`.
-       (define-variable! "__eval_queue" '() iter-env-Ik)
+         ;; 2. Create the ephemeral iteration environment `Ik`.
+         (define iter-env-Ik (make-environment loop-env-L))
+         ;; Initialize the command queue for `eval!`.
+         (define-variable! "__eval_queue" '() iter-env-Ik)
 
-       ;; Initialize loop-scoped variables for this iteration
-       (initialize-loop-scoped-variables var-contracts iter-env-Ik)
+         ;; Initialize loop-scoped variables for this iteration
+         (initialize-loop-scoped-variables var-contracts iter-env-Ik)
 
-       ;; Enhance system prompts with contract information
-       (enhance-system-prompts-with-contracts agent-contracts iter-env-Ik)
+         ;; Enhance system prompts with contract information
+         (enhance-system-prompts-with-contracts agent-contracts iter-env-Ik)
 
-       (log-debug "Created iteration environment Ik for k=~a" k)
+         (log-debug "Created iteration environment Ik for k=~a" k)
 
-       ;; i. Execute HEAD in `Ik`.
-       (define head-chain (agent-chain (list (agent-loop-chain-head loop-ast))))
-       (define head-result-conv ((current-execute-chain-proc) head-chain current-input iter-env-Ik))
-       (log-debug "HEAD executed. Result conversation: ~s" head-result-conv)
+         ;; i. Execute HEAD in `Ik`.
+         (define head-chain (agent-chain (list (agent-loop-chain-head loop-ast))))
+         (define head-result-conv ((current-execute-chain-proc) head-chain current-input iter-env-Ik))
+         (log-debug "HEAD executed. Result conversation: ~s" head-result-conv)
 
-       ;; Extract the last message content from the head's result.
-       (define head-output
-         (if (and (conversation? head-result-conv)
-                  (not (null? (conversation-messages head-result-conv))))
-             (hash-ref (last (conversation-messages head-result-conv)) 'content)
-             head-result-conv)) ; Fallback for non-conversation results
-       (log-debug "HEAD output content: ~s" head-output)
+         ;; Store messages from this iteration
+         (when (conversation? head-result-conv)
+           (set! all-iteration-messages
+                 (append all-iteration-messages (conversation-messages head-result-conv))))
 
-       ;; ii. Check for loop termination signals from HEAD's output.
-       (when (memq head-output '(break return eof))
-         (log-info "Loop terminating with signal from HEAD: ~s" head-output)
-         (abort-current-continuation loop-prompt-tag head-output))
+         ;; Extract the last message content from the head's result.
+         (define head-output
+           (if (and (conversation? head-result-conv)
+                    (not (null? (conversation-messages head-result-conv))))
+               (hash-ref (last (conversation-messages head-result-conv)) 'content)
+               head-result-conv)) ; Fallback for non-conversation results
+         (log-debug "HEAD output content: ~s" head-output)
 
-       ;; iii. Execute TAIL in the same `Ik`, using the head's output as input.
-       (define tail-chain (agent-chain (agent-loop-chain-body loop-ast)))
-       (define tail-result-conv ((current-execute-chain-proc) tail-chain head-output iter-env-Ik))
-       (log-debug "TAIL executed. Result conversation: ~s" tail-result-conv)
+         ;; ii. Check for loop termination signals from HEAD's output.
+         (when (memq head-output '(break return eof))
+           (log-info "Loop terminating with signal from HEAD: ~s" head-output)
+           (abort-current-continuation loop-prompt-tag head-output))
 
-       ;; Extract the last message content from the tail's result for the next iteration.
-       (define tail-output
-         (if (and (conversation? tail-result-conv)
-                  (not (null? (conversation-messages tail-result-conv))))
-             (hash-ref (last (conversation-messages tail-result-conv)) 'content)
-             tail-result-conv)) ; Fallback for non-conversation results
-       (log-debug "TAIL output content: ~s" tail-output)
+         ;; iii. Execute TAIL in the same `Ik`, using the head's output as input.
+         (define tail-chain (agent-chain (agent-loop-chain-body loop-ast)))
+         (define tail-result-conv ((current-execute-chain-proc) tail-chain head-output iter-env-Ik))
+         (log-debug "TAIL executed. Result conversation: ~s" tail-result-conv)
 
-       ;; Update auto-managed variables after iteration
-       (set-variable! "iteration_count" (+ k 1) loop-env-L)
-       (update-total-tokens! loop-env-L)
+         ;; Store messages from tail execution
+         (when (conversation? tail-result-conv)
+           (set! all-iteration-messages
+                 (append all-iteration-messages (conversation-messages tail-result-conv))))
 
-       ;; Check success/stop conditions from protocols
-       (when (check-protocol-condition protocols 'success-condition iter-env-Ik)
-         (log-info "Success condition met. Terminating loop.")
-         (abort-current-continuation loop-prompt-tag 'success))
+         ;; Extract the last message content from the tail's result for the next iteration.
+         (define tail-output
+           (if (and (conversation? tail-result-conv)
+                    (not (null? (conversation-messages tail-result-conv))))
+               (hash-ref (last (conversation-messages tail-result-conv)) 'content)
+               tail-result-conv)) ; Fallback for non-conversation results
+         (log-debug "TAIL output content: ~s" tail-output)
 
-       (when (check-protocol-condition protocols 'stop-condition iter-env-Ik)
-         (log-info "Stop condition met. Terminating loop.")
-         (abort-current-continuation loop-prompt-tag 'stop))
+         ;; Update auto-managed variables after iteration
+         (set-variable! "iteration_count" (+ k 1) loop-env-L)
+         (update-total-tokens! loop-env-L)
 
-       ;; The output of TAIL becomes the input for the next HEAD.
-       (run-iteration (+ k 1) tail-output)))
-   loop-prompt-tag
-   (lambda (aborted-value) aborted-value))) ; Handler function for aborted values
+         ;; Check if we've reached the budget after this iteration
+         (when (>= (+ k 1) loop-budget)
+           (log-info "Loop completed after ~a iterations (budget: ~a)" (+ k 1) loop-budget)
+           (abort-current-continuation loop-prompt-tag 'completed))
+
+         ;; Check success/stop conditions from protocols
+         (when (check-protocol-condition protocols 'success-condition iter-env-Ik)
+           (log-info "Success condition met. Terminating loop.")
+           (abort-current-continuation loop-prompt-tag 'success))
+
+         (when (check-protocol-condition protocols 'stop-condition iter-env-Ik)
+           (log-info "Stop condition met. Terminating loop.")
+           (abort-current-continuation loop-prompt-tag 'stop))
+
+         ;; The output of TAIL becomes the input for the next HEAD.
+         (run-iteration (+ k 1) tail-output)))
+     loop-prompt-tag
+     (lambda (aborted-value) aborted-value))) ; Handler function for aborted values
+
+  ;; Create final conversation with all messages accumulated during the loop
+  (define final-conversation
+    (make-conversation all-iteration-messages (conversation-system-message initial-conversation)))
+
+  (log-debug "Agent loop completed with ~a total messages" (length all-iteration-messages))
+  final-conversation)
 
 ;; @function{execute-agent-element}
 ;; @description{Executes a single agent element with the provided input}

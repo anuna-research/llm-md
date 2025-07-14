@@ -7,6 +7,8 @@ fix5 = "agent-loop-fix.md"
 log-1 = "agent-chain-1.log"
 changelog-agent = "llm-md/conversations/changelog.md"
 fix-7 = "llm-md/corpus/agent-loop-fix-1.md"
+agent-loop-log-1 = "llm-md/corpus/agent-loop-log-1.md"
+
 
 [src]
 
