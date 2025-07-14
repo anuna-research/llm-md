@@ -386,8 +386,7 @@
                                     (second result)
                                     "")])
              ;; Build each message hash with a role and content.
-             ;; TODO - define user role based on first item in agent chain (the sender)
-             (define role "user")
+             (define role (get-agent-role-from-spec agent-part))
 
              ;; Handle content which might contain images
              (define processed-content

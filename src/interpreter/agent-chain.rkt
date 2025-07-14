@@ -1,12 +1,12 @@
 #lang racket
 
 #|
- @title{Agent Chain Interpreter}
- @author{Anuna Research}
- @date{2023}
+@title{Agent Chain Interpreter}
+@author{Anuna Research}
+@date{2023}
 
- This module provides functionality for executing agent chains,
- resolving agent specifications, and executing individual agent elements.
+This module provides functionality for executing agent chains,
+resolving agent specifications, and executing individual agent elements.
 |#
 
 (require racket/contract
@@ -1005,43 +1005,46 @@
                                         (make-conversation
                                          (list (hash 'role "user" 'content (content->string input)))
                                          "")])]
-
                                     [display-conversation
-                                     (make-conversation (conversation-messages base-conversation)
-                                                        enhanced-system-prompt)]
+                                     (make-conversation
+                                      (conversation-messages base-conversation)
+                                      enhanced-system-prompt)]
+                                    [agent-display-name
+                                     (cond
+                                       [(agent? agent-ast)
+                                        (let ([name (agent-id-name (agent-identifier agent-ast))])
+                                          (log-debug "Agent name extracted: ~s" name)
+                                          (if (and name (not (equal? name "")))
+                                              (format "@~a" name)
+                                              "assistant"))]
+                                       [(node-reference? agent-ast)
+                                        (let ([name (agent-id-name (node-reference-identifier
+                                                                    agent-ast))])
+                                          (log-debug "Node reference name extracted: ~s" name)
+                                          (if (and name (not (equal? name "")))
+                                              (format "@~a" name)
+                                              "assistant"))]
+                                       [else "assistant"])]
 
                                     [provider-conversation
                                      (let* ([llm-messages
                                              (map
                                               (lambda (msg)
                                                 (define role (hash-ref msg 'role))
-                                                (if (and (string? role) (string-prefix? role "@"))
-                                                    ;; Explicitly copy to avoid mutation of original message hashes
-                                                    (hash-set (hash-copy msg) 'role "assistant")
-                                                    msg))
+                                                (define new-role
+                                                  (cond
+                                                    [(equal? role agent-display-name) "assistant"]
+                                                    [(and (string? role) (string-prefix? role "@")) "user"]
+                                                    [else role]))
+                                                (if (equal? role new-role)
+                                                    msg
+                                                    ;; Create new hash with updated role
+                                                    (hash-set msg 'role new-role)))
                                               (conversation-messages display-conversation))])
                                        (make-conversation llm-messages enhanced-system-prompt))]
 
                                     [param-keywords (resolved-params->send-prompt-keywords
                                                      agent-parameters)])
-
-                               ;; Get the agent's display name
-                               (define agent-display-name
-                                 (cond
-                                   [(agent? agent-ast)
-                                    (let ([name (agent-id-name (agent-identifier agent-ast))])
-                                      (log-debug "Agent name extracted: ~s" name)
-                                      (if (and name (not (equal? name "")))
-                                          (format "@~a" name)
-                                          "assistant"))]
-                                   [(node-reference? agent-ast)
-                                    (let ([name (agent-id-name (node-reference-identifier
-                                                                agent-ast))])
-                                      (log-debug "Node reference name extracted: ~s" name)
-                                      (if (and name (not (equal? name "")))
-                                          (format "@~a" name)
-                                          "assistant"))]
-                                   [else "assistant"]))
 
                                (log-debug "Final agent display name: ~s" agent-display-name)
 
@@ -1143,22 +1146,22 @@
                [else 'unknown]))
 
   (with-handlers
-      ([exn:fail:user? (lambda (e)
-                         (log-error "User error in agent element execution: ~a" (exn-message e))
-                         (make-conversation
-                          (list (hash 'role "error" 'content (format "Error: ~a" (exn-message e))))
-                          ""))]
-       [exn:fail:network?
-        (lambda (e)
-          (log-error "Network error in agent element execution: ~a" (exn-message e))
-          (make-conversation
-           (list (hash 'role "error" 'content (format "Network Error: ~a" (exn-message e))))
-           ""))]
-       [exn:fail? (lambda (e)
-                    (log-error "Error executing agent element: ~a" (exn->string e))
-                    (make-conversation
-                     (list (hash 'role "error" 'content (format "Error: ~a" (exn-message e))))
-                     ""))])
+    ([exn:fail:user? (lambda (e)
+                       (log-error "User error in agent element execution: ~a" (exn-message e))
+                       (make-conversation
+                        (list (hash 'role "error" 'content (format "Error: ~a" (exn-message e))))
+                        ""))]
+     [exn:fail:network?
+      (lambda (e)
+        (log-error "Network error in agent element execution: ~a" (exn-message e))
+        (make-conversation
+         (list (hash 'role "error" 'content (format "Network Error: ~a" (exn-message e))))
+         ""))]
+     [exn:fail? (lambda (e)
+                  (log-error "Error executing agent element: ~a" (exn->string e))
+                  (make-conversation
+                   (list (hash 'role "error" 'content (format "Error: ~a" (exn-message e))))
+                   ""))])
 
     (define elements-wrapper (agent-chain-elements chain-ast))
     ;; Flatten in case parser returned nested lists (multiple agents in TEXT)

@@ -139,6 +139,12 @@
 ;; Agent role from its AST specification
 (define (get-agent-role-from-spec agent-spec)
   (match agent-spec
+    [(agent-chain elements)
+     (if (pair? (flatten elements))
+         (get-agent-role-from-spec (agent-element-agent (car (flatten elements))))
+         "user")]
+    [(agent-loop-chain head body constraints)
+     (get-agent-role-from-spec (agent-element-agent head))]
     [(agent id-struct) (agent-id-name (agent-identifier agent-spec))]
     [(node-reference id-struct)
      (string-append "@" (agent-id-name (node-reference-identifier agent-spec)))]

@@ -25,47 +25,38 @@ max-iterations = 3
 Create a funny joke about dogs.
 
 
+### @joker >>>
 
-### assistant >>>
+I'll create a joke about dogs for you!
 
-Why do dogs make terrible dancers? Because they have two left feet!
+joke: Why don't dogs make good dancers? Because they have two left feet!
 
-### user >>>
+### @critic >>>
 
+That's a cute joke about dogs! It plays on the expression "having two left feet," which usually refers to someone being clumsy or uncoordinated when dancing. The humor comes from applying this human expression to dogs, who actually have four feet rather than two. It's a simple play on words that creates a silly mental image.
 
+For a new subject, how about: computers
 
-### assistant >>>
+### @joker >>>
 
-Cats
+I'll create a joke about computers for you!
 
-### user >>>
+joke: Why was the computer cold? Because it left its Windows open!
 
+### @critic >>>
 
+That's a classic tech pun! The joke plays on the double meaning of "Windows" - both as the operating system and actual windows in a building that let cold air in. It's a simple, clean joke with a clear setup and punchline.
 
-### assistant >>>
+How about creating a joke about cooking next?
 
-I'm a cat walking into a dog dance competition - and I've got purr-fect moves!
+### @joker >>>
 
-### user >>>
+I'll create a joke about cooking for you!
 
+joke: Why did the chef bring a ladder to work? Because the recipe said to "bring to a high boil"!
 
+### @critic >>>
 
-### assistant >>>
+That's a cute cooking joke with a play on the phrase "high boil"! The imagery of a chef literally bringing a ladder to reach a "high" boil is silly and fun.
 
-Dogs
-
-### user >>>
-
-
-
-### assistant >>>
-
-I heard a dog got a job as a math teacher - he's great at barking up the right tree!
-
-### user >>>
-
-
-
-### assistant >>>
-
-Cats
+For a new subject, how about: space exploration
