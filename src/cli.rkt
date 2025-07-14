@@ -97,10 +97,20 @@
          (define initial-env (make-environment))
 
          ;; Evaluate the LLM-MD file to get the conversation
-         (define-values (conversation populated-env) (evaluate-llm-md ast initial-env))
+         (define-values (conversation populated-env)
+           (evaluate-llm-md ast initial-env #:include-last-message? #t))
+
+         ;; Create JSON representation manually to ensure all messages are included
+         (define messages-json
+           (for/list ([msg (conversation-messages conversation)])
+             (hash 'role (hash-ref msg 'role) 'content (hash-ref msg 'content))))
+
+         ;; Create the full JSON object with messages and system message
+         (define json-obj
+           (hash 'messages messages-json 'system_message (conversation-system-message conversation)))
 
          ;; Output the conversation as JSON to stdout
-         (displayln (conversation->json conversation)))))))
+         (displayln (jsexpr->string json-obj)))))))
 
 ;; Function to check for updates
 (define (check-for-updates [silent? #f])
@@ -234,13 +244,28 @@
 ;; @return [string?] Formatted assistant messages in LLM-MD format
 (define/contract (format-assistant-response conv)
   (-> conversation? string?)
-  (string-join (for/list ([msg (conversation-messages conv)]
-                          #:when (not (equal? (hash-ref msg 'role) "user")))
-                 (define role (hash-ref msg 'role))
-                 (define content (hash-ref msg 'content))
-                 (define pretty-text (format-mixed-content content))
-                 (format "\n\n### ~a >>>\n\n~a\n\n### user >>>\n\n" role pretty-text))
-               ""))
+  (let ([non-user-messages (filter (lambda (msg) (not (equal? (hash-ref msg 'role) "user")))
+                                   (conversation-messages conv))])
+    (if (null? non-user-messages)
+        ""
+        (let ([formatted-messages (for/list ([msg non-user-messages])
+                                    (define role (hash-ref msg 'role))
+                                    (define content (hash-ref msg 'content))
+                                    (define pretty-text (format-mixed-content content))
+                                    (format "\n\n### ~a >>>\n\n~a" role pretty-text))])
+          ;; Check if we have multiple agent responses (agent loop scenario)
+          ;; by seeing if any role starts with "@" and isn't "assistant"
+          (define has-agent-loop?
+            (ormap (lambda (msg)
+                     (let ([role (hash-ref msg 'role)])
+                       (and (string? role) (string-prefix? role "@"))))
+                   non-user-messages))
+
+          (if has-agent-loop?
+              ;; For agent loops, just concatenate the messages without user separators
+              (string-join formatted-messages "")
+              ;; For normal conversations, add user separators between assistant messages
+              (string-join formatted-messages "\n\n### user >>>\n\n"))))))
 
 ;; @function format--output-file-response
 ;; @description Formats assistant messages from a conversation for appending to files.

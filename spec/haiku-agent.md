@@ -25,37 +25,6 @@ max-iterations = 3
 Create a funny joke about dogs.
 
 
-### assistant >>>
-
-Why did the dog refuse to play fetch with its bone? Because it was too tired of being treated like a good boy!
-
-### user >>>
-
-
-
-### assistant >>>
-
-Cats
-
-### user >>>
-
-
-
-### assistant >>>
-
-Why do cats make terrible storytellers? Because they're always lion!
-
-### user >>>
-
-
-
-### assistant >>>
-
-Dogs
-
-### user >>>
-
-
 
 ### assistant >>>
 
@@ -71,3 +40,32 @@ Cats
 
 ### user >>>
 
+
+
+### assistant >>>
+
+I'm a cat walking into a dog dance competition - and I've got purr-fect moves!
+
+### user >>>
+
+
+
+### assistant >>>
+
+Dogs
+
+### user >>>
+
+
+
+### assistant >>>
+
+I heard a dog got a job as a math teacher - he's great at barking up the right tree!
+
+### user >>>
+
+
+
+### assistant >>>
+
+Cats

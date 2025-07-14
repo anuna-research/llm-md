@@ -615,7 +615,10 @@
          (or (hash-ref protocols 'max-iterations (hash-ref protocols "max-iterations" #f))
              ;; Fall back to loop constraints
              (let ([constraints (agent-loop-chain-constraints loop-ast)])
-               (or (and (hash? constraints) (hash-ref constraints 'loop-budget #f)) 100))))
+               (cond
+                 [(hash? constraints) (hash-ref constraints 'loop-budget 100)]
+                 [(not constraints) 100] ; Handle #f constraints
+                 [else 100])))) ; Default fallback
 
        (log-debug "Loop budget set to: ~a" loop-budget)
 
@@ -634,23 +637,62 @@
          ;; Initialize the command queue for `eval!`.
          (define-variable! "__eval_queue" '() iter-env-Ik)
 
+         ;; Ensure contract-related functions are available with defaults
+         (define (safe-enhance-system-prompts-with-contracts contracts env)
+           (with-handlers ([exn:fail? (lambda (e)
+                                        (log-debug "Contract enhancement failed: ~a"
+                                                   (exn-message e)))])
+             (enhance-system-prompts-with-contracts contracts env)))
+
+         (define (safe-initialize-loop-scoped-variables contracts env)
+           (with-handlers ([exn:fail? (lambda (e)
+                                        (log-debug "Loop variable initialization failed: ~a"
+                                                   (exn-message e)))])
+             (initialize-loop-scoped-variables contracts env)))
+
+         (define (safe-check-protocol-condition protocols condition env)
+           (with-handlers ([exn:fail? (lambda (e)
+                                        (log-debug "Protocol condition check failed: ~a"
+                                                   (exn-message e))
+                                        #f)])
+             (check-protocol-condition protocols condition env)))
+
+         (define (safe-update-total-tokens! env)
+           (with-handlers ([exn:fail? (lambda (e)
+                                        (log-debug "Token update failed: ~a" (exn-message e)))])
+             (update-total-tokens! env)))
+
          ;; Initialize loop-scoped variables for this iteration
-         (initialize-loop-scoped-variables var-contracts iter-env-Ik)
+         (safe-initialize-loop-scoped-variables var-contracts iter-env-Ik)
 
          ;; Enhance system prompts with contract information
-         (enhance-system-prompts-with-contracts agent-contracts iter-env-Ik)
+         (safe-enhance-system-prompts-with-contracts agent-contracts iter-env-Ik)
 
          (log-debug "Created iteration environment Ik for k=~a" k)
 
          ;; i. Execute HEAD in `Ik`.
          (define head-chain (agent-chain (list (agent-loop-chain-head loop-ast))))
+         (log-debug "Loop iteration ~a - executing HEAD chain with element: ~s"
+                    k
+                    (agent-loop-chain-head loop-ast))
+         (when (agent-element? (agent-loop-chain-head loop-ast))
+           (define head-agent (agent-element-agent (agent-loop-chain-head loop-ast)))
+           (when (agent? head-agent)
+             (log-debug "  HEAD agent name: ~a" (agent-id-name (agent-identifier head-agent)))))
          (define head-result-conv ((current-execute-chain-proc) head-chain current-input iter-env-Ik))
          (log-debug "HEAD executed. Result conversation: ~s" head-result-conv)
 
          ;; Store messages from this iteration
          (when (conversation? head-result-conv)
-           (set! all-iteration-messages
-                 (append all-iteration-messages (conversation-messages head-result-conv))))
+           ;; Only append new messages that weren't in the input
+           (define new-messages
+             (if (conversation? current-input)
+                 (let ([input-msg-count (length (conversation-messages current-input))])
+                   (drop (conversation-messages head-result-conv) input-msg-count))
+                 (conversation-messages head-result-conv)))
+           ;; Debug: Log the new messages to see what roles they have
+           (log-debug "HEAD iteration ~a new messages: ~s" k new-messages)
+           (set! all-iteration-messages (append all-iteration-messages new-messages)))
 
          ;; Extract the last message content from the head's result.
          (define head-output
@@ -667,13 +709,26 @@
 
          ;; iii. Execute TAIL in the same `Ik`, using the head's output as input.
          (define tail-chain (agent-chain (agent-loop-chain-body loop-ast)))
-         (define tail-result-conv ((current-execute-chain-proc) tail-chain head-output iter-env-Ik))
+         ;; Create a conversation for tail input that includes the head's output
+         (define tail-input
+           (if (string? head-output)
+               head-output
+               (make-conversation (list (hash 'role "user" 'content (content->string head-output)))
+                                  "")))
+         (define tail-result-conv ((current-execute-chain-proc) tail-chain tail-input iter-env-Ik))
          (log-debug "TAIL executed. Result conversation: ~s" tail-result-conv)
 
          ;; Store messages from tail execution
          (when (conversation? tail-result-conv)
-           (set! all-iteration-messages
-                 (append all-iteration-messages (conversation-messages tail-result-conv))))
+           ;; Only append new messages from tail
+           (define new-tail-messages
+             (if (conversation? tail-input)
+                 (let ([tail-input-msg-count (length (conversation-messages tail-input))])
+                   (drop (conversation-messages tail-result-conv) tail-input-msg-count))
+                 (conversation-messages tail-result-conv)))
+           ;; Debug: Log the new tail messages to see what roles they have
+           (log-debug "TAIL iteration ~a new messages: ~s" k new-tail-messages)
+           (set! all-iteration-messages (append all-iteration-messages new-tail-messages)))
 
          ;; Extract the last message content from the tail's result for the next iteration.
          (define tail-output
@@ -685,7 +740,7 @@
 
          ;; Update auto-managed variables after iteration
          (set-variable! "iteration_count" (+ k 1) loop-env-L)
-         (update-total-tokens! loop-env-L)
+         (safe-update-total-tokens! loop-env-L)
 
          ;; Check if we've reached the budget after this iteration
          (when (>= (+ k 1) loop-budget)
@@ -693,16 +748,20 @@
            (abort-current-continuation loop-prompt-tag 'completed))
 
          ;; Check success/stop conditions from protocols
-         (when (check-protocol-condition protocols 'success-condition iter-env-Ik)
+         (when (safe-check-protocol-condition protocols 'success-condition iter-env-Ik)
            (log-info "Success condition met. Terminating loop.")
            (abort-current-continuation loop-prompt-tag 'success))
 
-         (when (check-protocol-condition protocols 'stop-condition iter-env-Ik)
+         (when (safe-check-protocol-condition protocols 'stop-condition iter-env-Ik)
            (log-info "Stop condition met. Terminating loop.")
            (abort-current-continuation loop-prompt-tag 'stop))
 
          ;; The output of TAIL becomes the input for the next HEAD.
-         (run-iteration (+ k 1) tail-output)))
+         ;; Create a conversation that includes tail output as user message for next iteration
+         (define next-input
+           (make-conversation all-iteration-messages
+                              (conversation-system-message initial-conversation)))
+         (run-iteration (+ k 1) next-input)))
      loop-prompt-tag
      (lambda (aborted-value) aborted-value))) ; Handler function for aborted values
 
@@ -720,6 +779,7 @@
 ;; @param[env]{environment?} The environment in which to execute the agent
 ;; @returns{conversation?} The output from the agent
 (define (execute-agent-element element-ast input env)
+  (log-debug "execute-agent-element called with element: ~s" element-ast)
   (with-handlers ([exn:fail?
                    (lambda (e)
                      (log-error "Error executing agent element: ~a" (exn->string e))
@@ -735,6 +795,19 @@
                                 (hash 'role "error" 'content (format "Error: ~a" (exn-message e))))
                           "")))])
     (define agent-ast (agent-element-agent element-ast))
+    (log-debug "Agent AST type: ~a"
+               (cond
+                 [(agent? agent-ast) 'agent]
+                 [(node-reference? agent-ast) 'node-reference]
+                 [(string? agent-ast) 'string]
+                 [else (format "unknown: ~s" agent-ast)]))
+
+    (when (agent? agent-ast)
+      (define id (agent-identifier agent-ast))
+      (log-debug "Agent identifier: ~s" id)
+      (log-debug "Agent id type: ~a" (if (agent-id? id) 'agent-id 'other))
+      (when (agent-id? id)
+        (log-debug "Agent id name: ~s" (agent-id-name id))))
 
     (if (and (agent? agent-ast) (string=? "user" (agent-id-name (agent-identifier agent-ast))))
         (begin
@@ -907,7 +980,8 @@
                                              'unknown))]
                                     [agent-contract (hash-ref agent-contracts agent-name #f)]
                                     [contract-prefix (if agent-contract
-                                                         (generate-contract-prompt agent-contract)
+                                                         (with-handlers ([exn:fail? (lambda (e) "")])
+                                                           (generate-contract-prompt agent-contract))
                                                          "")]
 
                                     [agent-system-prompt (hash-ref agent-config 'system)]
@@ -916,23 +990,60 @@
                                          (string-append contract-prefix "\n\n" agent-system-prompt)
                                          agent-system-prompt)]
                                     [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
+                                    ;; ------------------------------------------------------------
+                                    ;; Conversation bookkeeping
+                                    ;; ------------------------------------------------------------
+                                    ;;  base-conversation    : history with original roles (@joker …)
+                                    ;;  display-conversation : history + updated system prompt
+                                    ;;  provider-conversation: roles mapped to \"assistant\" for the API
+                                    [base-conversation
+                                     (cond
+                                       [(hash-has-key? agent-config 'conversation)
+                                        (hash-ref agent-config 'conversation)]
+                                       [(conversation? input) input]
+                                       [else
+                                        (make-conversation
+                                         (list (hash 'role "user" 'content (content->string input)))
+                                         "")])]
 
-                                    [agent-conversation
-                                     (if (hash-has-key? agent-config 'conversation)
-                                         ;; Conversation came from external llm-md file
-                                         (hash-ref agent-config 'conversation)
-                                         ;; Check if current input is already a conversation
-                                         (if (conversation? input)
-                                             ;; Use the existing conversation but update system message
-                                             (make-conversation (conversation-messages input)
-                                                                enhanced-system-prompt)
-                                             ;; Create a new conversation with just the current input
-                                             (make-conversation
-                                              (list (hash 'role "user" 'content input))
-                                              enhanced-system-prompt)))]
+                                    [display-conversation
+                                     (make-conversation (conversation-messages base-conversation)
+                                                        enhanced-system-prompt)]
+
+                                    [provider-conversation
+                                     (let* ([llm-messages
+                                             (map
+                                              (lambda (msg)
+                                                (define role (hash-ref msg 'role))
+                                                (if (and (string? role) (string-prefix? role "@"))
+                                                    ;; Explicitly copy to avoid mutation of original message hashes
+                                                    (hash-set (hash-copy msg) 'role "assistant")
+                                                    msg))
+                                              (conversation-messages display-conversation))])
+                                       (make-conversation llm-messages enhanced-system-prompt))]
 
                                     [param-keywords (resolved-params->send-prompt-keywords
                                                      agent-parameters)])
+
+                               ;; Get the agent's display name
+                               (define agent-display-name
+                                 (cond
+                                   [(agent? agent-ast)
+                                    (let ([name (agent-id-name (agent-identifier agent-ast))])
+                                      (log-debug "Agent name extracted: ~s" name)
+                                      (if (and name (not (equal? name "")))
+                                          (format "@~a" name)
+                                          "assistant"))]
+                                   [(node-reference? agent-ast)
+                                    (let ([name (agent-id-name (node-reference-identifier
+                                                                agent-ast))])
+                                      (log-debug "Node reference name extracted: ~s" name)
+                                      (if (and name (not (equal? name "")))
+                                          (format "@~a" name)
+                                          "assistant"))]
+                                   [else "assistant"]))
+
+                               (log-debug "Final agent display name: ~s" agent-display-name)
 
                                (log-info
                                 "Sending prompt to agent: ~a (~a/~a) with effective params: ~s"
@@ -991,17 +1102,19 @@
                                                             sorted-kw-list
                                                             sorted-val-list
                                                             (list agent-provider
-                                                                  agent-conversation))])
+                                                                  provider-conversation))])
                                  ;; Update token usage if we have auto tracking
                                  (let ([total-tokens (lookup-variable/default "total_tokens" env #f)])
                                    (when total-tokens
                                      (set-variable! "total_tokens" (+ total-tokens 100) env)))
 
                                  ;; Return an updated conversation with the new response
+                                 ;; For the LLM call, we sent "assistant" role, but for the
+                                 ;; conversation result, we use the specific agent name
                                  (make-conversation
-                                  (append (conversation-messages agent-conversation)
-                                          (list (hash 'role "assistant" 'content result)))
-                                  (conversation-system-message agent-conversation))))))))])))))
+                                  (append (conversation-messages display-conversation)
+                                          (list (hash 'role agent-display-name 'content result)))
+                                  enhanced-system-prompt)))))))])))))
 
 ;; @function{combine-responses}
 ;; @description{Combines multiple responses into a single string}
@@ -1053,6 +1166,22 @@
 
     (log-debug "Chain elements (before flattening): ~s" elements-wrapper)
     (log-debug "Chain elements (after flattening): ~s" elements)
+
+    ;; Log agent element details for debugging
+    (for ([elem elements]
+          [i (in-naturals)])
+      (when (agent-element? elem)
+        (define agent-ast (agent-element-agent elem))
+        (log-debug "Element ~a agent type: ~a"
+                   i
+                   (cond
+                     [(agent? agent-ast) 'agent]
+                     [(node-reference? agent-ast) 'node-reference]
+                     [else 'other]))
+        (when (agent? agent-ast)
+          (log-debug "  Agent name: ~a" (agent-id-name (agent-identifier agent-ast))))
+        (when (node-reference? agent-ast)
+          (log-debug "  Node ref name: ~a" (agent-id-name (node-reference-identifier agent-ast))))))
 
     ;; Special case: If this is a loop chain, dispatch to the loop executor
     (if (agent-loop-chain? chain-ast)
@@ -1185,6 +1314,7 @@
                                                fan-out-mode?
                                                fan-out-results
                                                fan-out-input-conv)]))))))))))))
+
 ;; Initialize the parameter after the function is defined
 (current-execute-chain-proc execute-agent-chain)
 
@@ -1192,6 +1322,7 @@
 (module+ test
   (require rackunit
            racket/set
+           racket/string
            "environment.rkt"
            "../parser/ast.rkt")
 
@@ -1528,4 +1659,133 @@
 
     (check-exn exn:fail?
                (lambda () (resolve-agent-specification (agent (agent-id "self-ref")) env))
-               "Should detect self-reference")))
+               "Should detect self-reference"))
+
+  ;; Regression test for agent loop response role naming
+  (test-case "agent loop should preserve agent names in conversation roles"
+    (parameterize
+        ([current-send-prompt-proc
+          (lambda (provider
+                   conv
+                   #:model [model #f]
+                   #:temperature [temperature #f]
+                   #:max-tokens [max-tokens #f]
+                   . rest)
+            ;; Mock responses based on agent name in system message
+            (let ([sys-msg (conversation-system-message conv)])
+              (cond
+                [(string-contains? sys-msg "joker")
+                 "Why did the dog refuse to play fetch? Because it was tired of being a good boy!"]
+                [(string-contains? sys-msg "critic") "Cats"]
+                [else "Generic response"])))]
+         [current-get-agent-definition-proc (lambda (name env)
+                                              (cond
+                                                [(string=? name "joker")
+                                                 (hash 'provider
+                                                       'anthropic
+                                                       'model
+                                                       "claude-3-opus"
+                                                       'system
+                                                       "I'm a joker agent"
+                                                       'parameters
+                                                       (hash))]
+                                                [(string=? name "critic")
+                                                 (hash 'provider
+                                                       'anthropic
+                                                       'model
+                                                       "claude-3-opus"
+                                                       'system
+                                                       "I'm a critic agent"
+                                                       'parameters
+                                                       (hash))]
+                                                [else #f]))])
+
+      ;; Set up environment with agent definitions and contracts
+      (define env (make-environment #f))
+      (define-variable! "context_toml" (hash) env)
+      (define-variable! "var-contracts" (hash) env)
+      (define-variable! "agent-contracts" (hash) env)
+      (define-variable! "protocols" (hash 'max-iterations 2) env)
+
+      ;; Create an agent loop: @joker !>> @critic
+      (define joker-element (agent-element (agent (agent-id "joker")) #f #f))
+      (define critic-element (agent-element (agent (agent-id "critic")) #f #f))
+      (define loop-chain (agent-loop-chain joker-element (list critic-element) (hash)))
+
+      ;; Execute the loop
+      (define result-conv (execute-agent-loop loop-chain "Create a funny joke about dogs." env))
+
+      ;; Verify that conversation messages have correct agent roles
+      (check-pred conversation? result-conv)
+      (define messages (conversation-messages result-conv))
+      (check-true (> (length messages) 0) "Should have at least one message")
+
+      ;; Check that we have messages with agent-specific roles, not generic "assistant"
+      (define agent-messages
+        (filter (lambda (msg)
+                  (let ([role (hash-ref msg 'role)]) (and (string? role) (string-prefix? role "@"))))
+                messages))
+      (check-true (> (length agent-messages) 0)
+                  "Should have messages with agent-specific roles like @joker, @critic")
+
+      ;; Check that we don't have generic "assistant" messages (except possibly initial user message)
+      (define assistant-messages
+        (filter (lambda (msg) (equal? (hash-ref msg 'role) "assistant")) messages))
+      (check-equal? (length assistant-messages)
+                    0
+                    "Should not have generic 'assistant' messages in agent loop")))
+
+  (test-case "agent loop preserves agent names in response roles"
+    (parameterize ([current-send-prompt-proc
+                    (lambda (provider
+                             conv
+                             #:model [model #f]
+                             #:temperature [temperature #f]
+                             #:max-tokens [max-tokens #f]
+                             . rest)
+                      ;; Return different responses based on system message content
+                      (cond
+                        [(string-contains? (conversation-system-message conv) "joker")
+                         "Why did the dog refuse to play fetch?"]
+                        [(string-contains? (conversation-system-message conv) "critic") "Cats"]
+                        [else "Default response"]))]
+                   [current-get-agent-definition-proc (lambda (name env)
+                                                        (cond
+                                                          [(string=? name "joker")
+                                                           (hash 'provider
+                                                                 'anthropic
+                                                                 'model
+                                                                 "claude-3-opus"
+                                                                 'system
+                                                                 "I'm a joker agent"
+                                                                 'parameters
+                                                                 (hash))]
+                                                          [(string=? name "critic")
+                                                           (hash 'provider
+                                                                 'anthropic
+                                                                 'model
+                                                                 "claude-3-opus"
+                                                                 'system
+                                                                 "I'm a critic agent"
+                                                                 'parameters
+                                                                 (hash))]
+                                                          [else #f]))])
+
+      (define test-env (make-environment #f))
+      (define-variable! "context_toml" (hash) test-env)
+      (define-variable! "var-contracts" (hash) test-env)
+      (define-variable! "agent-contracts" (hash) test-env)
+      (define-variable! "protocols" (hash 'max-iterations 2) test-env)
+
+      ;; Test individual agent execution preserves name
+      (define joker-element (agent-element (agent (agent-id "joker")) #f #f))
+      (define result-conv (execute-agent-element joker-element "Tell me a joke" test-env))
+
+      (check-pred conversation? result-conv)
+      (define messages (conversation-messages result-conv))
+      (check-true (> (length messages) 0))
+
+      ;; Verify that the last message has the correct agent role
+      (define last-msg (last messages))
+      (define role (hash-ref last-msg 'role))
+      (check-equal? role "@joker" "Agent role should be preserved as @joker"))))

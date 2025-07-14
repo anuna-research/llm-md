@@ -37,7 +37,7 @@
 
 (provide (contract-out [evaluate-llm-md
                         (->* (llm-md-file? environment?)
-                             (#:input-content (or/c string? #f))
+                             (#:input-content (or/c string? #f) #:include-last-message? boolean?)
                              (values conversation? environment?))]
                        [conversation->json (-> conversation? string?)]
                        [append-user-response
@@ -156,7 +156,10 @@
 ;;                    containing CLI-set values for llm-provider and llm-model.
 ;; @return (values conversation? environment?)
 ;;          A conversation? struct and the populated environment?.
-(define (evaluate-llm-md ast initial-env #:input-content [input-content #f])
+(define (evaluate-llm-md ast
+                         initial-env
+                         #:input-content [input-content #f]
+                         #:include-last-message? [include-last-message? #f])
   (unless (llm-md-file? ast)
     (error 'evaluate-llm-md "Expected llm-md-file? instance, got: ~v" ast))
 
@@ -367,7 +370,9 @@
        (define all-messages (llm-md-file-messages ast))
        (define non-context-messages (filter (lambda (m) (not (context-message? m))) all-messages))
        (define messages-for-history
-         (if (and (not (null? non-context-messages)) (agent-message? (last non-context-messages)))
+         (if (and (not include-last-message?)
+                  (not (null? non-context-messages))
+                  (agent-message? (last non-context-messages)))
              (drop-right non-context-messages 1)
              non-context-messages))
        (define message-hashes
