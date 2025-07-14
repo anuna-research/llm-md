@@ -6,6 +6,7 @@ fix4 = "llm-md/corpus/fix4.md"
 fix5 = "agent-loop-fix.md"
 log-1 = "agent-chain-1.log"
 changelog-agent = "llm-md/conversations/changelog.md"
+fix-7 = "llm-md/corpus/agent-loop-fix-1.md"
 
 [src]
 
@@ -18,6 +19,20 @@ cli = "src/cli.rkt"
 lexer = "src/parser/lexer.rkt"
 parser = "src/parser/parser.rkt"
 ast = "src/parser/ast.rkt"
+
+[src.interpreter-agent]
+
+environment = "src/interpreter/environment.rkt"
+constants = "src/interpreter/constants.rkt"
+agent-definitions = "src/interpreter/agent-definitions.rkt"
+commands = "src/interpreter/commands.rkt"
+types = "src/interpreter/types.rkt"
+agent-chain = "src/interpreter/agent-chain.rkt"
+evaluation = "src/interpreter/evaluation.rkt"
+context = "src/interpreter/context.rkt"
+contracts = "src/interpreter/contracts.rkt"
+utils = "src/interpreter/utils.rkt"
+interpreter = "src/interpreter/interpreter.rkt"
 
 [src.interpreter]
 

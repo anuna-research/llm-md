@@ -206,6 +206,9 @@
              (make-hash)))
        (log-debug "evaluate-llm-md: Main TOML data extracted from AST.")
 
+       ;; Store the raw TOML data in the environment for contract access in loops
+       (define-variable! "context_toml" main-toml-data populated-env)
+
        ;; --- Stage 3: Early `root-dir` Processing (from main file's TOML) ---
        (log-debug "evaluate-llm-md: Stage 3 - Early 'root-dir' processing from main TOML")
        (define root-dir-from-main-toml (get-hash-value main-toml-data "root-dir" #f))
@@ -359,10 +362,16 @@
          (register-agent-from-context main-toml-data populated-env))
 
        (log-debug "Processing non-context (agent) messages.")
-       ;; Process non-context (agent) messages
+       ;; Process non-context (agent) messages to build the conversation history.
+       ;; We exclude the *last* agent message, as it will be executed by the CLI driver.
+       (define all-messages (llm-md-file-messages ast))
+       (define non-context-messages (filter (lambda (m) (not (context-message? m))) all-messages))
+       (define messages-for-history
+         (if (and (not (null? non-context-messages)) (agent-message? (last non-context-messages)))
+             (drop-right non-context-messages 1)
+             non-context-messages))
        (define message-hashes
-         (for/list ([msg (llm-md-file-messages ast)]
-                    #:when (not (context-message? msg)))
+         (for/list ([msg messages-for-history])
            (let* ([result (interpret-message msg populated-env)]
                   ;; If result is a list, assume its first element is agent info and second element is content.
                   [agent-part (if (list? result)
@@ -518,7 +527,9 @@
     (check-true (conversation? conv))
     (check-equal? (conversation-system-message conv) "System override message")
     (check-true (list? (conversation-messages conv)))
-    (check-true (> (length (conversation-messages conv)) 0))
+    ;; Note: The last agent message is excluded from the initial conversation
+    ;; to prevent duplication when processed by the CLI
+    (check-equal? (length (conversation-messages conv)) 0)
     (for-each (lambda (msg)
                 (check-true (hash? msg))
                 (check-true (hash-has-key? msg 'role))

@@ -578,7 +578,16 @@
      (define toml-data (lookup-variable/default "context_toml" parent-env (hash)))
      (define var-contracts (parse-variable-contracts toml-data))
      (define agent-contracts (parse-agent-contracts toml-data))
-     (define protocols (hash-ref toml-data "contracts.protocols" (hash)))
+     (define protocols
+       (cond
+         ;; Try different possible locations for protocols
+         [(hash-ref toml-data 'contracts.protocols #f)]
+         [(hash-ref toml-data "contracts.protocols" #f)]
+         [(and (hash-ref toml-data 'contracts #f)
+               (hash-ref (hash-ref toml-data 'contracts) 'protocols #f))]
+         [(and (hash-ref toml-data "contracts" #f)
+               (hash-ref (hash-ref toml-data "contracts") "protocols" #f))]
+         [else (hash)]))
 
      ;; 1.2 Store contracts in loop environment for later access
      (define-variable! "var-contracts" var-contracts loop-env-L)
@@ -625,18 +634,34 @@
 
        ;; i. Execute HEAD in `Ik`.
        (define head-chain (agent-chain (list (agent-loop-chain-head loop-ast))))
-       (define head-result ((current-execute-chain-proc) head-chain current-input iter-env-Ik))
-       (log-debug "HEAD executed. Result: ~s" head-result)
+       (define head-result-conv ((current-execute-chain-proc) head-chain current-input iter-env-Ik))
+       (log-debug "HEAD executed. Result conversation: ~s" head-result-conv)
 
-       ;; ii. Check for loop termination signals from HEAD.
-       (when (memq head-result '(break return eof)) ;; TODO find in AST
-         (log-info "Loop terminating with signal from HEAD: ~s" head-result)
-         (abort-current-continuation loop-prompt-tag head-result))
+       ;; Extract the last message content from the head's result.
+       (define head-output
+         (if (and (conversation? head-result-conv)
+                  (not (null? (conversation-messages head-result-conv))))
+             (hash-ref (last (conversation-messages head-result-conv)) 'content)
+             head-result-conv)) ; Fallback for non-conversation results
+       (log-debug "HEAD output content: ~s" head-output)
 
-       ;; iii. Otherwise, execute TAIL in the same `Ik`.
+       ;; ii. Check for loop termination signals from HEAD's output.
+       (when (memq head-output '(break return eof))
+         (log-info "Loop terminating with signal from HEAD: ~s" head-output)
+         (abort-current-continuation loop-prompt-tag head-output))
+
+       ;; iii. Execute TAIL in the same `Ik`, using the head's output as input.
        (define tail-chain (agent-chain (agent-loop-chain-body loop-ast)))
-       (define tail-result ((current-execute-chain-proc) tail-chain head-result iter-env-Ik))
-       (log-debug "TAIL executed. Result: ~s" tail-result)
+       (define tail-result-conv ((current-execute-chain-proc) tail-chain head-output iter-env-Ik))
+       (log-debug "TAIL executed. Result conversation: ~s" tail-result-conv)
+
+       ;; Extract the last message content from the tail's result for the next iteration.
+       (define tail-output
+         (if (and (conversation? tail-result-conv)
+                  (not (null? (conversation-messages tail-result-conv))))
+             (hash-ref (last (conversation-messages tail-result-conv)) 'content)
+             tail-result-conv)) ; Fallback for non-conversation results
+       (log-debug "TAIL output content: ~s" tail-output)
 
        ;; Update auto-managed variables after iteration
        (set-variable! "iteration_count" (+ k 1) loop-env-L)
@@ -651,8 +676,8 @@
          (log-info "Stop condition met. Terminating loop.")
          (abort-current-continuation loop-prompt-tag 'stop))
 
-       ;; The result of TAIL becomes the input for the next HEAD.
-       (run-iteration (+ k 1) tail-result)))
+       ;; The output of TAIL becomes the input for the next HEAD.
+       (run-iteration (+ k 1) tail-output)))
    loop-prompt-tag
    (lambda (aborted-value) aborted-value))) ; Handler function for aborted values
 

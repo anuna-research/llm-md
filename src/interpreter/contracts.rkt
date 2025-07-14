@@ -62,8 +62,20 @@
 ;; @param[toml-data]{hash?} The TOML data containing contracts
 ;; @returns{hash?} A hash mapping variable names (symbols) to variable-contract structs
 (define (parse-variable-contracts toml-data)
-  (define contracts-table (hash-ref toml-data 'contracts (hash)))
-  (define vars-table (hash-ref contracts-table 'variables (hash)))
+  (define contracts-table
+    (cond
+      [(hash-ref toml-data 'contracts #f)]
+      [(hash-ref toml-data "contracts" #f)]
+      [else (hash)]))
+  (define vars-table
+    (cond
+      ;; Try nested structure first
+      [(and (hash? contracts-table) (hash-ref contracts-table 'variables #f))]
+      [(and (hash? contracts-table) (hash-ref contracts-table "variables" #f))]
+      ;; Try flat key structure
+      [(hash-ref toml-data 'contracts.variables #f)]
+      [(hash-ref toml-data "contracts.variables" #f)]
+      [else (hash)]))
   (for*/hash ([(id-sym v) (in-hash vars-table)])
     (define id (symbol->string id-sym))
     (values (string->symbol id)
@@ -83,8 +95,20 @@
 ;; @param[toml-data]{hash?} The TOML data containing contracts
 ;; @returns{hash?} A hash mapping agent names (symbols) to agent-contract structs
 (define (parse-agent-contracts toml-data)
-  (define contracts-table (hash-ref toml-data 'contracts (hash)))
-  (define agents-table (hash-ref contracts-table 'agents (hash)))
+  (define contracts-table
+    (cond
+      [(hash-ref toml-data 'contracts #f)]
+      [(hash-ref toml-data "contracts" #f)]
+      [else (hash)]))
+  (define agents-table
+    (cond
+      ;; Try nested structure first
+      [(and (hash? contracts-table) (hash-ref contracts-table 'agents #f))]
+      [(and (hash? contracts-table) (hash-ref contracts-table "agents" #f))]
+      ;; Try flat key structure
+      [(hash-ref toml-data 'contracts.agents #f)]
+      [(hash-ref toml-data "contracts.agents" #f)]
+      [else (hash)]))
   (for/hash ([(agent-id-sym agent-data) (in-hash agents-table)])
     (define agent-id (symbol->string agent-id-sym))
     (values (string->symbol agent-id)

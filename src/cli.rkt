@@ -361,10 +361,13 @@
 
                         ;; Create a conversation for this turn, including history and the new user message
                         (let* ([conv-for-chain
-                                (make-conversation
-                                 (append (conversation-messages current-conversation)
-                                         (list (hash 'role "user" 'content chain-initial-input)))
-                                 (conversation-system-message current-conversation))]
+                                ;; Only append a new user message if there is new content
+                                (if (string=? (string-trim chain-initial-input) "")
+                                    current-conversation
+                                    (make-conversation
+                                     (append (conversation-messages current-conversation)
+                                             (list (hash 'role "user" 'content chain-initial-input)))
+                                     (conversation-system-message current-conversation)))]
                                ;; Execute the agent chain, which will return the final conversation state
                                [updated-conv
                                 (execute-agent-chain chain-to-execute conv-for-chain populated-env)])
