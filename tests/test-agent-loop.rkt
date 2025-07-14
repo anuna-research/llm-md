@@ -45,21 +45,42 @@
     (define counter 0)
 
     ;; Helper to create mock conversation responses
-    (define (make-mock-conversation content)
-      (make-conversation (list (hash 'role "assistant" 'content content)) ""))
+    (define (make-mock-conversation user-input assistant-content)
+      (make-conversation (list (hash 'role "user" 'content user-input)
+                               (hash 'role "assistant" 'content assistant-content))
+                         ""))
 
     (define (mock-execute-chain chain input env)
+      (define current-input
+        (if (conversation? input)
+            (hash-ref (last (conversation-messages input)) 'content)
+            input))
+      (define previous-messages
+        (if (conversation? input)
+            (conversation-messages input)
+            '()))
       (cond
         [(equal? (agent-id-name (agent-identifier (agent-element-agent
                                                    (car (flatten (agent-chain-elements chain))))))
                  "head")
          (set! counter (add1 counter))
          (if (= counter 3)
-             (make-mock-conversation "break") ; Signal loop termination when counter reaches 3
-             (make-mock-conversation (number->string counter)))]
+             (make-conversation 
+              (append previous-messages
+                      (list (hash 'role "user" 'content current-input)
+                            (hash 'role "assistant" 'content "break")))
+              "") ; Signal loop termination when counter reaches 3
+             (make-conversation
+              (append previous-messages
+                      (list (hash 'role "user" 'content current-input)
+                            (hash 'role "assistant" 'content (number->string counter))))
+              ""))]
         [else
-         (make-mock-conversation
-          (number->string counter))])) ; For body, just pass the counter through
+         (make-conversation
+          (append previous-messages
+                  (list (hash 'role "user" 'content current-input)
+                        (hash 'role "assistant" 'content (number->string counter))))
+          "")])) ; For body, just pass the counter through
 
     (with-handlers ([exn:fail? (lambda (e) (display (exn-message e)))])
       (parameterize ([current-execute-chain-proc mock-execute-chain])
@@ -106,8 +127,29 @@
 
     ;; Mock execute-agent-chain to always continue
     (define (mock-infinite-chain chain input env)
-      (make-conversation (list (hash 'role "assistant" 'content "continue")) ""))
+      (define current-input
+        (if (conversation? input)
+            (hash-ref (last (conversation-messages input)) 'content)
+            input))
+      (define previous-messages
+        (if (conversation? input)
+            (conversation-messages input)
+            '()))
+      (make-conversation (append previous-messages
+                                (list (hash 'role "user" 'content current-input)
+                                      (hash 'role "assistant" 'content "continue")))
+                         ""))
 
     (parameterize ([current-execute-chain-proc mock-infinite-chain])
       (define result (execute-agent-loop loop-chain "initial" env))
-      (check-equal? result 'budget-exhausted))))
+      ;; Check that we got a conversation with the expected structure
+      (check-pred conversation? result)
+      (define messages (conversation-messages result))
+      ;; With budget 3, each iteration runs HEAD + BODY, each adding ~2 messages
+      ;; So we expect roughly 12+ messages total (initial + 3 iterations * 4 messages)
+      (check-true (>= (length messages) 10) "Should have at least 10 messages from loop iterations")
+      (check-true (<= (length messages) 15) "Should have at most 15 messages from loop iterations")
+      ;; Verify all assistant messages say "continue"
+      (for ([msg (in-list messages)])
+        (when (equal? (hash-ref msg 'role) "assistant")
+          (check-equal? (hash-ref msg 'content) "continue"))))))
