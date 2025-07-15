@@ -8,6 +8,7 @@ log-1 = "agent-chain-1.log"
 changelog-agent = "llm-md/conversations/changelog.md"
 fix-7 = "llm-md/corpus/agent-loop-fix-1.md"
 agent-loop-log-1 = "llm-md/corpus/agent-loop-log-1.md"
+agent-loop-fix-2 = "llm-md/corpus/agent-loop-fix-2.md"
 haiku-agent-correct = "llm-md/corpus/haiku-agent-correct.md"
 
 

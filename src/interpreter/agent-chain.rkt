@@ -564,14 +564,13 @@ resolving agent specifications, and executing individual agent elements.
   ;; for non-local exits like 'break, 'return, or budget exhaustion.
   (define loop-prompt-tag (make-continuation-prompt-tag 'agent-loop))
 
-  ;; Store the initial conversation to track the full history
+  ;; Store the initial conversation to track the full history, and a box for the final state
   (define initial-conversation
     (if (conversation? initial-input)
         initial-input
         (make-conversation (list (hash 'role "user" 'content (content->string initial-input))) "")))
 
-  ;; Accumulate all conversations from iterations
-  (define all-iteration-messages '())
+  (define final-conversation-state (box initial-conversation))
 
   ;; `call-with-continuation-prompt` establishes the control boundary.
   ;; Any `abort-current-continuation` call targeting `loop-prompt-tag`
@@ -624,7 +623,7 @@ resolving agent specifications, and executing individual agent elements.
 
        ;; Recursive helper function to handle each iteration.
        (let run-iteration ([k 0]
-                           [current-input initial-input])
+                           [current-conversation initial-conversation])
          (log-info "Loop iteration ~a/~a" (+ k 1) loop-budget)
 
          ;; Check budget before starting the iteration.
@@ -679,20 +678,11 @@ resolving agent specifications, and executing individual agent elements.
            (define head-agent (agent-element-agent (agent-loop-chain-head loop-ast)))
            (when (agent? head-agent)
              (log-debug "  HEAD agent name: ~a" (agent-id-name (agent-identifier head-agent)))))
-         (define head-result-conv ((current-execute-chain-proc) head-chain current-input iter-env-Ik))
-         (log-debug "HEAD executed. Result conversation: ~s" head-result-conv)
+         (define head-result-conv
+           ((current-execute-chain-proc) head-chain current-conversation iter-env-Ik))
 
-         ;; Store messages from this iteration
-         (when (conversation? head-result-conv)
-           ;; Only append new messages that weren't in the input
-           (define new-messages
-             (if (conversation? current-input)
-                 (let ([input-msg-count (length (conversation-messages current-input))])
-                   (drop (conversation-messages head-result-conv) input-msg-count))
-                 (conversation-messages head-result-conv)))
-           ;; Debug: Log the new messages to see what roles they have
-           (log-debug "HEAD iteration ~a new messages: ~s" k new-messages)
-           (set! all-iteration-messages (append all-iteration-messages new-messages)))
+         (log-debug "HEAD executed. Result conversation has ~a messages"
+                    (length (conversation-messages head-result-conv)))
 
          ;; Extract the last message content from the head's result.
          (define head-output
@@ -700,50 +690,29 @@ resolving agent specifications, and executing individual agent elements.
                     (not (null? (conversation-messages head-result-conv))))
                (hash-ref (last (conversation-messages head-result-conv)) 'content)
                head-result-conv)) ; Fallback for non-conversation results
-         (log-debug "HEAD output content: ~s" head-output)
 
          ;; ii. Check for loop termination signals from HEAD's output.
          (when (memq head-output '(break return eof))
            (log-info "Loop terminating with signal from HEAD: ~s" head-output)
            (abort-current-continuation loop-prompt-tag head-output))
 
-         ;; iii. Execute TAIL in the same `Ik`, using the head's output as input.
+         ;; iii. Execute TAIL in `Ik`, using the result of HEAD as input.
          (define tail-chain (agent-chain (agent-loop-chain-body loop-ast)))
-         ;; Create a conversation for tail input that includes the head's output
-         (define tail-input
-           (if (string? head-output)
-               head-output
-               (make-conversation (list (hash 'role "user" 'content (content->string head-output)))
-                                  "")))
-         (define tail-result-conv ((current-execute-chain-proc) tail-chain tail-input iter-env-Ik))
-         (log-debug "TAIL executed. Result conversation: ~s" tail-result-conv)
-
-         ;; Store messages from tail execution
-         (when (conversation? tail-result-conv)
-           ;; Only append new messages from tail
-           (define new-tail-messages
-             (if (conversation? tail-input)
-                 (let ([tail-input-msg-count (length (conversation-messages tail-input))])
-                   (drop (conversation-messages tail-result-conv) tail-input-msg-count))
-                 (conversation-messages tail-result-conv)))
-           ;; Debug: Log the new tail messages to see what roles they have
-           (log-debug "TAIL iteration ~a new messages: ~s" k new-tail-messages)
-           (set! all-iteration-messages (append all-iteration-messages new-tail-messages)))
-
-         ;; Extract the last message content from the tail's result for the next iteration.
-         (define tail-output
-           (if (and (conversation? tail-result-conv)
-                    (not (null? (conversation-messages tail-result-conv))))
-               (hash-ref (last (conversation-messages tail-result-conv)) 'content)
-               tail-result-conv)) ; Fallback for non-conversation results
-         (log-debug "TAIL output content: ~s" tail-output)
-
+         
+         (define tail-result-conv
+           ((current-execute-chain-proc) tail-chain head-result-conv iter-env-Ik))
+         (log-debug "TAIL executed. Result conversation has ~a messages"
+                    (length (conversation-messages tail-result-conv)))
+         
+         ;; Update the final conversation state after a full HEAD-TAIL iteration
+         (set-box! final-conversation-state tail-result-conv)
+          
          ;; Update auto-managed variables after iteration
          (set-variable! "iteration_count" (+ k 1) loop-env-L)
          (safe-update-total-tokens! loop-env-L)
 
          ;; Check if we've reached the budget after this iteration
-         (when (>= (+ k 1) loop-budget)
+         (when (>= (add1 k) loop-budget)
            (log-info "Loop completed after ~a iterations (budget: ~a)" (+ k 1) loop-budget)
            (abort-current-continuation loop-prompt-tag 'completed))
 
@@ -757,20 +726,16 @@ resolving agent specifications, and executing individual agent elements.
            (abort-current-continuation loop-prompt-tag 'stop))
 
          ;; The output of TAIL becomes the input for the next HEAD.
-         ;; Create a conversation that includes tail output as user message for next iteration
-         (define next-input
-           (make-conversation all-iteration-messages
-                              (conversation-system-message initial-conversation)))
-         (run-iteration (+ k 1) next-input)))
+         (run-iteration (+ k 1) tail-result-conv)))
+         
      loop-prompt-tag
      (lambda (aborted-value) aborted-value))) ; Handler function for aborted values
 
-  ;; Create final conversation with all messages accumulated during the loop
-  (define final-conversation
-    (make-conversation all-iteration-messages (conversation-system-message initial-conversation)))
-
-  (log-debug "Agent loop completed with ~a total messages" (length all-iteration-messages))
-  final-conversation)
+    ;; Return the final conversation state from the box.
+  (let ([final-conv (unbox final-conversation-state)])
+    (log-debug "Agent loop completed. Final conversation has ~a messages."
+               (length (conversation-messages final-conv)))
+    final-conv))
 
 ;; @function{execute-agent-element}
 ;; @description{Executes a single agent element with the provided input}
@@ -884,8 +849,27 @@ resolving agent specifications, and executing individual agent elements.
                                     ;; Create environment for nested file, inheriting from current
                                     [nested-env (make-environment env)])
 
-                               (log-debug "Executing nested LLM-MD file: ~a" source-path)
+                               ;; Pass down the original agent name so it can be used as the role
+                               (let ([invoking-agent-name
+                                      (let
+                                          ([raw-name
+                                            (cond
+                                              [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
+                                              [(node-reference? agent-ast) (agent-id-name (node-reference-identifier agent-ast))]
+                                               [(string? agent-ast) agent-ast]
+                                               [else #f])])
+                                        (and raw-name
+                                             (let ([clean-name
+                                                    (if (string-prefix? raw-name "@")
+                                                        (substring raw-name 1) raw-name)])
+                                                        (format "@~a" clean-name))))])
+                                 (when invoking-agent-name
+                                   (log-debug "Setting __invoking_agent_name to ~s in nested environment"
+                                              invoking-agent-name)
+                                   (define-variable! "__invoking_agent_name" invoking-agent-name nested-env)))
 
+                               (log-debug "Executing nested LLM-MD file: ~a" source-path)
+                               
                                ;; Set up input variable if provided
                                (when agent-input
                                  (define-variable! "input" agent-input nested-env))
@@ -1009,22 +993,26 @@ resolving agent specifications, and executing individual agent elements.
                                      (make-conversation
                                       (conversation-messages base-conversation)
                                       enhanced-system-prompt)]
+                                    
                                     [agent-display-name
-                                     (cond
-                                       [(agent? agent-ast)
-                                        (let ([name (agent-id-name (agent-identifier agent-ast))])
-                                          (log-debug "Agent name extracted: ~s" name)
-                                          (if (and name (not (equal? name "")))
-                                              (format "@~a" name)
-                                              "assistant"))]
-                                       [(node-reference? agent-ast)
-                                        (let ([name (agent-id-name (node-reference-identifier
-                                                                    agent-ast))])
-                                          (log-debug "Node reference name extracted: ~s" name)
-                                          (if (and name (not (equal? name "")))
-                                              (format "@~a" name)
-                                              "assistant"))]
-                                       [else "assistant"])]
+                                     (or (lookup-variable/default "__invoking_agent_name" env #f)
+                                        (let* ([raw-name
+                                                (cond
+                                                  [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
+                                                  [(node-reference? agent-ast) (agent-id-name (node-reference-identifier agent-ast))]
+                                                  [(string? agent-ast) agent-ast]
+                                                  [else #f])]
+                                               [clean-name (and raw-name
+                                                                (if (string-prefix? raw-name "@")
+                                                                    (substring raw-name 1)
+                                                                    raw-name))])
+                                          (cond
+                                            [(or (not clean-name)
+                                                 (string=? clean-name "")
+                                                 (string=? clean-name "assistant")
+                                                 (and (string? clean-name) (string-prefix? clean-name "urn:")))
+                                             "assistant"]
+                                            [else (format "@~a" clean-name)])))]
 
                                     [provider-conversation
                                      (let* ([llm-messages
@@ -1032,14 +1020,13 @@ resolving agent specifications, and executing individual agent elements.
                                               (lambda (msg)
                                                 (define role (hash-ref msg 'role))
                                                 (define new-role
-                                                  (cond
-                                                    [(equal? role agent-display-name) "assistant"]
-                                                    [(and (string? role) (string-prefix? role "@")) "user"]
-                                                    [else role]))
+                                                  (if (equal? role "user")
+                                                      "user"
+                                                      "assistant"))
                                                 (if (equal? role new-role)
                                                     msg
-                                                    ;; Create new hash with updated role
-                                                    (hash-set msg 'role new-role)))
+                                                    ;; Create a new hash to avoid mutating the original
+                                                    (hash 'role new-role 'content (hash-ref msg 'content))))
                                               (conversation-messages display-conversation))])
                                        (make-conversation llm-messages enhanced-system-prompt))]
 
