@@ -16,16 +16,17 @@
          "environment.rkt"
          "../logging.rkt")
 
-(provide (contract-out [variable-contract? (-> any/c boolean?)]
-                       [agent-contract? (-> any/c boolean?)]
-                       [parse-variable-contracts (-> hash? hash?)]
-                       [parse-agent-contracts (-> hash? hash?)]
-                       [initialize-variables-from-contracts (-> hash? environment? void?)]
-                       [initialize-loop-scoped-variables (-> hash? environment? void?)]
-                       [enhance-system-prompts-with-contracts (-> hash? environment? void?)]
-                       [generate-contract-prompt (-> agent-contract? string?)]
-                       [update-total-tokens! (-> environment? void?)]
-                       [check-protocol-condition (-> hash? symbol? environment? boolean?)]))
+(provide
+ (struct-out agent-contract)
+ (contract-out [variable-contract? (-> any/c boolean?)]
+               [parse-variable-contracts (-> hash? hash?)]
+               [parse-agent-contracts (-> hash? hash?)]
+               [initialize-variables-from-contracts (-> hash? environment? void?)]
+               [initialize-loop-scoped-variables (-> hash? environment? void?)]
+               [enhance-system-prompts-with-contracts (-> hash? environment? void?)]
+               [generate-contract-prompt (-> agent-contract? string?)]
+               [update-total-tokens! (-> environment? void?)]
+               [check-protocol-condition (-> hash? symbol? environment? boolean?)]))
 
 ;; Variable contract
 (struct variable-contract
@@ -176,7 +177,7 @@
                (string-join (map symbol->string (agent-contract-requires contract)) ", ")))
    (if (null? (agent-contract-provides contract))
        ""
-       (format "You *MAY* set variables: ~a\n"
+       (format "You *MUST* set variables using {{@variable = value}} syntax: ~a\n"
                (string-join (map symbol->string (agent-contract-provides contract)) ", ")))
    (let ([constraints (agent-contract-constraints contract)])
      (if (or (not constraints) (hash-empty? constraints))

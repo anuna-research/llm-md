@@ -550,6 +550,94 @@ resolving agent specifications, and executing individual agent elements.
   kws)
 
 ;; ===== Agent Execution =====
+;; @function{extract-variables-for-agent}
+;; @description{Extracts required variables from environment for a specific agent}
+;; @param[agent-name]{string?} The name of the agent
+;; @param[agent-contracts]{hash?} Hash of agent contracts
+;; @param[var-contracts]{hash?} Hash of variable contracts
+;; @param[env]{environment?} The environment to extract variables from
+;; @returns{hash?} A hash of variable name to value mappings
+(define (extract-variables-for-agent agent-name agent-contracts var-contracts env)
+  (define agent-contract (hash-ref agent-contracts (string->symbol agent-name) #f))
+  (if agent-contract
+      (let ([required-vars (agent-contract-requires agent-contract)])
+        (for/hash ([var-name required-vars])
+          (define var-value (lookup-variable/default (symbol->string var-name) env #f))
+          (values var-name var-value)))
+      (hash)))
+
+;; @function{generate-variable-prompt}
+;; @description{Generates a prompt with variable values and instructions}
+;; @param[agent-name]{string?} The name of the agent
+;; @param[variables]{hash?} Hash of variable name to value mappings
+;; @param[agent-contracts]{hash?} Hash of agent contracts
+;; @param[initial-input]{string?} The initial input message
+;; @returns{string?} The formatted prompt
+(define (generate-variable-prompt agent-name variables agent-contracts initial-input)
+  (define agent-contract (hash-ref agent-contracts (string->symbol agent-name) #f))
+  (define variable-section
+    (if (hash-empty? variables)
+        ""
+        (string-append
+         "Variables available to you:\n"
+         (string-join
+          (for/list ([(var-name var-value) (in-hash variables)])
+            (format "- @~a = ~s" var-name var-value))
+          "\n")
+         "\n\n")))
+  
+  (define provides-section
+    (if (and agent-contract (not (null? (agent-contract-provides agent-contract))))
+        (string-append
+         "You should set these variables using the assignment operator:\n"
+         (string-join
+          (for/list ([var-name (agent-contract-provides agent-contract)])
+            (format "- Use {{@~a = value}} to set ~a" var-name var-name))
+          "\n")
+         "\n\n")
+        ""))
+  
+  (string-append variable-section provides-section initial-input))
+
+;; @function{parse-variable-assignments}
+;; @description{Parses LLM response to extract variable assignments}
+;; @param[response]{string?} The LLM response
+;; @returns{hash?} A hash of variable name to value mappings
+(define (parse-variable-assignments response)
+  (define assignment-pattern #rx"\\{\\{@([a-zA-Z_][a-zA-Z0-9_-]*) = ([^}]+)\\}\\}")
+  (define matches (regexp-match* assignment-pattern response #:match-select values))
+  (for/hash ([match matches])
+    (define var-name (string->symbol (second match)))
+    (define var-value-str (string-trim (third match)))
+    ;; Try to parse the value appropriately
+    (define var-value
+      (cond
+        [(string-prefix? var-value-str "\"") 
+         ;; String value, remove quotes
+         (substring var-value-str 1 (sub1 (string-length var-value-str)))]
+        [(string->number var-value-str) 
+         ;; Number value
+         (string->number var-value-str)]
+        [(or (string=? var-value-str "true") (string=? var-value-str "#t"))
+         ;; Boolean true
+         #t]
+        [(or (string=? var-value-str "false") (string=? var-value-str "#f"))
+         ;; Boolean false
+         #f]
+        [else
+         ;; Default to string
+         var-value-str]))
+    (values var-name var-value)))
+
+;; @function{update-environment-with-variables}
+;; @description{Updates environment with variable assignments}
+;; @param[assignments]{hash?} Hash of variable name to value mappings
+;; @param[env]{environment?} The environment to update
+;; @returns{void?}
+(define (update-environment-with-variables assignments env)
+  (for ([(var-name var-value) (in-hash assignments)])
+    (set-variable! (symbol->string var-name) var-value env)))
+
 
 ;; @function{execute-agent-loop}
 ;; @description{Executes an agent loop (`!>>`) operation.}
@@ -565,10 +653,9 @@ resolving agent specifications, and executing individual agent elements.
   (define loop-prompt-tag (make-continuation-prompt-tag 'agent-loop))
 
   ;; Store the initial conversation to track the full history, and a box for the final state
-  (define initial-conversation
-    (if (conversation? initial-input)
-        initial-input
-        (make-conversation (list (hash 'role "user" 'content (content->string initial-input))) "")))
+  (define initial-input-str (content->string initial-input))
+  (define initial-conversation 
+    (make-conversation (list (hash 'role "user" 'content initial-input-str)) ""))
 
   (define final-conversation-state (box initial-conversation))
 
@@ -623,7 +710,7 @@ resolving agent specifications, and executing individual agent elements.
 
        ;; Recursive helper function to handle each iteration.
        (let run-iteration ([k 0]
-                           [current-conversation initial-conversation])
+                           [current-input initial-input-str])
          (log-info "Loop iteration ~a/~a" (+ k 1) loop-budget)
 
          ;; Check budget before starting the iteration.
@@ -669,43 +756,95 @@ resolving agent specifications, and executing individual agent elements.
 
          (log-debug "Created iteration environment Ik for k=~a" k)
 
-         ;; i. Execute HEAD in `Ik`.
-         (define head-chain (agent-chain (list (agent-loop-chain-head loop-ast))))
-         (log-debug "Loop iteration ~a - executing HEAD chain with element: ~s"
-                    k
-                    (agent-loop-chain-head loop-ast))
-         (when (agent-element? (agent-loop-chain-head loop-ast))
-           (define head-agent (agent-element-agent (agent-loop-chain-head loop-ast)))
-           (when (agent? head-agent)
-             (log-debug "  HEAD agent name: ~a" (agent-id-name (agent-identifier head-agent)))))
-         (define head-result-conv
-           ((current-execute-chain-proc) head-chain current-conversation iter-env-Ik))
-
-         (log-debug "HEAD executed. Result conversation has ~a messages"
-                    (length (conversation-messages head-result-conv)))
-
-         ;; Extract the last message content from the head's result.
-         (define head-output
-           (if (and (conversation? head-result-conv)
-                    (not (null? (conversation-messages head-result-conv))))
-               (hash-ref (last (conversation-messages head-result-conv)) 'content)
-               head-result-conv)) ; Fallback for non-conversation results
+          ;; i. Execute HEAD in `Ik` with contract-based variable passing.
+          (define head-element (agent-loop-chain-head loop-ast))
+          (define head-agent (agent-element-agent head-element))
+          (define head-agent-name
+            (cond
+              [(agent? head-agent) (agent-id-name (agent-identifier head-agent))]
+              [(node-reference? head-agent) (agent-id-name (node-reference-identifier head-agent))]
+              [else "unknown"]))
+          
+          (log-debug "Loop iteration ~a - executing HEAD agent: ~a" k head-agent-name)
+          
+          ;; Extract variables required by HEAD agent
+          (define head-variables (extract-variables-for-agent head-agent-name agent-contracts var-contracts iter-env-Ik))
+          
+          ;; Generate prompt with variables
+          (define head-prompt (generate-variable-prompt head-agent-name head-variables agent-contracts current-input))
+         
+          ;; Execute HEAD agent with variable-based input
+          (define head-input-conv (make-conversation (list (hash 'role "user" 'content head-prompt)) ""))
+          (define head-result-conv (execute-agent-element head-element head-input-conv iter-env-Ik))
+          
+          ;; Extract variable assignments from HEAD response
+          (define head-response (hash-ref (last (conversation-messages head-result-conv)) 'content))
+          (define head-assignments (parse-variable-assignments head-response))
+          
+          ;; Update environment with new variables
+          (update-environment-with-variables head-assignments iter-env-Ik)
+          
+          (log-debug "HEAD executed. Variable assignments: ~a" head-assignments)
 
          ;; ii. Check for loop termination signals from HEAD's output.
-         (when (memq head-output '(break return eof))
-           (log-info "Loop terminating with signal from HEAD: ~s" head-output)
-           (abort-current-continuation loop-prompt-tag head-output))
+          (when (regexp-match? #rx"\\{\\{@(break|return|eof)\\}\\}" head-response)
+            (log-info "Loop terminating with signal from HEAD")
+            (abort-current-continuation loop-prompt-tag 'terminated))
 
-         ;; iii. Execute TAIL in `Ik`, using the result of HEAD as input.
-         (define tail-chain (agent-chain (agent-loop-chain-body loop-ast)))
-         
-         (define tail-result-conv
-           ((current-execute-chain-proc) tail-chain head-result-conv iter-env-Ik))
-         (log-debug "TAIL executed. Result conversation has ~a messages"
-                    (length (conversation-messages tail-result-conv)))
-         
-         ;; Update the final conversation state after a full HEAD-TAIL iteration
-         (set-box! final-conversation-state tail-result-conv)
+          ;; iii. Execute TAIL agents in `Ik`, using contract-based variable passing.
+          (define tail-elements (agent-loop-chain-body loop-ast))
+          (define tail-responses '())
+          
+          ;; Execute each tail agent
+          (for ([tail-element tail-elements])
+            (define tail-agent (agent-element-agent tail-element))
+            (define tail-agent-name
+              (cond
+                [(agent? tail-agent) (agent-id-name (agent-identifier tail-agent))]
+                [(node-reference? tail-agent) (agent-id-name (node-reference-identifier tail-agent))]
+                [else "unknown"]))
+            
+            (log-debug "Loop iteration ~a - executing TAIL agent: ~a" k tail-agent-name)
+            
+            ;; Extract variables required by TAIL agent
+            (define tail-variables (extract-variables-for-agent tail-agent-name agent-contracts var-contracts iter-env-Ik))
+            
+            ;; Generate prompt with variables
+            (define tail-prompt (generate-variable-prompt tail-agent-name tail-variables agent-contracts current-input))
+           
+            ;; Execute TAIL agent with variable-based input
+            (define tail-input-conv (make-conversation (list (hash 'role "user" 'content tail-prompt)) ""))
+            (define tail-result-conv (execute-agent-element tail-element tail-input-conv iter-env-Ik))
+            
+            ;; Extract variable assignments from TAIL response
+            (define tail-response (hash-ref (last (conversation-messages tail-result-conv)) 'content))
+            (define tail-assignments (parse-variable-assignments tail-response))
+            
+            ;; Update environment with new variables
+            (update-environment-with-variables tail-assignments iter-env-Ik)
+            
+            (set! tail-responses (cons tail-response tail-responses))
+            
+            (log-debug "TAIL agent ~a executed. Variable assignments: ~a" tail-agent-name tail-assignments))
+          
+          ;; Update the final conversation state with all responses
+          (define current-messages (conversation-messages (unbox final-conversation-state)))
+          (define new-messages
+            (append (list (hash 'role (format "@~a" head-agent-name) 'content head-response))
+                    (for/list ([resp (reverse tail-responses)]
+                               [tail-element tail-elements])
+                      (define tail-agent (agent-element-agent tail-element))
+                      (define tail-agent-name
+                        (cond
+                          [(agent? tail-agent) (agent-id-name (agent-identifier tail-agent))]
+                          [(node-reference? tail-agent) (agent-id-name (node-reference-identifier tail-agent))]
+                          [else "unknown"]))
+                      (hash 'role (format "@~a" tail-agent-name) 'content resp))))
+          (define updated-conv
+            (make-conversation
+             (append current-messages new-messages)
+             ""))
+          (set-box! final-conversation-state updated-conv)
           
          ;; Update auto-managed variables after iteration
          (set-variable! "iteration_count" (+ k 1) loop-env-L)
@@ -725,8 +864,9 @@ resolving agent specifications, and executing individual agent elements.
            (log-info "Stop condition met. Terminating loop.")
            (abort-current-continuation loop-prompt-tag 'stop))
 
-         ;; The output of TAIL becomes the input for the next HEAD.
-         (run-iteration (+ k 1) tail-result-conv)))
+         ;; The current input remains the same for the next iteration
+         ;; (variables are passed through the environment)
+         (run-iteration (+ k 1) current-input)))
          
      loop-prompt-tag
      (lambda (aborted-value) aborted-value))) ; Handler function for aborted values
