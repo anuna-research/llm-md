@@ -9,9 +9,9 @@
   <p><em>Design, version, and orchestrate AI agent conversations with the simplicity of markdown</em></p>
 </div>
 
- ## Overview
+## Overview
+ 
 LLM-MD is a markdown-based domain-specific language for defining, sharing, and version-controlling conversations between AI agents in plain text files. It lets you define AI workflows just like you manage code - as text files in your favorite editor, under version control, with full visibility and control.
-
 
 The core idea is simple yet powerful: AI workflows should be as manageable as your source code. No proprietary formats, no special GUIs, just markdown files that define exactly how your AI agents should interact.
 
@@ -48,16 +48,18 @@ class LinkedList:
         current.next = new_node
 ```
 ````
+
 ## Key Features
 
-- **Plain Text Workflows** - Define complex agent interactions in markdown files
-- **Agent Chain Patterns** - Support for sequential flows, fan-out and fan-in operations
-- **Composable Agents** - Use external files as agents, enabling modularity and reuse
-- **Context Management** - TOML-based configuration for models, parameters and system prompts
-- **System Integration** - Execute shell commands and seamlessly incorporate their output
-- **Variable Management** - Assign, manipulate and use variables throughout conversations
-- **Rich Content Support** - Markdown-style formatting with links, images, and code blocks
-- **Command Line Interface** - Simple execution with detailed control options
+- **Plain Text Workflows** - Define complex agent interactions in markdown files.
+- **Agent Chain Patterns** - Support for sequential flows (`>>>`), fan-out (`>>=`), fan-in (`=>>`), and iterative agent loops (`!>>`).
+- **Composable Agents** - Use external files as agents, enabling modularity and reuse.
+- **Code Patch Management** - Generate, apply, and revert code changes using a structured patch format.
+- **Context Management** - TOML-based configuration for models, parameters, system prompts, and agent contracts.
+- **System Integration** - Execute shell commands, incorporate their output, and generate context from your file system.
+- **Variable Management** - Assign, manipulate, and use variables throughout conversations.
+- **Rich Content Support** - Markdown-style formatting with links, images, and code blocks.
+- **Command Line Interface** - Simple execution with detailed control options.
 
 ## Installation
 
@@ -95,7 +97,6 @@ raco exe -o llm-md cli.rkt
 ```bash
 docker pull anunaresearch/llm-md:latest
 docker run -it --rm anunaresearch/llm-md
-```
 ```
 
 ## Basic Usage
@@ -136,8 +137,12 @@ Modern command-based usage:
 llm-md parse file.md            # Parse an LLM-MD file and print the AST
 llm-md evaluate file.md         # Process an LLM-MD file with default behavior
 llm-md run file.md              # Alias for 'evaluate'
+llm-md prompt file.md           # Extract raw prompt as JSON to stdout
 llm-md create file.md           # Create a new LLM-MD file with interactive wizard
 llm-md create context ./src     # Generate context from directory structure
+llm-md apply file.md            # Apply code patches from a conversation
+llm-md patch file.md            # Alias for 'apply'
+llm-md revert file.md [target]  # Revert patches from a conversation
 llm-md version                  # Display version information
 llm-md validate file.md         # Check syntax without executing the file
 llm-md update                   # Update to the latest version
@@ -157,7 +162,7 @@ Common options for all commands:
 --no-append                    # Don't append to the original file
 --provider anthropic           # Specify LLM provider
 --model claude-3-opus-20240229 # Specify model
--d, --debug                    # Show detailed debug information
+-d, --verbose                  # Show detailed debug information
 --splice FILE-OR-TEXT          # Content to splice into {{@input}} tags
 ```
 
@@ -175,6 +180,7 @@ temperature = 0.7
 system = """
 You are a helpful assistant with expertise in Python programming.
 """
+patch = true # Enable patch generation mode for the LLM
 
 [tools]
 search = true
@@ -187,7 +193,7 @@ LLM-MD supports multiple patterns for agent interaction:
 
 ```markdown
 # Sequential Flow (A → B → C)
-### user >>> assistant >>> validator >>> formatter
+### user >>> assistant >>> validator
 
 # Fan-Out Pattern (one to many)
 ### source >>= (collector1 >>> processor1) (collector2 >>> processor2)
@@ -195,11 +201,8 @@ LLM-MD supports multiple patterns for agent interaction:
 # Fan-In Pattern (many to one)
 ### (analyzer1) (analyzer2) =>> aggregator
 
-# Complex Routing
-### start >>> controller >>= (
-  (collector1 >>> processor1)
-  (collector2 >>> processor2)
-) =>> aggregator >>> @start
+# Agent Loop (iterative execution)
+### generator !>> critic
 ```
 
 ### Commands and Variables
@@ -212,8 +215,8 @@ LLM-MD supports multiple patterns for agent interaction:
 # Shell Integration (execute command and incorporate output)
 {{@shell $ ls -la}}
 
-# Forced Execution (always execute)
-!!{{@important_command}}
+# Deferred Execution (queues command for the eval! agent)
+{{eval! {{@some_command}} }}
 
 # Control Statements
 {{@return @result}}
@@ -239,20 +242,7 @@ def add(a, b):
 ```
 
 ### @reviewer >>> 
-Here's my review of the code:
-
-1. Function name 'add' is clear and descriptive
-2. Parameters 'a' and 'b' could be more descriptive
-3. Missing type hints
-4. No docstring explaining purpose
-
-Suggested improvement:
-
-```python
-def add_numbers(x: float, y: float) -> float:
-    """Add two numbers and return their sum."""
-    return x + y
-```
+Here's my review of the code...
 ````
 
 ## Real-World Examples
@@ -269,6 +259,7 @@ reviewer = "./agents/code_reviewer.md"
 Write a Python function to check if a string is a palindrome.
 
 ### assistant >>> @reviewer
+
 ```python
 def is_palindrome(string):
     # Remove spaces and convert to lowercase
@@ -278,89 +269,107 @@ def is_palindrome(string):
 ```
 
 ### @reviewer >>> user
-The code is correct and efficient, but I have a few suggestions:
-
-1. Add a docstring to explain the function's purpose
-2. Add type hints for better IDE support
-3. Handle edge cases like empty strings or non-string inputs
-
-Here's an improved version:
-
-```python
-def is_palindrome(text: str) -> bool:
-    """
-    Check if a string is a palindrome (reads the same forward and backward).
-    
-    Args:
-        text: The string to check
-        
-    Returns:
-        True if the string is a palindrome, False otherwise
-        
-    Raises:
-        TypeError: If input is not a string
-    """
-    if not isinstance(text, str):
-        raise TypeError("Input must be a string")
-        
-    if not text:
-        return True
-        
-    # Remove spaces and convert to lowercase
-    clean_text = text.replace(" ", "").lower()
-    # Check if the string equals its reverse
-    return clean_text == clean_text[::-1]
-```
+The code is correct and efficient, but I have a few suggestions...
 ````
 
-### Research Workflow with External Data
+### Automated Code Patching
+
+LLM-MD can instruct an agent to generate code modifications in a special patch format. These patches can then be automatically applied or reverted.
+
+**1. The Conversation (`fix_bug.md`)**
 
 ````markdown
 ### context >>>
-model = "urn:llm:anthropic:claude-3-opus-20240229"
-system = "You are a research assistant helping with data analysis."
+model = "urn:llm:anthropic:claude-3-5-sonnet-20240620"
+system = "You are an expert python programmer. When fixing code, you must provide your changes inside a patch block."
+patch = true # Instruct the LLM to use the patch format
 
 ### user >>> assistant
-I need to analyze this CSV data about climate change.
+The following file has a bug. The greeting is wrong. Please fix it.
 
-{{@shell $ head -n 10 climate_data.csv}}
+{{@shell $ cat ./app/main.py}}
 
-### assistant >>> 
-Based on the first 10 rows of your CSV data, I can see this contains climate measurements with the following columns:
+### assistant >>>
+Of course. The greeting should be "Hello, World!". Here is the patch to fix the file:
 
-1. Date - Timestamp of measurement
-2. Temperature - Likely in Celsius
-3. CO2_Level - Carbon dioxide concentration (probably in ppm)
-4. Sea_Level - Sea level measurement
-5. Arctic_Ice - Arctic ice coverage area
-
-To properly analyze this data, I recommend:
-
-1. Loading it into pandas for statistical analysis:
-   ```python
-   import pandas as pd
-   climate_df = pd.read_csv('climate_data.csv')
-   ```
-
-2. Checking for missing values:
-   ```python
-   climate_df.isna().sum()
-   ```
-
-3. Creating time series visualizations:
-   ```python
-   import matplotlib.pyplot as plt
-   plt.figure(figsize=(12, 6))
-   plt.plot(climate_df['Date'], climate_df['Temperature'])
-   plt.title('Temperature Trends')
-   plt.xlabel('Date')
-   plt.ylabel('Temperature (°C)')
-   ```
-
-Would you like me to suggest more specific analyses based on your research questions?
+#### -- Begin Patch --
+##### Update: ./app/main.py
+```diff
+ def main():
+-    print("Hallo, Welt!")
++    print("Hello, World!")
+ 
+ if __name__ == "__main__":
+     main()
+```
+#### -- End Patch --
 ````
+**2. Apply the Patch**
+
+After the LLM generates the response containing the patch, you can apply it from your terminal.
+
+```bash
+# First, run the conversation to get the agent's response
+llm-md evaluate fix_bug.md
+
+# Now, apply the generated patch
+llm-md apply fix_bug.md
+```
+
+LLM-MD will find the patch block in the conversation file and apply the changes to `./app/main.py`. You can later undo this with `llm-md revert fix_bug.md`.
 
 ## Advanced Features
+
+### Applying & Reverting Code Patches
+
+When an LLM is in `patch = true` mode, it is instructed to wrap file modifications in a specific format that `llm-md` can parse.
+
+````
+#### -- Begin Patch --
+##### <Update|Create|Delete>: <path/to/file>
+```diff
+-  optional diff content for updates
++  or full file content for creates
+```
+#### -- End Patch --
+````
+- **`apply` command**: Scans the last agent message for patch blocks and applies them to the specified files.
+- **`revert` command**: Reverts the last set of applied patches from a given conversation file.
+
+### Agent Loops (`!>>`)
+
+The `!>>` operator creates a loop where a chain of agents is executed iteratively. This is useful for building autonomous systems where agents refine work, validate outputs, or perform multi-step tasks until a goal is reached.
+
+The HEAD agent of the loop specifies contracts for each agent in the loop. These contracts define the variables and interface between each agent.
+
+```markdown
+### context >>>
+model = "urn:llm:anthropic:claude-3-5-haiku-20241022"
+writer = "agents/joker.md"
+critic = "agents/critic.md"
+
+[contracts.variables]
+draft = { type = "string", scope = "shared", init = "", description = "The short story" }
+feedback = { type = "string", scope = "shared", init = "" }
+
+[contracts.agents.writer]
+provides = ["draft"]
+requires = ["feedback"]
+
+[contracts.agents.critic]
+provides = ["feedback"]
+requires = ["draft"]
+
+[contracts.protocols]
+max-iterations = 4
+
+###  writer !>> critic
+Write a short story about a robot who discovers music. The critic will provide feedback. Iterate until the story is complete.
+```
+In this loop:
+- The writer agent runs first. It receives the initial user prompt and any existing feedback (which is initially empty). It must produce a value for the draft variable.
+- The critic agent runs next. It receives the draft produced by the writer and must provide a value for the feedback variable.
+- The loop repeats until it's budget is exhauseted (4 iterations): the writer gets the new feedback and produces a new draft, and so on.
 
 ### Shell Command Integration
 
@@ -376,53 +385,14 @@ What's in this directory?
 Based on the directory listing, I can see you have...
 ````
 
-### Variables and State Management
-
-```markdown
-### context >>>
-model = "urn:llm:openai:gpt-4"
-
-### user >>> assistant
-{{@counter = 1}}
-This is message {{@counter}}
-
-### assistant >>> user
-I see this is message 1.
-
-### user >>> assistant
-{{@counter = @counter + 1}}
-Now this is message {{@counter}}
-
-### assistant >>> 
-Yes, this is message 2.
-```
-
-### Dynamic Context
-
-```markdown
-### context >>>
-model = "urn:llm:openai:gpt-4"
-system = """You are a helpful assistant who speaks in the style of {{@style}}"""
-
-### user >>> assistant
-{{@style = "Shakespeare"}}
-Tell me about machine learning.
-
-### assistant >>> 
-Hark! What light through yonder algorithm breaks? 'Tis machine learning, and artificial intelligence is the sun!
-
-O noble art of machine learning, wherein computers learn without explicit instructions! Like a student of great ambition, these algorithms feed upon data, finding patterns where human eyes see not.
-
-The gradient descent, like a hero's journey, seeks the lowest valley of error. Neural networks, layered like the players upon a stage, each performing their role in the grand computation...
-```
-
 ## Technical Details
 
 LLM-MD is implemented in Racket and uses:
 
-- **Parser Module**: Lexical analysis and parsing for LLM-MD syntax
-- **Interpreter Module**: Execution of LLM-MD files and interaction with LLM providers
-- **LLMs Module**: Management of provider configurations and model specifications
+- **Parser Module**: Lexical analysis and parsing for LLM-MD syntax.
+- **Interpreter Module**: Execution of LLM-MD files, including agent chains, loops, commands, and interaction with LLM providers.
+- **Patch Module**: Handles the application and reversion of code patches using a diffing engine.
+- **LLMs Module**: Management of provider configurations and model specifications.
 
 The parser builds an Abstract Syntax Tree (AST) from your markdown file, which the interpreter then executes to manage conversation flow between agents.
 
@@ -466,7 +436,7 @@ Apache License Version 2.0
 
 <toml-token> ::= TEXT | URI | "@" VARIABLE-NAME | NEWLINE | "=" 
                 | "\"" | "(" | ")" | "[" | "](" | ":" | ">>>"
-                | ">>=" | "=>>" | "{{" | "}}" | "!!" | "??"
+                | ">>=" | "=>>" | "!>>" | "{{" | "}}" | "!!" | "??"
                 | ";;" | "```" | "_" | "$"
 
 <agent-chain> ::= <agent-elements>
@@ -485,6 +455,7 @@ Apache License Version 2.0
 <operation> ::= ">>="    /* Fan-Out */
               | ">>>"    /* Sequential Flow */
               | "=>>"    /* Fan-In */
+              | "!>>"    /* Agent Loop */
 
 /* User message content supports full LLM-MD syntax */
 <user-message-content> ::= <content-items>

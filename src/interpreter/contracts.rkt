@@ -3,7 +3,7 @@
 #|
  @title{Agent Contracts}
  @author{Anuna Research}
- @date{2023}
+ @date{2025-07-18}
 
  This module provides structures and functions for defining and managing
  agent contracts in LLM-MD.
@@ -16,17 +16,16 @@
          "environment.rkt"
          "../logging.rkt")
 
-(provide
- (struct-out agent-contract)
- (contract-out [variable-contract? (-> any/c boolean?)]
-               [parse-variable-contracts (-> hash? hash?)]
-               [parse-agent-contracts (-> hash? hash?)]
-               [initialize-variables-from-contracts (-> hash? environment? void?)]
-               [initialize-loop-scoped-variables (-> hash? environment? void?)]
-               [enhance-system-prompts-with-contracts (-> hash? environment? void?)]
-               [generate-contract-prompt (-> agent-contract? string?)]
-               [update-total-tokens! (-> environment? void?)]
-               [check-protocol-condition (-> hash? symbol? environment? boolean?)]))
+(provide (struct-out agent-contract)
+         (contract-out [variable-contract? (-> any/c boolean?)]
+                       [parse-variable-contracts (-> hash? hash?)]
+                       [parse-agent-contracts (-> hash? hash?)]
+                       [initialize-variables-from-contracts (-> hash? environment? void?)]
+                       [initialize-loop-scoped-variables (-> hash? environment? void?)]
+                       [enhance-system-prompts-with-contracts (-> hash? environment? void?)]
+                       [generate-contract-prompt (-> agent-contract? string?)]
+                       [update-total-tokens! (-> environment? void?)]
+                       [check-protocol-condition (-> hash? symbol? environment? boolean?)]))
 
 ;; Variable contract
 (struct variable-contract
