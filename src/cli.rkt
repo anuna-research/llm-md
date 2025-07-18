@@ -5,7 +5,7 @@
 ;; @author Anuna Research
 ;; @version 0.1.0-alpha
 
-(define current-version "0.1.0-alpha.53")
+(define current-version "v0.1.0-alpha.54")
 
 (require racket/cmdline
          racket/pretty
