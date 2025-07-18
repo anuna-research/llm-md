@@ -9,21 +9,42 @@ patch = true
 
 ### user >>> 
 
-I am trying to send a message to an openai model -
 
-{{$ cat llm-md/conversations/test.md}}
+Please fix this compile-time error;
 
-However the provider is incorrectly set to anthropic.
-
-Here is a proposed fix;
-
-{{@fix.provider-fix-1}}
+```
+anuna-01@Anunas-Mac-mini llm-md % raco make src/cli.rkt                                 
+src/llms/wizard.rkt:17:9: module: identifier already required
+  at: get-model-parameters
+  in: "custom-providers.rkt"
+  also provided by: "models.rkt"
+  compilation context...:
+   /Users/anuna-01/Code/llm-md/src/llms/wizard.rkt
+  location...:
+   src/llms/wizard.rkt:17:9
+  context...:
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:696:0: compile-zo*
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:452:15
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:441:12: build
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:412:0: maybe-compile-zo
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:210:0: compile-root
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:317:16
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-util.rkt:14:0: ormap-strict
+   [repeats 12 more times]
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:210:0: compile-root
+   /Applications/Racket v8.11.1/collects/compiler/private/cm-minimal.rkt:105:4
+   /Applications/Racket v8.11.1/share/pkgs/compiler-lib/compiler/commands/make.rkt:69:0
+   body of "/Applications/Racket v8.11.1/share/pkgs/compiler-lib/compiler/commands/make.rkt"
+   /Applications/Racket v8.11.1/collects/raco/raco.rkt:41:0
+   body of "/Applications/Racket v8.11.1/collects/raco/raco.rkt"
+   body of "/Applications/Racket v8.11.1/collects/raco/main.rkt"
+```
 
 in
 
-{{@src.cli}}
+{{@src.llms}}
 
-{{@src.interpreter.evaluation}}
+We've just added get-model-parameters in llms/models.rkt which is to get a default set of params for a model.
 
 Follow our code style;
 
@@ -34,184 +55,149 @@ Follow our code style;
 
 ```thinking
 
-The user is asking me to identify my model and provider name, and they're getting an error because the provider is incorrectly set to "anthropic" instead of "openai" from the model URN "urn:llm:openai:o4-mini-2025-04-16".
+The user is getting a compile-time error where `get-model-parameters` is being required from both "custom-providers.rkt" and "models.rkt", which creates a conflict. Looking at the error:
 
-They've provided a proposed fix that involves:
-1. Changing the default provider from 'anthropic to #f in cli.rkt
-2. Updating the evaluation logic to properly parse the provider from the model URN
-
-Let me apply these fixes according to the provided patches while following the Racket style guide.
-
-The patches need to be applied to:
-1. `src/cli.rkt` - Update default provider and contracts
-2. `src/interpreter/evaluation.rkt` - Update provider detection logic
-
-Let me create the patches:
+```
+src/llms/wizard.rkt:17:9: module: identifier already required
+  at: get-model-parameters
+  in: "custom-providers.rkt"
+  also provided by: "models.rkt"
 ```
 
-Based on the issue you've described, I can see that the provider is incorrectly defaulting to "anthropic" instead of being extracted from the model URN "urn:llm:openai:o4-mini-2025-04-16". 
+The issue is that in `src/llms/wizard.rkt`, line 17 requires `"custom-providers.rkt"`, and this module provides `get-model-parameters`. But `wizard.rkt` also requires `"models.rkt"` at line 14, which also provides `get-model-parameters`. This creates a naming conflict.
 
-To answer your question directly: I am **OpenAI's o1-mini model** from the **OpenAI** provider.
+Looking at the code:
 
-Here are the patches to fix the provider detection issue:
+In `src/llms/custom-providers.rkt`:
+- Lines 31-32: `get-model-parameters` is provided in the contract-out
+- Lines 42-46: `get-model-parameters` is defined
+
+In `src/llms/models.rkt`:
+- Line 12: `get-model-parameters` is provided in the contract-out  
+- Lines 97-100: `get-model-parameters` is defined
+
+Both modules are providing the same function name. The issue is that `custom-providers.rkt` is providing its own version of `get-model-parameters`, but `models.rkt` already provides one.
+
+Looking at the implementations:
+
+In `models.rkt`:
+```racket
+(define (get-model-parameters model-name)
+  (hash-ref model-parameter-defaults 
+            model-name 
+            default-model-params))
+```
+
+In `custom-providers.rkt`:
+```racket
+(define (get-model-parameters model-name)
+  (define result (hash-ref custom-model-request-params model-name #f))
+  (log-debug "Getting model parameters for '~a': ~a" model-name result)
+  result)
+```
+
+I see two distinct implementations with different purposes. The `models.rkt` version retrieves default parameters from a predefined table, while the `custom-providers.rkt` version fetches user-defined custom parameters. This suggests a need for a strategic renaming or consolidation of the functions to resolve the naming conflict.
+
+The most straightforward solution would be to rename the function in `custom-providers.rkt` to something more specific, like `get-custom-model-parameters`, which clearly distinguishes its unique functionality.
+
+Examining the usage across different files reveals a complex interaction. The `api.rkt` and `enhanced-providers.rkt` modules are importing and using these functions differently, which is causing the naming collision. The `enhanced-providers.rkt` specifically expects to use the custom version, adding another layer of complexity to the resolution.
+
+I'll systematically update the function name and references. First, I'll rename the function in `custom-providers.rkt` to `get-custom-model-parameters`. Then, I'll carefully modify the import and usage in `enhanced-providers.rkt` to ensure it continues to work correctly. This approach should cleanly separate the built-in and custom model parameter retrieval mechanisms while maintaining the existing module interactions.
+
+The key steps involve precise renaming and targeted updates across the interconnected modules to prevent any potential breakage in the current system's function calls.
+```
+
+Looking at the error, there's a naming conflict: both `models.rkt` and `custom-providers.rkt` are providing a function called `get-model-parameters`, but they serve different purposes:
+
+- `models.rkt` provides built-in default parameters for models
+- `custom-providers.rkt` provides custom user-defined parameters for models
+
+The solution is to rename the function in `custom-providers.rkt` to avoid the conflict and make the distinction clear.
 
 #### -- Begin Patch --
-##### Update: ./src/cli.rkt
+##### Update: ./src/llms/custom-providers.rkt
 ```diff
- (provide (contract-out [parse-and-print-llm-md (-> path-string? void?)]
-                        [process-llm-md
-                         (->* (path-string?)
--                             ((or/c #f path-string?) boolean?
--                                                     symbol?
--                                                     (or/c #f string?)
-+                             ((or/c #f path-string?) boolean?
-+                              (or/c #f symbol?)
-+                              (or/c #f string?)
-                                                      #:splice-content (or/c #f string?)
-                                                      #:last-messages
-                                                      (or/c #f exact-nonnegative-integer?))
-                              void?)]
-                        [process-llm-md-ast
-                         (->* (llm-md-file?)
--                             (symbol? (or/c #f string?)
-+                             ((or/c #f symbol?) (or/c #f string?)
-                                       #:splice-content (or/c #f string?)
-                                       #:last-messages (or/c #f exact-nonnegative-integer?))
-                              conversation?)]
+ (provide custom-provider-configs
+          (contract-out [register-custom-provider! (-> hash? (or/c symbol? #f))]
+                        [register-custom-model! (-> symbol? hash? (or/c string? #f))]
+                        [extract-provider-config (-> hash? (or/c hash? #f))]
+                        [extract-model-config (-> hash? (or/c hash? #f))]
+                        [extract-request-parameters (-> hash? (or/c hash? #f))]
+                        [extract-providers-from-context (-> hash? void?)]
+                        [list-custom-providers (-> (listof symbol?))]
+                        [list-custom-models (-> symbol? (listof string?))]
+                        [remove-custom-provider! (-> symbol? boolean?)]
+                        [remove-custom-model! (-> string? boolean?)]
+                        [lookup-provider-by-reference (-> symbol? (or/c symbol? #f))]
+                        [lookup-model-by-reference (-> symbol? (or/c string? #f))]
+                        [clear-custom-providers! (-> void?)]
+                        [set-model-parameters-from-urn! (-> hash? string? void?)]
+                        ;; Add these two new functions
+                        [set-model-parameters! (-> string? hash? void?)]
+-                        [get-model-parameters (-> string? (or/c hash? #f))]))
++                        [get-custom-model-parameters (-> string? (or/c hash? #f))]))
 ```
 #### -- End Patch --
 
 #### -- Begin Patch --
-##### Update: ./src/cli.rkt
+##### Update: ./src/llms/custom-providers.rkt
 ```diff
- (define/contract (process-llm-md-ast ast
--                                     [provider 'anthropic]
-+                                     [provider #f]
-                                      [model #f]
-                                      #:splice-content [splice-content #f]
-                                      #:last-messages [last-messages-count #f])
-   (->* (llm-md-file?)
--       (symbol? (or/c #f string?)
-+       ((or/c #f symbol?) (or/c #f string?)
-                 #:splice-content (or/c #f string?)
-                 #:last-messages (or/c #f exact-nonnegative-integer?))
-        conversation?)
+ ;; Add these implementations to custom-providers.rkt
+ (define (set-model-parameters! model-name parameters)
+   (log-debug "Setting model parameters for '~a': ~a" model-name parameters)
+   (hash-set! custom-model-request-params
+              model-name
+              (if (hash? parameters)
+                  (string-keys->symbol-keys parameters)
+                  parameters)))
+-(define (get-model-parameters model-name)
++(define (get-custom-model-parameters model-name)
+
+   (define result (hash-ref custom-model-request-params model-name #f))
+   (log-debug "Getting model parameters for '~a': ~a" model-name result)
+   result)
 ```
 #### -- End Patch --
 
 #### -- Begin Patch --
-##### Update: ./src/cli.rkt
+##### Update: ./src/llms/enhanced-providers.rkt
 ```diff
-     (when splice-content
-       (set-variable! "input" splice-content initial-env))
--    (set-variable! "llm-provider" (symbol->string provider) initial-env)
-+    (when provider
-+      (set-variable! "llm-provider" (symbol->string provider) initial-env))
-     (when model
-       (set-variable! "llm-model" model initial-env))
+   ;; If we have custom parameters for the model, enhance the formatter
+-  (if (and effective-model (get-model-parameters effective-model))
++  (if (and effective-model (get-custom-model-parameters effective-model))
+       (let ([original-formatter (provider-config-format-request-fn base-config)])
+         (log-info "Enhancing formatter with custom parameters for model: ~a" effective-model)
+         (struct-copy provider-config
+                      base-config
+                      [format-request-fn
+                       (lambda (messages system-message model-param)
+                         (define base-request (original-formatter messages system-message model-param))
+-                         (define params (get-model-parameters effective-model))
++                         (define params (get-custom-model-parameters effective-model))
+
+                         ;; If base-request is already a mutable hash, use it directly
+                         (define enhanced-request
+                           (if (hash-eq? base-request)
+                               base-request
+                               ;; Otherwise create a new mutable hash with the base request
+                               (let ([h (make-hash)])
+                                 (for ([(k v) (in-hash base-request)])
+                                   (hash-set! h k v))
+                                 h)))
+
+                         ;; Add custom parameters
+                         (when params
+                           (log-info "Applying custom parameters: ~a" params)
+                           (for ([(k v) (in-hash params)])
+                             (hash-set! enhanced-request k v))
+                           (log-debug "Enhanced request with custom parameters: ~a" enhanced-request))
+
+                         enhanced-request)]))
+
+       ;; No custom parameters, return the original config
+       base-config))
 ```
 #### -- End Patch --
-
-#### -- Begin Patch --
-##### Update: ./src/cli.rkt
-```diff
- (define/contract (process-llm-md file-path
-                                  [output-path #f]
-                                  [append-to-input? #t]
--                                 [provider 'anthropic]
-+                                 [provider #f]
-                                  [model #f]
-                                  #:splice-content [splice-content #f]
-                                  #:last-messages [last-messages #f])
-   (->* (path-string?)
-        ((or/c #f path-string?) boolean?
--                               symbol?
-+                               (or/c #f symbol?)
-                                (or/c #f string?)
-                                #:splice-content (or/c #f string?)
-                                #:last-messages (or/c #f exact-nonnegative-integer?))
-        void?)
-```
-#### -- End Patch --
-
-#### -- Begin Patch --
-##### Update: ./src/cli.rkt
-```diff
-   (define help-requested? #f)
-   (define version-mode? #f)
--  (define provider 'anthropic)
-+  (define provider #f)
-   (define model #f)
-   (define template #f)
-   (define use-fuzzy-patch? #f)
-```
-#### -- End Patch --
-
-#### -- Begin Patch --
-##### Update: ./src/interpreter/evaluation.rkt
-```diff
-        (define cli-provider-str (lookup-variable/default "llm-provider" initial-env #f))
-        (define cli-model-urn (lookup-variable/default "llm-model" initial-env #f))
- 
--       (define file-provider-str (lookup-variable/default "llm-provider" populated-env #f))
--       (define file-model-urn (lookup-variable/default "model" populated-env #f))
--
--       (define effective-provider-str (if cli-provider-str cli-provider-str file-provider-str))
-+       (define file-provider-str (get-hash-value main-toml-data "provider" #f))
-+       (define file-model-urn (get-hash-value main-toml-data "model" #f))
-+
-+       ;; Determine effective model URN (CLI overrides file)
-        (define effective-model-urn (if cli-model-urn cli-model-urn file-model-urn))
--
-+
-+       ;; Determine provider from the effective URN, if possible
-+       (define provider-from-urn
-+         (and effective-model-urn
-+              (string? effective-model-urn)
-+              (string-prefix? effective-model-urn "urn:llm:")
-+              (with-handlers ([exn:fail? (λ (e) #f)])
-+                (symbol->string (llm-urn-provider (parse-llm-urn effective-model-urn))))))
-+
-+       ;; Determine effective provider string with correct precedence
-+       (define effective-provider-str
-+         (cond
-+           ;; 1. CLI provider flag has highest precedence
-+           [cli-provider-str cli-provider-str]
-+           ;; 2. Provider from the effective model URN is next
-+           [provider-from-urn provider-from-urn]
-+           ;; 3. Provider from the file's context (`provider = ...`)
-+           [file-provider-str file-provider-str]
-+           ;; 4. Fallback to a global default
-+           [else "anthropic"]))
-+
-        (when effective-provider-str
-          (log-info "Effective provider set to: ~s (CLI: ~s, File: ~s)"
-                    effective-provider-str
-                    cli-provider-str
-                    file-provider-str)
-          (define-variable! "llm-provider" effective-provider-str populated-env))
-        (when effective-model-urn
-          (log-info "Effective model URN set to: ~s (CLI: ~s, File: ~s)"
-```
-#### -- End Patch --
-
-## Summary of Changes
-
-The fix addresses the root cause by:
-
-1. **Changing the default provider from `'anthropic` to `#f`** in `cli.rkt`. This allows the system to detect when no explicit provider was set via command line.
-
-2. **Updating contracts** to accept `#f` for the provider parameter instead of requiring a symbol.
-
-3. **Implementing proper provider precedence logic** in `evaluation.rkt` that:
-   - First checks for CLI `--provider` flag
-   - Then extracts the provider from the model URN (e.g., "openai" from "urn:llm:openai:...")
-   - Falls back to file-based `provider = "..."` setting
-   - Finally defaults to "anthropic" if nothing else is found
-
-4. **Adding conditional logic** to only set the `llm-provider` variable when a provider is actually specified.
-
-With these changes, your model URN `"urn:llm:openai:o4-mini-2025-04-16"` should correctly identify "openai" as the provider and format the request appropriately for the OpenAI API.
 
 ### user >>>
 

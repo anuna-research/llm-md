@@ -31,15 +31,13 @@
                              (#:model string?
                                       #:streaming? boolean?
                                       #:temperature (or/c #f (real-in 0 1))
-                                      #:max-completion-tokens (or/c #f exact-positive-integer?)
-                                      #:reasoning-effort (or/c #f symbol?))
+                                      #:max-tokens (or/c #f exact-positive-integer?))
                              (or/c string? async-channel?))]
                        [send-prompt/stream
                         (->* ((or/c symbol? llm-urn?) conversation?)
                              (#:model string?
                                       #:temperature (or/c #f (real-in 0 1))
-                                      #:max-completion-tokens (or/c #f exact-positive-integer?)
-                                      #:reasoning-effort (or/c #f symbol?))
+                                      #:max-tokens (or/c #f exact-positive-integer?))
                              async-channel?)]
                        [format-provider-error (-> symbol? any/c provider-error?)]
                        [parse-streaming-response (-> input-port? symbol? async-channel? void?)]
@@ -215,14 +213,12 @@
                               #:model [model #f]
                               #:streaming? [streaming? #f]
                               #:temperature [temperature #f]
-                              #:max-completion-tokens [max-completion-tokens #f]
-                              #:reasoning-effort [reasoning-effort #f])
+                              #:max-tokens [max-tokens #f])
   (->* ((or/c symbol? llm-urn?) conversation?)
        (#:model string?
                 #:streaming? boolean?
                 #:temperature (or/c #f (real-in 0 1))
-                #:max-completion-tokens (or/c #f exact-positive-integer?)
-                #:reasoning-effort (or/c #f symbol?))
+                #:max-tokens (or/c #f exact-positive-integer?))
        (or/c string? async-channel?))
 
   ;; Extract model parameters before proceeding
@@ -241,11 +237,10 @@
   (define model-params (and effective-model (get-model-parameters effective-model)))
   (define final-temperature
     (or temperature (and model-params (hash-ref model-params 'temperature 0.8))))
-  (define final-max-completion-tokens
-    (or max-completion-tokens
-        (and model-params (hash-ref model-params 'max_completion_tokens 5000))
-        (and model-params (hash-ref model-params 'max_tokens 5000)) ;; pick a default
-        (and model-params (hash-ref model-params 'max-tokens #f)))) ;; Legacy fallback
+  (define final-max-tokens
+    (or max-tokens
+        (and model-params (hash-ref model-params 'max_tokens 4000))
+        4000)) ;; Always provide a sensible default
 
   ;; Check if we're in a test environment with a mocked send-prompt function
   (define send-prompt-fn
@@ -260,8 +255,7 @@
                       #:model model
                       #:streaming? streaming?
                       #:temperature final-temperature
-                      #:max-completion-tokens final-max-completion-tokens
-                      #:reasoning-effort reasoning-effort)
+                      #:max-tokens final-max-tokens)
 
       ;; Otherwise, proceed with normal implementation
       (with-handlers ([exn:fail?
@@ -336,24 +330,15 @@
 
         ;; Ensure we have a mutable hash to work with
         (define request-data (make-hash (hash->list original-request-data)))
-        ;; Handle max_tokens -> max_completion_tokens transition for older custom configs
-        (when (hash-has-key? request-data 'max_tokens)
-          (unless (hash-has-key? request-data 'max_completion_tokens)
-            (hash-set! request-data 'max_completion_tokens (hash-ref request-data 'max_tokens)))
-          (hash-remove! request-data 'max_tokens))
 
         ;; Apply explicit parameters if provided, overriding model defaults
         (when final-temperature
           (log-debug "Setting temperature from parameter to: ~a" final-temperature)
           (hash-set! request-data 'temperature final-temperature))
 
-        (when final-max-completion-tokens
-          (log-debug "Setting max_completion_tokens from parameter to: ~a"
-                     final-max-completion-tokens)
-          (hash-set! request-data 'max_completion_tokens final-max-completion-tokens))
-        (when reasoning-effort
-          (log-debug "Setting reasoning effort to: ~a" reasoning-effort)
-          (hash-set! request-data 'reasoning (hash 'effort (symbol->string reasoning-effort))))
+        ;; Always set max_tokens since it's required by most providers
+        (log-debug "Setting max_tokens from parameter to: ~a" final-max-tokens)
+        (hash-set! request-data 'max_tokens final-max-tokens)
 
         ;; Add streaming flag if supported and requested
         (when (and streaming? (provider-config-supports-streaming? config))
@@ -455,21 +440,18 @@
                                      conv
                                      #:model [model #f]
                                      #:temperature [temperature #f]
-                                     #:max-completion-tokens [max-completion-tokens #f]
-                                     #:reasoning-effort [reasoning-effort #f])
+                                     #:max-tokens [max-tokens #f])
   (->* ((or/c symbol? llm-urn?) conversation?)
        (#:model string?
                 #:temperature (or/c #f (real-in 0 1))
-                #:max-completion-tokens (or/c #f exact-positive-integer?)
-                #:reasoning-effort (or/c #f symbol?))
+                #:max-tokens (or/c #f exact-positive-integer?))
        async-channel?)
   (send-prompt provider-or-urn
                conv
                #:model model
                #:streaming? #t
                #:temperature temperature
-               #:max-completion-tokens max-completion-tokens
-               #:reasoning-effort reasoning-effort))
+               #:max-tokens max-tokens))
 
 (module+ test
   (require rackunit)

@@ -8,12 +8,70 @@
                        [model-pricing-table (hash/c string? model-pricing?)]
                        [provider-models (hash/c symbol? (listof string?))]
                        [model-capabilities (hash/c string? model-metadata?)]
-                       [model-families (hash/c symbol? (listof string?))]))
+                       [model-families (hash/c symbol? (listof string?))]
+                       [get-default-model-parameters (-> string? hash?)]))
 
 ;; @title LLM Models Configuration
 ;; @description Provides configurations and metadata for various LLM models and providers
 ;; @author Hugo O'Connor, Anuna Research
 ;; @version 1.0
+
+;; @section Default Model Parameters
+;; Default parameters for models that don't specify them
+(define default-model-params (hash 'temperature 0.7 'max_tokens 4000))
+
+;; @section Model Parameter Defaults
+;; Default parameters for specific models
+(define model-parameter-defaults
+  ;; OpenAI models
+  (hash "gpt-4"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "gpt-4-turbo"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "gpt-4o"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "gpt-4o-mini"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "gpt-3.5-turbo"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "o1"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "o1-mini-2024-09-12"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "o3-mini"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "o4-mini-2025-04-16"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        ;; Anthropic models
+        "claude-opus-4-20250514"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-sonnet-4-20250514"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-3-7-sonnet-20250219"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-3-5-sonnet-20241022"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-3-5-haiku-20241022"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-3-5-sonnet-20240620"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-3-haiku-20240307"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-3-opus-20240229"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-3-sonnet-20240229"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-2.1"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-2.0"
+        (hash 'temperature 0.7 'max_tokens 4000)))
+
+;; @function{get-model-parameters}
+;; @description{Gets the default parameters for a model}
+;; @param[model-name]{string?} The model name
+;; @returns{hash?} Hash of parameter names to default values
+(define (get-default-model-parameters model-name)
+  (hash-ref model-parameter-defaults model-name default-model-params))
 
 ;; @section Model Context Windows
 ;; Defines the maximum context window size (in tokens) for each model

@@ -39,11 +39,11 @@
              (if (hash? parameters)
                  (string-keys->symbol-keys parameters)
                  parameters)))
-
 (define (get-model-parameters model-name)
   (define result (hash-ref custom-model-request-params model-name #f))
   (log-debug "Getting model parameters for '~a': ~a" model-name result)
   result)
+
 ;; @function clear-custom-providers!
 ;; @description Clears all custom provider and model data for test isolation
 ;; @return void
