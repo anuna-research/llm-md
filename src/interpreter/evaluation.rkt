@@ -26,6 +26,7 @@
          "context.rkt" ; Provides with-new-context and current-context parameter
          "interpreter.rkt" ; Provides interpret-message, interpret-agent-chain, etc.
          "agent-definitions.rkt"
+         "contracts.rkt" ; Provides contract parsing and initialization functions
          "../llms/api.rkt" ; Defines conversation struct, conversation? predicate, and make-conversation
          "../llms/custom-providers.rkt"
          "../llms/utils.rkt" ; For parse-llm-urn
@@ -344,6 +345,28 @@
                                       #f)])
            (extract-providers-from-context main-toml-data)))
        (log-debug "evaluate-llm-md: Custom providers processed.")
+
+       ;; --- Stage 7a: Process Contracts and Initialize Variables ---
+       (log-debug "evaluate-llm-md: Stage 7a - Process Contracts and Initialize Variables")
+
+       (when main-context-msg
+         (log-debug "Processing contracts from main TOML data")
+         (with-handlers ([exn:fail? (lambda (e)
+                                      (log-error "Error processing contracts: ~a" (exn-message e))
+                                      #f)])
+           ;; Parse variable and agent contracts
+           (define var-contracts (parse-variable-contracts main-toml-data))
+           (define agent-contracts (parse-agent-contracts main-toml-data))
+
+           ;; Store contracts in environment for agent loop access
+           (define-variable! "var-contracts" var-contracts populated-env)
+           (define-variable! "agent-contracts" agent-contracts populated-env)
+
+           ;; Initialize shared-scope variables
+           (initialize-variables-from-contracts var-contracts populated-env)
+
+           ;; Enhance system prompts with contract information
+           (enhance-system-prompts-with-contracts agent-contracts populated-env)))
 
        ;; --- Stage 8: Associate Parameters with Models ---
        (log-debug "evaluate-llm-md: Stage 8 - Associate Parameters with Models")

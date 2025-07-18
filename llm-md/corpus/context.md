@@ -52,6 +52,7 @@ agent-definitions = "src/interpreter/agent-definitions.rkt"
 commands = "src/interpreter/commands.rkt"
 types = "src/interpreter/types.rkt"
 agent-chain = "src/interpreter/agent-chain.rkt"
+agent-loop = "src/interpreter/agent-loop.rkt"
 evaluation = "src/interpreter/evaluation.rkt"
 context = "src/interpreter/context.rkt"
 contracts = "src/interpreter/contracts.rkt"
@@ -155,6 +156,7 @@ agent-loop-semantics = "llm-md/corpus/agent-loop-semantics.md"
 agent-loop-implementation = "llm-md/corpus/agent-loop-implementation.md"
 agent-loop-graph = "llm-md/corpus/agent-loop-graph.md"
 agent-contracts = "llm-md/corpus/agent-contracts.md"
+writer-agent = "agents/writer-agent.md"
 
 [scribblings]
 

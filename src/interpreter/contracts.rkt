@@ -16,9 +16,7 @@
          "environment.rkt"
          "../logging.rkt")
 
-(provide (struct-out agent-contract)
-         (contract-out [variable-contract? (-> any/c boolean?)]
-                       [parse-variable-contracts (-> hash? hash?)]
+(provide (contract-out [parse-variable-contracts (-> hash? hash?)]
                        [parse-agent-contracts (-> hash? hash?)]
                        [initialize-variables-from-contracts (-> hash? environment? void?)]
                        [initialize-loop-scoped-variables (-> hash? environment? void?)]
@@ -26,36 +24,6 @@
                        [generate-contract-prompt (-> agent-contract? string?)]
                        [update-total-tokens! (-> environment? void?)]
                        [check-protocol-condition (-> hash? symbol? environment? boolean?)]))
-
-;; Variable contract
-(struct variable-contract
-        (name ; symbol
-         type ; 'string, 'number, 'object, 'array, 'boolean
-         description ; string
-         scope ; 'shared, 'loop, 'local
-         required? ; boolean
-         auto? ; boolean - auto_managed flag
-         init ; any/c or #f
-         schema ; json-schema? or #f
-         validation-ex ; string or #f
-         example) ; any/c
-  #:transparent)
-
-;; Agent contract
-(struct agent-contract
-        (name ; symbol
-         prompt-prefix ; string or #f
-         description ; string
-         requires ; (listof symbol)
-         provides ; (listof symbol)
-         runs-after ; (listof symbol)
-         actions ; (listof symbol)
-         constraints ; hash
-         preconditions ; (listof string)
-         postconditions ; (listof string)
-         tools ; (listof string)
-         max-runtime) ; number
-  #:transparent)
 
 ;; @function{parse-variable-contracts}
 ;; @description{Parses variable contracts from TOML data}
@@ -134,8 +102,18 @@
   (for ([(var-name contract) (in-hash var-contracts)])
     (when (eq? (variable-contract-scope contract) 'shared)
       (define init-value (variable-contract-init contract))
-      (when init-value
-        (define-variable! (symbol->string var-name) init-value env)))))
+      (define default-value
+        (if init-value
+            init-value
+            ;; Provide default values based on type if no init value specified
+            (case (variable-contract-type contract)
+              [(string) ""]
+              [(number) 0]
+              [(boolean) #f]
+              [(object) (hash)]
+              [(array) '()]
+              [else #f])))
+      (define-variable! (symbol->string var-name) default-value env))))
 
 ;; @function{initialize-loop-scoped-variables}
 ;; @description{Initializes loop-scoped variables for each iteration}
@@ -146,8 +124,18 @@
   (for ([(var-name contract) (in-hash var-contracts)])
     (when (eq? (variable-contract-scope contract) 'loop)
       (define init-value (variable-contract-init contract))
-      (when init-value
-        (define-variable! (symbol->string var-name) init-value iter-env)))))
+      (define default-value
+        (if init-value
+            init-value
+            ;; Provide default values based on type if no init value specified
+            (case (variable-contract-type contract)
+              [(string) ""]
+              [(number) 0]
+              [(boolean) #f]
+              [(object) (hash)]
+              [(array) '()]
+              [else #f])))
+      (define-variable! (symbol->string var-name) default-value iter-env))))
 
 ;; @function{enhance-system-prompts-with-contracts}
 ;; @description{Enhances system prompts with contract information}

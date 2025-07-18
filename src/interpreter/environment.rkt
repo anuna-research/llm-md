@@ -73,7 +73,7 @@
       ;; Otherwise check if the variable is in the agent's requires list
       (let ([requires (if (procedure? agent-contract)
                           (error "Invalid agent contract type")
-                          (hash-ref agent-contract 'requires '()))])
+                          (agent-contract-requires agent-contract))])
         ;; Convert member results to proper boolean values
         (or (and (member var-name requires) #t)
             ;; Special variables are always accessible

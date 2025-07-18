@@ -47,10 +47,15 @@
 ;; @returns{hash?} A hash of variable name to value mappings
 (define (extract-variables-for-agent agent-name agent-contracts var-contracts env)
   (define agent-contract (hash-ref agent-contracts (string->symbol agent-name) #f))
+  (log-debug "Extracting variables for agent '~a': contract found: ~a"
+             agent-name
+             (if agent-contract "yes" "no"))
   (if agent-contract
       (let ([required-vars (agent-contract-requires agent-contract)])
+        (log-debug "Agent '~a' requires variables: ~a" agent-name required-vars)
         (for/hash ([var-name required-vars])
           (define var-value (lookup-variable/default (symbol->string var-name) env #f))
+          (log-debug "Variable '~a' value: ~a" var-name var-value)
           (values var-name var-value)))
       (hash)))
 
@@ -153,8 +158,12 @@
 
        ;; 1.1 Extract and parse contracts from TOML data in the parent environment
        (define toml-data (lookup-variable/default "context_toml" parent-env (hash)))
+       (log-debug "Agent loop: TOML data keys: ~a" (hash-keys toml-data))
        (define var-contracts (parse-variable-contracts toml-data))
        (define agent-contracts (parse-agent-contracts toml-data))
+       (log-debug "Agent loop: Parsed ~a variable contracts, ~a agent contracts"
+                  (hash-count var-contracts)
+                  (hash-count agent-contracts))
        (define protocols
          (cond
            ;; Try different possible locations for protocols
@@ -170,6 +179,20 @@
        (define-variable! "var-contracts" var-contracts loop-env-L)
        (define-variable! "agent-contracts" agent-contracts loop-env-L)
        (define-variable! "protocols" protocols loop-env-L)
+
+       ;; 1.2a Try to inherit contracts from parent environment if not found in TOML
+       (when (and (hash-empty? var-contracts) (hash-empty? agent-contracts))
+         (log-debug "No contracts found in TOML, trying to inherit from parent environment")
+         (define parent-var-contracts (lookup-variable/default "var-contracts" parent-env (hash)))
+         (define parent-agent-contracts (lookup-variable/default "agent-contracts" parent-env (hash)))
+         (when (not (hash-empty? parent-var-contracts))
+           (set! var-contracts parent-var-contracts)
+           (define-variable! "var-contracts" var-contracts loop-env-L)
+           (log-debug "Inherited ~a variable contracts from parent" (hash-count var-contracts)))
+         (when (not (hash-empty? parent-agent-contracts))
+           (set! agent-contracts parent-agent-contracts)
+           (define-variable! "agent-contracts" agent-contracts loop-env-L)
+           (log-debug "Inherited ~a agent contracts from parent" (hash-count agent-contracts))))
 
        ;; 1.3 Initialize shared variables according to contracts
        (initialize-variables-from-contracts var-contracts loop-env-L)

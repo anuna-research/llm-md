@@ -557,11 +557,11 @@ resolving agent specifications, and executing individual agent elements.
                          (make-conversation
                           (append
                            (conversation-messages input)
-                           (list (hash 'role "error" 'content (format "Error: ~a" (exn-message e)))))
+                           (list (hash 'role "error" 'content (format "Error: ~a" (exn->string e)))))
                           (conversation-system-message input))
                          (make-conversation
                           (list (hash 'role "user" 'content (content->string input))
-                                (hash 'role "error" 'content (format "Error: ~a" (exn-message e))))
+                                (hash 'role "error" 'content (format "Error: ~a" (exn->string e))))
                           "")))])
     (define agent-ast (agent-element-agent element-ast))
     (log-debug "Agent AST type: ~a"
@@ -948,7 +948,7 @@ resolving agent specifications, and executing individual agent elements.
       ([exn:fail:user? (lambda (e)
                          (log-error "User error in agent element execution: ~a" (exn-message e))
                          (make-conversation
-                          (list (hash 'role "error" 'content (format "Error: ~a" (exn-message e))))
+                          (list (hash 'role "error" 'content (format "Error: ~a" (exn->string e))))
                           ""))]
        [exn:fail:network?
         (lambda (e)
