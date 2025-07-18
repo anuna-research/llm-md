@@ -40,13 +40,27 @@
                                       #:max-tokens (or/c #f exact-positive-integer?))
                              async-channel?)]
                        [format-provider-error (-> symbol? any/c provider-error?)]
-                       [parse-streaming-response (-> input-port? symbol? async-channel? void?)]))
+                       [parse-streaming-response (-> input-port? symbol? async-channel? void?)]
+                       [content->string (-> any/c string?)]))
 
 ;; @struct conversation
 ;; @description Represents a conversation with an LLM
 ;; @field messages List of message hashes with role and content
 ;; @field system-message System prompt for the conversation
 (struct conversation (messages system-message) #:transparent)
+
+;; @function{content->string}
+;; @description{Converts content to string representation}
+;; @param[x]{any/c} The content to convert
+;; @returns{string?} String representation of the content
+(define (content->string x)
+  (cond
+    [(conversation? x)
+     (string-join (for/list ([m (conversation-messages x)])
+                    (format "~a: ~a" (hash-ref m 'role) (hash-ref m 'content)))
+                  "\n")]
+    [(list? x) (string-join (map content->string x) "\n")]
+    [else (format "~a" x)]))
 
 ;; @function make-conversation
 ;; @description Creates a conversation struct with validation
