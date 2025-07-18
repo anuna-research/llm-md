@@ -294,11 +294,31 @@
        (define cli-provider-str (lookup-variable/default "llm-provider" initial-env #f))
        (define cli-model-urn (lookup-variable/default "llm-model" initial-env #f))
 
-       (define file-provider-str (lookup-variable/default "llm-provider" populated-env #f))
-       (define file-model-urn (lookup-variable/default "model" populated-env #f))
+       (define file-provider-str (get-hash-value main-toml-data "provider" #f))
+       (define file-model-urn (get-hash-value main-toml-data "model" #f))
 
-       (define effective-provider-str (if cli-provider-str cli-provider-str file-provider-str))
+       ;; Determine effective model URN (CLI overrides file)
        (define effective-model-urn (if cli-model-urn cli-model-urn file-model-urn))
+
+       ;; Determine provider from the effective URN, if possible
+       (define provider-from-urn
+         (and effective-model-urn
+              (string? effective-model-urn)
+              (string-prefix? effective-model-urn "urn:llm:")
+              (with-handlers ([exn:fail? (λ (e) #f)])
+                (symbol->string (llm-urn-provider (parse-llm-urn effective-model-urn))))))
+
+       ;; Determine effective provider string with correct precedence
+       (define effective-provider-str
+         (cond
+           ;; 1. CLI provider flag has highest precedence
+           [cli-provider-str cli-provider-str]
+           ;; 2. Provider from the effective model URN is next
+           [provider-from-urn provider-from-urn]
+           ;; 3. Provider from the file's context (`provider = ...`)
+           [file-provider-str file-provider-str]
+           ;; 4. Fallback to a global default
+           [else "anthropic"]))
 
        (when effective-provider-str
          (log-info "Effective provider set to: ~s (CLI: ~s, File: ~s)"

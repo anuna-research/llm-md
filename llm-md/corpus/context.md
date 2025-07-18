@@ -1,16 +1,20 @@
 ### context >>>
 test-file = "llm-md/corpus/test.txt"
 hugo = "llm-md/corpus/hugo.md"
+log-1 = "agent-chain-1.log"
+changelog-agent = "llm-md/conversations/changelog.md"
+agent-loop-log-1 = "llm-md/corpus/agent-loop-log-1.md"
+haiku-agent-correct = "llm-md/corpus/haiku-agent-correct.md"
+openai-updates = "llm-md/corpus/openai-updates.md"
+openai-updates-2 = "llm-md/corpus/openai-updates-2.md"
+
+[fix]
+provider-fix-1 = "llm-md/corpus/provider-fix-1.md"
 fix3 = "llm-md/corpus/agent-chain-fix.md"
 fix4 = "llm-md/corpus/fix4.md"
 fix5 = "agent-loop-fix.md"
-log-1 = "agent-chain-1.log"
-changelog-agent = "llm-md/conversations/changelog.md"
 fix-7 = "llm-md/corpus/agent-loop-fix-1.md"
-agent-loop-log-1 = "llm-md/corpus/agent-loop-log-1.md"
 agent-loop-fix-2 = "llm-md/corpus/agent-loop-fix-2.md"
-haiku-agent-correct = "llm-md/corpus/haiku-agent-correct.md"
-
 
 [src]
 
@@ -109,6 +113,7 @@ scribble-common = "docs/scribble-common.js"
 racket-guide = "llm-md/corpus/RACKET-GUIDE.md"
 cli-guide = "llm-md/corpus/CLI-GUIDE.md"
 dsl-guide = "llm-md/corpus/DSL-GUIDE.md"
+openai-openapi = "llm-md/corpus/openai.documented.yml"
 
 [docs.man]
 

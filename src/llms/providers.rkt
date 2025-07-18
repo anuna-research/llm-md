@@ -141,9 +141,9 @@
     (λ (api-key) (list "Content-Type: application/json" (format "Authorization: Bearer ~a" api-key)))
     (λ (messages system-message model)
       (hash 'model
-            (or model "gpt-4")
+            (or model "gpt-4o")
             'messages
-            (cons (hash 'role "system" 'content system-message)
+            (cons (hash 'role "developer" 'content system-message)
                   ;; Process messages with potential image content
                   (for/list ([msg messages])
                     (define role (if (equal? (hash-ref msg 'role) "assistant") "assistant" "user"))

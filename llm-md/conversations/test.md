@@ -1,11 +1,7 @@
 ### context >>>
 lang = "llm-md"
 system = "You are an expert command line interface designer and racket lang programmer"
-model = "urn:llm:anthropic:claude-sonnet-4-20250514"
-parameters = { temperature = 1, max_tokens = 64000, thinking = { type = "enabled", budget_tokens = 8000 } }
-cli-guide = "llm-md/corpus/CLI-GUIDE.md"
-dsl-guide = "llm-md/corpus/DSL-GUIDE.md"
-llm-md-docs = "docs/llm-md.txt"
+model = "urn:llm:openai:o4-mini-2025-04-16"
 racket-guide = "llm-md/corpus/RACKET-GUIDE.md"
 main-app = "./main.rkt"
 man-page = "man/llm-md.1.md"
@@ -23,6 +19,9 @@ patch = true
 
 ### user >>> 
 
-create a new file haiku.md containing a haiku based on
+What is the name of your model, and provider?
 
-{{@readme}}
+
+### assistant >>>
+
+I’m ChatGPT, powered by OpenAI’s GPT-4 model.

@@ -419,11 +419,18 @@ EOF
     (unless (string=? temp-input "")
       (hash-set! params 'temperature (string->number temp-input)))
 
-    (printf "\n~a\n" (colored-text "Max tokens limits response length" 'cyan))
-    (printf "Enter max tokens [leave empty for default]: ")
+    (printf "\n~a\n" (colored-text "Max completion tokens limits response length" 'cyan))
+    (printf "Enter max completion tokens [leave empty for default]: ")
     (define tokens-input (string-trim (read-line)))
     (unless (string=? tokens-input "")
-      (hash-set! params 'max_tokens (string->number tokens-input)))
+      (hash-set! params 'max_completion_tokens (string->number tokens-input)))
+    ;; Conditionally prompt for reasoning effort for supported models
+    (when (or (string-prefix? model "o") (string-prefix? model "gpt-4.1"))
+      (printf "\n~a\n" (colored-text "Set reasoning effort (low, medium, high)" 'cyan))
+      (printf "Enter reasoning effort [leave empty for default]: ")
+      (define effort-input (string-trim (read-line)))
+      (unless (string=? effort-input "")
+        (hash-set! params 'reasoning (hash 'effort effort-input))))
 
     (printf "\nEnable thinking capabilities? (y/n) [n]: ")
     (define thinking-input (string-downcase (string-trim (read-line))))
@@ -503,7 +510,7 @@ EOF
   (test-case "format-hash-as-toml"
     (define test-hash (make-hash))
     (hash-set! test-hash 'temperature 0.7)
-    (hash-set! test-hash 'max_tokens 2000)
+    (hash-set! test-hash 'max_completion_tokens 2000)
 
     (define thinking (make-hash))
     (hash-set! thinking 'enabled #t)

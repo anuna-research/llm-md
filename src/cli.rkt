@@ -35,7 +35,7 @@
                        [process-llm-md
                         (->* (path-string?)
                              ((or/c #f path-string?) boolean?
-                                                     symbol?
+                                                     (or/c #f symbol?)
                                                      (or/c #f string?)
                                                      #:splice-content (or/c #f string?)
                                                      #:last-messages
@@ -43,9 +43,9 @@
                              void?)]
                        [process-llm-md-ast
                         (->* (llm-md-file?)
-                             (symbol? (or/c #f string?)
-                                      #:splice-content (or/c #f string?)
-                                      #:last-messages (or/c #f exact-nonnegative-integer?))
+                             ((or/c #f symbol?) (or/c #f string?)
+                                                #:splice-content (or/c #f string?)
+                                                #:last-messages (or/c #f exact-nonnegative-integer?))
                              conversation?)]
                        [format-assistant-response (-> conversation? string?)]
                        [validate-llm-md (-> path-string? boolean?)]
@@ -290,14 +290,14 @@
 ;; @param last-messages [(or/c #f exact-nonnegative-integer?)] Number of last messages to process
 ;; @return [conversation?] The updated conversation with the response
 (define/contract (process-llm-md-ast ast
-                                     [provider 'anthropic]
+                                     [provider #f]
                                      [model #f]
                                      #:splice-content [splice-content #f]
                                      #:last-messages [last-messages-count #f])
   (->* (llm-md-file?)
-       (symbol? (or/c #f string?)
-                #:splice-content (or/c #f string?)
-                #:last-messages (or/c #f exact-nonnegative-integer?))
+       ((or/c #f symbol?) (or/c #f string?)
+                          #:splice-content (or/c #f string?)
+                          #:last-messages (or/c #f exact-nonnegative-integer?))
        conversation?)
 
   (log-info "Processing AST in cli.rkt/process-llm-md-ast")
@@ -310,7 +310,8 @@
     (define initial-env (make-environment))
     (when splice-content
       (set-variable! "input" splice-content initial-env))
-    (set-variable! "llm-provider" (symbol->string provider) initial-env)
+    (when provider
+      (set-variable! "llm-provider" (symbol->string provider) initial-env))
     (when model
       (set-variable! "llm-model" model initial-env))
 
@@ -414,13 +415,13 @@
 (define/contract (process-llm-md file-path
                                  [output-path #f]
                                  [append-to-input? #t]
-                                 [provider 'anthropic]
+                                 [provider #f]
                                  [model #f]
                                  #:splice-content [splice-content #f]
                                  #:last-messages [last-messages #f])
   (->* (path-string?)
        ((or/c #f path-string?) boolean?
-                               symbol?
+                               (or/c #f symbol?)
                                (or/c #f string?)
                                #:splice-content (or/c #f string?)
                                #:last-messages (or/c #f exact-nonnegative-integer?))
@@ -553,7 +554,7 @@
   (define check-update? #f)
   (define help-requested? #f)
   (define version-mode? #f)
-  (define provider 'anthropic)
+  (define provider #f)
   (define model #f)
   (define template #f)
   (define use-fuzzy-patch? #f)
