@@ -1022,7 +1022,106 @@
 
   ;; Tests for process-llm-md
   (test-case "process-llm-md fails on non-existent file"
-    (check-exn exn:fail? (λ () (process-llm-md "nonexistent-file.md")))))
+    (check-exn exn:fail? (λ () (process-llm-md "nonexistent-file.md"))))
+
+  ;; Tests for extract-prompt-from-llm-md
+  (test-case "extract-prompt-from-llm-md fails on non-existent file"
+    (check-exn exn:fail? (λ () (extract-prompt-from-llm-md "nonexistent-file.md"))))
+
+  (test-case "extract-prompt-from-llm-md processes valid file"
+    ;; Create a temporary test file
+    (define temp-file (make-temporary-file "test-llm-md-~a.md"))
+    (with-handlers ([exn:fail? (λ (e)
+                                 (when (file-exists? temp-file)
+                                   (delete-file temp-file))
+                                 (raise e))])
+      ;; Write test content to the file
+      (with-output-to-file temp-file
+                           #:exists 'replace
+                           (λ ()
+                             (displayln "### context >>>")
+                             (displayln "")
+                             (displayln "system = \"You are a helpful assistant.\"")
+                             (displayln "")
+                             (displayln "### user >>>")
+                             (displayln "")
+                             (displayln "Hello, how are you?")))
+
+      ;; Capture output from extract-prompt-from-llm-md
+      (define output (with-output-to-string (λ () (extract-prompt-from-llm-md temp-file))))
+
+      ;; Clean up
+      (delete-file temp-file)
+
+      ;; Verify output is valid JSON
+      (check-true (string? output))
+      (check-true (> (string-length (string-trim output)) 0))
+
+      ;; Parse the JSON to verify structure
+      (define parsed-json (string->jsexpr (string-trim output)))
+      (check-true (hash? parsed-json))
+      (check-true (hash-has-key? parsed-json 'messages))
+      (check-true (hash-has-key? parsed-json 'system_message))
+
+      ;; Verify system message
+      (check-equal? (hash-ref parsed-json 'system_message) "You are a helpful assistant.")
+
+      ;; Verify messages structure
+      (define messages (hash-ref parsed-json 'messages))
+      (check-true (list? messages))
+      (check-true (> (length messages) 0))
+
+      ;; Verify first message is the user message
+      (define first-message (car messages))
+      (check-true (hash? first-message))
+      (check-true (hash-has-key? first-message 'role))
+      (check-true (hash-has-key? first-message 'content))
+      (check-equal? (hash-ref first-message 'role) "user")
+      (check-equal? (hash-ref first-message 'content) "\n Hello, how are you? \n")))
+
+  (test-case "extract-prompt-from-llm-md handles file with variables"
+    ;; Create a temporary test file with variables
+    (define temp-file (make-temporary-file "test-llm-md-vars-~a.md"))
+    (with-handlers ([exn:fail? (λ (e)
+                                 (when (file-exists? temp-file)
+                                   (delete-file temp-file))
+                                 (raise e))])
+      ;; Write test content with variables
+      (with-output-to-file temp-file
+                           #:exists 'replace
+                           (λ ()
+                             (displayln "### context >>>")
+                             (displayln "")
+                             (displayln "name = \"Test User\"")
+                             (displayln "")
+                             (displayln "system = \"You are a helpful assistant.\"")
+                             (displayln "")
+                             (displayln "### user >>>")
+                             (displayln "")
+                             (displayln "Hello, my name is {{@name}}.")))
+
+      ;; Capture output
+      (define output (with-output-to-string (λ () (extract-prompt-from-llm-md temp-file))))
+
+      ;; Clean up
+      (delete-file temp-file)
+
+      ;; Verify output and variable substitution
+      (check-true (string? output))
+      (define parsed-json (string->jsexpr (string-trim output)))
+      (check-true (hash? parsed-json))
+
+      ;; Check that variable was substituted
+      (define messages (hash-ref parsed-json 'messages))
+      (define user-message (car messages))
+      ;; TODO fix whitepace in parsed text and variable substitution
+      (check-equal? (hash-ref user-message 'content) "\n Hello, my name is  Test User . \n")))
+
+  ;; Test command-line argument parsing for prompt command
+  (test-case "process-args recognizes prompt command"
+    (define result (test-process-args '("prompt" "test.md")))
+    (check-equal? (hash-ref result 'command) 'prompt)
+    (check-equal? (hash-ref result 'input-file) "test.md")))
 
 ;; @section Examples of usage
 ;;
