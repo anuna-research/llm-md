@@ -33,16 +33,14 @@ ast = "src/parser/ast.rkt"
 [src.interpreter-agent]
 
 environment = "src/interpreter/environment.rkt"
-constants = "src/interpreter/constants.rkt"
 agent-definitions = "src/interpreter/agent-definitions.rkt"
-commands = "src/interpreter/commands.rkt"
 types = "src/interpreter/types.rkt"
-agent-chain = "src/interpreter/agent-chain.rkt"
-evaluation = "src/interpreter/evaluation.rkt"
-context = "src/interpreter/context.rkt"
 contracts = "src/interpreter/contracts.rkt"
+agent-chain = "src/interpreter/agent-chain.rkt"
+agent-registry = "src/interpreter/agent-registry.rkt"
 utils = "src/interpreter/utils.rkt"
 interpreter = "src/interpreter/interpreter.rkt"
+agent-loop = "src/interpreter/agent-loop.rkt"
 
 [src.interpreter]
 
@@ -55,6 +53,7 @@ commands = "src/interpreter/commands.rkt"
 types = "src/interpreter/types.rkt"
 agent-chain = "src/interpreter/agent-chain.rkt"
 agent-loop = "src/interpreter/agent-loop.rkt"
+agent-registry = "src/interpreter/agent-registry.rkt"
 evaluation = "src/interpreter/evaluation.rkt"
 context = "src/interpreter/context.rkt"
 contracts = "src/interpreter/contracts.rkt"

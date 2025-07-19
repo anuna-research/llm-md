@@ -25,7 +25,7 @@ resolving agent specifications, and executing individual agent elements.
          "commands.rkt"
          "../parser/parser.rkt"
          "agent-definitions.rkt"
-         "agent-loop.rkt"
+         (prefix-in agent-loop: "agent-loop.rkt")
          "constants.rkt"
          net/http-client
          net/url
@@ -38,7 +38,6 @@ resolving agent specifications, and executing individual agent elements.
           [resolve-agent-specification
            (->* (any/c environment?) (exact-nonnegative-integer? (or/c string? #f)) (or/c hash? #f))]
           [execute-agent-element (-> agent-element? any/c environment? conversation?)]
-          [current-get-agent-definition-proc (parameter/c (-> string? environment? (or/c hash? #f)))]
           [current-execute-chain-proc
            (parameter/c (-> agent-chain? any/c environment? conversation?))]))
 
@@ -50,7 +49,6 @@ resolving agent specifications, and executing individual agent elements.
 ;; Parameters allow tests to mock external dependencies
 (define current-send-prompt-proc (make-parameter send-prompt))
 (define current-execute-chain-proc (make-parameter #f))
-(define current-get-agent-definition-proc (make-parameter get-agent-definition))
 
 ;; ===== Parameter Handling =====
 
@@ -193,7 +191,7 @@ resolving agent specifications, and executing individual agent elements.
                      ;; This is an agent loop chain
                      (let ([loop-chain (hash-ref agent-config 'agent-loop-chain)])
                        (log-debug "Executing agent loop from element")
-                       (execute-agent-loop loop-chain input env execute-agent-element))
+                       (agent-loop:execute-agent-loop loop-chain input env execute-agent-element))
 
                      (if (hash-ref agent-config 'nested-chain #f)
                          (let ([nested-chain (hash-ref agent-config 'nested-chain)])
@@ -548,7 +546,7 @@ resolving agent specifications, and executing individual agent elements.
           (log-debug "Loop body: ~s" (agent-loop-chain-body chain-ast))
           (log-debug "Loop constraints: ~s" (agent-loop-chain-constraints chain-ast))
 
-          (execute-agent-loop chain-ast initial-input env execute-agent-element))
+          (agent-loop:execute-agent-loop chain-ast initial-input env execute-agent-element))
         (begin
           (unless (andmap agent-element? elements)
             (log-error "Agent chain AST has non-agent-element items after flattening: ~s" elements)
@@ -681,6 +679,7 @@ resolving agent specifications, and executing individual agent elements.
            racket/set
            racket/string
            "environment.rkt"
+           "agent-definitions.rkt"
            "../parser/ast.rkt")
 
   ;; Helper functions for testing
@@ -1055,7 +1054,21 @@ resolving agent specifications, and executing individual agent elements.
                                                        "I'm a critic agent"
                                                        'parameters
                                                        (hash))]
-                                                [else #f]))])
+                                                [else #f]))]
+         [(agent-loop:current-send-prompt-proc)
+          (lambda (provider
+                   conv
+                   #:model [model #f]
+                   #:temperature [temperature #f]
+                   #:max-tokens [max-tokens #f]
+                   . rest)
+            ;; Mock responses based on agent name in system message
+            (let ([sys-msg (conversation-system-message conv)])
+              (cond
+                [(string-contains? sys-msg "joker")
+                 "Why did the dog refuse to play fetch? Because it was tired of being a good boy!"]
+                [(string-contains? sys-msg "critic") "Cats"]
+                [else "Generic response"])))])
 
       ;; Set up environment with agent definitions and contracts
       (define env (make-environment #f))
@@ -1071,7 +1084,10 @@ resolving agent specifications, and executing individual agent elements.
 
       ;; Execute the loop
       (define result-conv
-        (execute-agent-loop loop-chain "Create a funny joke about dogs." env execute-agent-element))
+        (agent-loop:execute-agent-loop loop-chain
+                                       "Create a funny joke about dogs."
+                                       env
+                                       execute-agent-element))
 
       ;; Verify that conversation messages have correct agent roles
       (check-pred conversation? result-conv)
@@ -1127,7 +1143,20 @@ resolving agent specifications, and executing individual agent elements.
                                                                  "I'm a critic agent"
                                                                  'parameters
                                                                  (hash))]
-                                                          [else #f]))])
+                                                          [else #f]))]
+                   [(agent-loop:current-send-prompt-proc)
+                    (lambda (provider
+                             conv
+                             #:model [model #f]
+                             #:temperature [temperature #f]
+                             #:max-tokens [max-tokens #f]
+                             . rest)
+                      ;; Return different responses based on system message content
+                      (cond
+                        [(string-contains? (conversation-system-message conv) "joker")
+                         "Why did the dog refuse to play fetch?"]
+                        [(string-contains? (conversation-system-message conv) "critic") "Cats"]
+                        [else "Default response"]))])
 
       (define test-env (make-environment #f))
       (define-variable! "context_toml" (hash) test-env)

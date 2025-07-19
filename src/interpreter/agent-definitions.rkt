@@ -14,7 +14,8 @@
          "../llms/types.rkt"
          "../llms/api.rkt"
          "../llms/custom-providers.rkt"
-         "../logging.rkt")
+         "../logging.rkt"
+         racket/string)
 
 (provide (contract-out
           [get-agent-definition (-> string? environment? (or/c hash? #f))]
@@ -23,8 +24,11 @@
           [apply-model-parameters-from-context
            (-> hash? environment? (or/c string? #f) (or/c string? #f) (or/c string? #f) void?)]
           [current-evaluator-proc (parameter/c (or/c #f procedure?))]
+          [current-get-agent-definition-proc (parameter/c (-> string? environment? (or/c hash? #f)))]
           [resolve-agent-specification
-           (->* (any/c environment?) (exact-nonnegative-integer? (or/c string? boolean?)) hash?)]))
+           (->* (any/c environment?)
+                (exact-nonnegative-integer? (or/c string? boolean?))
+                (or/c hash? #f))]))
 
 ;; ===== Constants =====
 
@@ -231,6 +235,8 @@
   (define agents-hash (lookup-variable "agents" env))
   (and agents-hash (hash-ref agents-hash name #f)))
 
+(define current-get-agent-definition-proc (make-parameter get-agent-definition))
+
 ;; @function{resolve-agent-specification}
 ;; @description{Resolves an agent specification to a concrete configuration}
 ;; @param[spec]{any/c} The agent specification to resolve
@@ -390,84 +396,88 @@
 
     ;; Case 3: Agent name is explicitly defined in context (e.g., from [[agents]] table)
     [else
-     (let ([agent-def (get-agent-definition name env)])
-       (cond
-         [agent-def
-          (log-debug "Resolved agent '~a' from context definition (depth ~a)" name depth)
-          (let* ([provider-val (hash-ref agent-def 'provider)]
-                 [base-system-msg (hash-ref agent-def 'system "Default system prompt.")]
-                 ;; Check if patch mode is enabled in the agent definition or environment
-                 [patch-enabled? (or (hash-ref agent-def 'patch #f)
-                                     (lookup-variable/default "patch" env #f))]
-                 [final-system-msg (if patch-enabled?
-                                       (string-append base-system-msg "\n\n" patch-mode-directive)
-                                       base-system-msg)]
-                 [final-hash (hash 'provider
-                                   (if (string? provider-val)
-                                       (string->symbol provider-val)
-                                       provider-val)
-                                   'model
-                                   (hash-ref agent-def 'model)
-                                   'system
-                                   final-system-msg
-                                   'parameters
-                                   (hash-ref agent-def 'parameters (make-hash)))])
-            final-hash)]
+     ;; First check if it's a defined agent
+     (let ([agent-def ((current-get-agent-definition-proc) name env)])
+       (if agent-def
+           ;; Case 3a: Agent is defined
+           (begin
+             (log-debug "Resolved agent '~a' from context definition (depth ~a)" name depth)
+             (let* ([provider-val (hash-ref agent-def 'provider)]
+                    [base-system-msg (hash-ref agent-def 'system "Default system prompt.")]
+                    ;; Check if patch mode is enabled in the agent definition or environment
+                    [patch-enabled? (or (hash-ref agent-def 'patch #f)
+                                        (lookup-variable/default "patch" env #f))]
+                    [final-system-msg (if patch-enabled?
+                                          (string-append base-system-msg "\n\n" patch-mode-directive)
+                                          base-system-msg)]
+                    [final-hash (hash 'provider
+                                      (if (string? provider-val)
+                                          (string->symbol provider-val)
+                                          provider-val)
+                                      'model
+                                      (hash-ref agent-def 'model)
+                                      'system
+                                      final-system-msg
+                                      'parameters
+                                      (hash-ref agent-def 'parameters (make-hash)))])
+               final-hash))
+           ;; Not a defined agent, check other cases
+           (cond
+             ;; Case 3.5: Agent name is a variable in the environment
+             [(lookup-variable name env)
+              =>
+              (lambda (var-value)
+                (cond
+                  [(string? var-value)
+                   (log-debug
+                    "Resolving agent '~a' from environment variable with value: ~s (depth ~a)"
+                    name
+                    var-value
+                    depth)
+                   ;; Increment depth to detect circular references
+                   (resolve-agent-name var-value env (+ depth 1) input-str)]
+                  [else
+                   (log-debug "Environment variable '~a' is not a string: ~s" name var-value)
+                   #f]))]
 
-         ;; Case 3.5: Agent name is a variable in the environment
-         [(lookup-variable name env)
-          =>
-          (lambda (var-value)
-            (cond
-              [(string? var-value)
-               (log-debug "Resolving agent '~a' from environment variable with value: ~s (depth ~a)"
-                          name
-                          var-value
-                          depth)
-               ;; Increment depth to detect circular references
-               (resolve-agent-name var-value env (+ depth 1) input-str)]
-              [else
-               (log-debug "Environment variable '~a' is not a string: ~s" name var-value)
-               #f]))]
+             ;; Case 4: spec is a URL string
+             [(is-url-string? name)
+              (log-debug "Attempting to resolve agent from URL: ~a (depth ~a)" name depth)
+              (resolve-llm-md-source name env #t depth input-str)]
 
-         ;; Case 4: spec is a URL string
-         [(is-url-string? name)
-          (log-debug "Attempting to resolve agent from URL: ~a (depth ~a)" name depth)
-          (resolve-llm-md-source name env #t depth input-str)]
+             ;; Case 5: spec is a file path string
+             [(is-file-path-string? name)
+              (log-debug "Attempting to resolve agent from file path: ~a (depth ~a)" name depth)
+              (resolve-llm-md-source name env #f depth input-str)]
 
-         ;; Case 5: spec is a file path string
-         [(is-file-path-string? name)
-          (log-debug "Attempting to resolve agent from file path: ~a (depth ~a)" name depth)
-          (resolve-llm-md-source name env #f depth input-str)]
-
-         ;; Case 6: Fallback - treat 'name' as a model ID using default provider
-         [else
-          (log-warning
-           "Agent specification '~s' (depth ~a) not found as defined agent, URN, file, or URL. Treating as model name."
-           name
-           depth)
-          (let* ([default-provider-str (lookup-variable/default "llm-provider" env "anthropic")]
-                 [default-provider (if (string? default-provider-str)
-                                       (string->symbol default-provider-str)
-                                       default-provider-str)]
-                 [base-system-msg
-                  (lookup-variable/default
-                   "system"
-                   env
-                   (lookup-variable/default "system" env "You are a helpful assistant."))]
-                 ;; Check if patch mode is enabled in environment
-                 [patch-enabled? (lookup-variable/default "patch" env #f)]
-                 [final-system-msg (if patch-enabled?
-                                       (string-append base-system-msg "\n\n" patch-mode-directive)
-                                       base-system-msg)])
-            (hash 'provider
-                  default-provider
-                  'model
-                  name ; Treat the name as the model ID
-                  'system
-                  final-system-msg
-                  'parameters
-                  (make-hash)))]))]))
+             ;; Case 6: Fallback - treat 'name' as a model ID using default provider
+             [else
+              (log-warning
+               "Agent specification '~s' (depth ~a) not found as defined agent, URN, file, or URL. Treating as model name."
+               name
+               depth)
+              (let* ([default-provider-str (lookup-variable/default "llm-provider" env "anthropic")]
+                     [default-provider (if (string? default-provider-str)
+                                           (string->symbol default-provider-str)
+                                           default-provider-str)]
+                     [base-system-msg
+                      (lookup-variable/default
+                       "system"
+                       env
+                       (lookup-variable/default "system" env "You are a helpful assistant."))]
+                     ;; Check if patch mode is enabled in environment
+                     [patch-enabled? (lookup-variable/default "patch" env #f)]
+                     [final-system-msg (if patch-enabled?
+                                           (string-append base-system-msg "\n\n" patch-mode-directive)
+                                           base-system-msg)])
+                (hash 'provider
+                      default-provider
+                      'model
+                      name ; Treat the name as the model ID
+                      'system
+                      final-system-msg
+                      'parameters
+                      (make-hash)))])))]))
 
 ;; @function apply-model-parameters-from-context
 ;; @description Apply top-level parameters to models based on context and CLI settings

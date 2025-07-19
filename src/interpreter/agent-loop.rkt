@@ -35,7 +35,14 @@
                        [extract-variables-for-agent (-> string? hash? hash? environment? hash?)]
                        [generate-variable-prompt (-> string? hash? hash? string? string?)]
                        [parse-variable-assignments (-> string? hash?)]
-                       [update-environment-with-variables (-> hash? environment? void?)]))
+                       [update-environment-with-variables (-> hash? environment? void?)]
+                       [current-send-prompt-proc
+                        (parameter/c (-> symbol? conversation? #:model any/c string?))]))
+
+;; ===== Parameters for Testing =====
+
+;; Parameters allow tests to mock external dependencies
+(define current-send-prompt-proc (make-parameter send-prompt))
 
 ;; ===== Helper functions copied from agent-chain.rkt to avoid circular dependency =====
 
@@ -72,7 +79,6 @@
 
   kws)
 
-;; ===== NEW FUNCTION: execute-agent-with-config =====
 ;; This function contains the core logic for executing an agent call
 ;; using a pre-resolved configuration hash.
 
@@ -131,7 +137,7 @@
     (define sorted-val-list (map (lambda (i) (list-ref final-val-list i)) sorted-kw-indices))
 
     ;; Call the provider via the send-prompt parameter
-    (let ([result (keyword-apply send-prompt
+    (let ([result (keyword-apply (current-send-prompt-proc)
                                  sorted-kw-list
                                  sorted-val-list
                                  (list agent-provider provider-conversation))])
