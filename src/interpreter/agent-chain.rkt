@@ -1055,7 +1055,7 @@ resolving agent specifications, and executing individual agent elements.
                                                        'parameters
                                                        (hash))]
                                                 [else #f]))]
-         [(agent-loop:current-send-prompt-proc)
+         [agent-loop:current-send-prompt-proc
           (lambda (provider
                    conv
                    #:model [model #f]
@@ -1144,7 +1144,7 @@ resolving agent specifications, and executing individual agent elements.
                                                                  'parameters
                                                                  (hash))]
                                                           [else #f]))]
-                   [(agent-loop:current-send-prompt-proc)
+                   [agent-loop:current-send-prompt-proc
                     (lambda (provider
                              conv
                              #:model [model #f]
