@@ -38,6 +38,7 @@ resolving agent specifications, and executing individual agent elements.
           [resolve-agent-specification
            (->* (any/c environment?) (exact-nonnegative-integer? (or/c string? #f)) (or/c hash? #f))]
           [execute-agent-element (-> agent-element? any/c environment? conversation?)]
+          [current-get-agent-definition-proc (parameter/c (-> string? environment? (or/c hash? #f)))]
           [current-execute-chain-proc
            (parameter/c (-> agent-chain? any/c environment? conversation?))]))
 
@@ -49,6 +50,7 @@ resolving agent specifications, and executing individual agent elements.
 ;; Parameters allow tests to mock external dependencies
 (define current-send-prompt-proc (make-parameter send-prompt))
 (define current-execute-chain-proc (make-parameter #f))
+(define current-get-agent-definition-proc (make-parameter get-agent-definition))
 
 ;; ===== Parameter Handling =====
 

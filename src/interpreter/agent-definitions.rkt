@@ -23,9 +23,8 @@
           [apply-model-parameters-from-context
            (-> hash? environment? (or/c string? #f) (or/c string? #f) (or/c string? #f) void?)]
           [current-evaluator-proc (parameter/c (or/c #f procedure?))]
-          [current-get-agent-definition-proc (parameter/c (-> string? environment? (or/c hash? #f)))]
           [resolve-agent-specification
-           (-> any/c environment? exact-nonnegative-integer? (or/c string? boolean?) hash?)]))
+           (->* (any/c environment?) (exact-nonnegative-integer? (or/c string? boolean?)) hash?)]))
 
 ;; ===== Constants =====
 
@@ -35,7 +34,6 @@
 
 ;; Parameters allow tests to mock external dependencies
 (define current-evaluator-proc (make-parameter #f))
-(define current-get-agent-definition-proc (make-parameter get-agent-definition))
 
 ;; ===== Model and System Message Functions =====
 
@@ -392,7 +390,7 @@
 
     ;; Case 3: Agent name is explicitly defined in context (e.g., from [[agents]] table)
     [else
-     (let ([agent-def ((current-get-agent-definition-proc) name env)])
+     (let ([agent-def (get-agent-definition name env)])
        (cond
          [agent-def
           (log-debug "Resolved agent '~a' from context definition (depth ~a)" name depth)
