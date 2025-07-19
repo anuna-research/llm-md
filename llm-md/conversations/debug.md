@@ -168,3 +168,141 @@ Looking at the failing tests, the error is in the `parameterize` calls. The issu
 
 ### user >>>
 
+Fix this failed test;
+
+```
+--------------------
+Variable access control
+ERROR
+name:       check-true
+location:   environment.rkt:592:4
+
+agent-contract-requires: contract violation
+  expected: agent-contract?
+  given: '#hash((requires . (allowed-var)))
+```
+in
+
+{{@src.interpreter.environment}}
+
+
+### assistant >>>
+
+```thinking
+
+The error message is:
+
+```
+agent-contract-requires: contract violation
+  expected: agent-contract?
+  given: '#hash((requires .(allowed-var)))
+```
+
+This is happening in the test case "Variable access control" at line 592. Looking at the test code:
+
+```racket
+(test-case "Variable access control"
+  (define env (make-environment #f))
+  (define agent-contracts (hash 'test-agent (hash 'requires '(allowed-var))))
+  (define-variable! "agent-contracts" agent-contracts env)
+
+  (check-true (check-variable-access 'test-agent 'allowed-var env))
+  ...)
+```
+
+The test is creating a hash where the key is `'test-agent` and the value is `(hash 'requires '(allowed-var))`.
+
+But then in the `check-variable-access` function:
+
+```racket
+(define (check-variable-access agent-name var-name env)
+  (define agent-contracts (lookup-variable "agent-contracts" env))
+  (define agent-contract (hash-ref agent-contracts agent-name #f))
+
+  ;; If no contract exists, allow access (backward compatibility)
+  (if (not agent-contract)
+      #t
+      ;; Otherwise check if the variable is in the agent's requires list
+      (let ([requires (if (procedure? agent-contract)
+                          (error "Invalid agent contract type")
+                          (agent-contract-requires agent-contract))])
+        ...)))
+```
+
+The problem is that the code is calling `(agent-contract-requires agent-contract)` on line 76, but `agent-contract` is just a plain hash `(hash 'requires '(allowed-var))`, not an `agent-contract` struct.
+
+From the error message, it seems like there should be an `agent-contract?` predicate and `agent-contract-requires` accessor, which suggests there should be an `agent-contract` struct type defined somewhere.
+
+
+I'll investigate the types definition and modify the test to use the correct struct constructor. The function expects an actual `agent-contract` struct, not a hash. I'll need to find the struct definition and create the contract using the proper constructor instead of manually creating a hash.
+
+The code suggests the contract should be a specific struct type with a `requires` field, which can be accessed via `agent-contract-requires`. This means I'll need to locate the struct definition and use its constructor to create the agent contract correctly.
+
+The test also incorrectly uses symbols where strings are expected. I'll update the test to pass string arguments to match the function's contract specification. This involves changing `'test-agent` to `"test-agent"` and `'allowed-var` to `"allowed-var"`.
+
+The implementation reveals an interesting hybrid approach to handling agent contracts. It seems to support both hash and struct-based contract representations, with internal type conversions between strings and symbols. This suggests the function is designed to be flexible in how agent contracts can be defined and accessed.
+
+The key challenge is reconciling the type expectations between the contract, test, and implementation. I'll need to modify the function to consistently handle either hash or struct representations while maintaining type integrity.
+
+The most straightforward solution appears to be adjusting the contract retrieval mechanism to work seamlessly with both hash and struct inputs, likely by adding a type-aware contract extraction method.
+
+The error message reveals a key insight: the current implementation strictly expects an `agent-contract` struct, which limits flexibility. I'll need to modify the function to handle hash-based contracts gracefully, potentially by adding a type-checking mechanism that can extract requirements from different contract representations.
+
+The contract's type signature suggests a need for careful type handling, especially given the discrepancy between expected string inputs and actual symbol usage in the test. This indicates an opportunity to make the contract more robust and adaptable.
+
+I'll focus on creating a flexible approach that can process both struct and hash-based agent contracts, ensuring the function remains versatile while maintaining its core validation logic.
+```
+
+Looking at the error, the issue is that the `check-variable-access` function is calling `agent-contract-requires` on a plain hash, but this function expects an `agent-contract` struct. The test is creating a plain hash instead of using the proper struct.
+
+I need to fix the function to handle both hash and struct formats for agent contracts, and also fix the contract to match the actual parameter types being used.
+
+#### -- Begin Patch --
+##### Update: ./src/interpreter/environment.rkt
+```diff
+                        [get-environment-chain (-> environment? (listof environment?))]
+                        [get-all-bindings (-> environment? (hash/c string? any/c))]
+-                        [check-variable-access (-> string? string? environment? boolean?)]
++                        [check-variable-access (-> any/c any/c environment? boolean?)]
+                        [merge-environments! (-> environment? environment? boolean? void?)]
+                        [with-extended-environment
+                         (-> environment? (listof string?) (listof any/c) (-> environment? any) any)]))
+```
+#### -- End Patch --
+
+#### -- Begin Patch --
+##### Update: ./src/interpreter/environment.rkt
+```diff
+ ;; @function{check-variable-access}
+ ;; @description{Checks if an agent has access to a variable based on contracts}
+ ;; @param[agent-name]{any/c} The name of the agent (symbol or string)
+ ;; @param[var-name]{any/c} The name of the variable (symbol or string)
+ ;; @param[env]{environment?} The environment to check in
+ ;; @returns{boolean?} #t if access is allowed, #f otherwise
+ (define (check-variable-access agent-name var-name env)
+   (define agent-contracts (lookup-variable "agent-contracts" env))
+   (define agent-contract (hash-ref agent-contracts agent-name #f))
+
+   ;; If no contract exists, allow access (backward compatibility)
+   (if (not agent-contract)
+       #t
+       ;; Otherwise check if the variable is in the agent's requires list
+-       (let ([requires (if (procedure? agent-contract)
+-                           (error "Invalid agent contract type")
+-                           (agent-contract-requires agent-contract))])
++       (let ([requires (cond
++                         [(procedure? agent-contract)
++                          (error "Invalid agent contract type")]
++                         [(hash? agent-contract)
++                          (hash-ref agent-contract 'requires '())]
++                         [else
++                          (agent-contract-requires agent-contract)])])
+         ;; Convert member results to proper boolean values
+         (or (and (member var-name requires) #t)
+             ;; Special variables are always accessible
+             (and (member var-name '(iteration_count total_tokens __eval_queue)) #t)))))
+```
+#### -- End Patch --
+
+### user >>>
+
