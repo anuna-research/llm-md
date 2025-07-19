@@ -9,8 +9,7 @@
          "models.rkt"
          "utils.rkt"
          racket/contract
-         racket/string
-         "../interpreter/utils.rkt")
+         racket/string)
 
 (provide custom-provider-configs
          (contract-out [register-custom-provider! (-> hash? (or/c symbol? #f))]

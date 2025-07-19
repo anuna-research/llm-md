@@ -27,7 +27,8 @@
          "agent-definitions.rkt"
          "constants.rkt"
          racket/exn
-         racket/hash)
+         racket/hash
+         net/url)
 
 (provide (contract-out [execute-agent-loop
                         (-> agent-loop-chain? any/c environment? procedure? (or/c symbol? any/c))]
@@ -35,6 +36,109 @@
                        [generate-variable-prompt (-> string? hash? hash? string? string?)]
                        [parse-variable-assignments (-> string? hash?)]
                        [update-environment-with-variables (-> hash? environment? void?)]))
+
+;; ===== Helper functions copied from agent-chain.rkt to avoid circular dependency =====
+
+;; @function{hash-try-ref}
+;; @description{Tries to retrieve a value from a hash table using either a symbol or string key}
+(define (hash-try-ref h key-sym key-str default)
+  (hash-ref h key-sym (hash-ref h key-str default)))
+
+;; @function{resolved-params->send-prompt-keywords}
+;; @description{Converts a parameters hash to keyword arguments for send-prompt}
+(define (resolved-params->send-prompt-keywords params-hash)
+  (define kws '())
+
+  ;; helper
+  (define (add kw key1 key2)
+    (define v (hash-try-ref params-hash key1 key2 #f))
+    (when v
+      (set! kws (append kws (list kw v)))))
+
+  (add '#:temperature 'temperature "temperature")
+  (add '#:max-tokens 'max_tokens "max_tokens")
+  (add '#:max-tokens 'max-tokens "max-tokens") ; alias
+
+  ;; any unknown parameters are only warned about
+  (hash-for-each
+   params-hash
+   (lambda (k v)
+     (define s
+       (if (symbol? k)
+           (symbol->string k)
+           k))
+     (unless (member s '("temperature" "max_tokens" "max-tokens"))
+       (log-warning "Agent parameter '~a' with value '~a' is not passed to send-prompt" k v))))
+
+  kws)
+
+;; ===== NEW FUNCTION: execute-agent-with-config =====
+;; This function contains the core logic for executing an agent call
+;; using a pre-resolved configuration hash.
+
+;; @function{execute-agent-with-config}
+;; @description{Executes a single agent using its resolved configuration hash.}
+(define (execute-agent-with-config agent-config input-str agent-name)
+  (let* ([agent-provider (hash-ref agent-config 'provider)]
+         [agent-model (hash-ref agent-config 'model)]
+         [parsed-model (if (and (string? agent-model) (string-prefix? agent-model "urn:llm:"))
+                           (llm-urn-model (parse-llm-urn agent-model))
+                           agent-model)]
+         [agent-system-prompt (hash-ref agent-config 'system)]
+         [agent-parameters (hash-ref agent-config 'parameters (make-hash))]
+         ;; Create a simple conversation from the input string for this single call
+         [base-conversation
+          (make-conversation (list (hash 'role "user" 'content (content->string input-str))) "")]
+         [display-conversation (make-conversation (conversation-messages base-conversation)
+                                                  agent-system-prompt)]
+         [agent-display-name (format "@~a" agent-name)]
+         ;; Map roles for the provider API
+         [provider-conversation
+          (let* ([llm-messages (map (lambda (msg)
+                                      (define role (hash-ref msg 'role))
+                                      (define new-role (if (equal? role "user") "user" "assistant"))
+                                      (if (equal? role new-role)
+                                          msg
+                                          (hash 'role new-role 'content (hash-ref msg 'content))))
+                                    (conversation-messages display-conversation))])
+            (make-conversation llm-messages agent-system-prompt))]
+         [param-keywords (resolved-params->send-prompt-keywords agent-parameters)])
+
+    (log-info "Sending prompt to agent: ~a (~a/~a) with effective params: ~s"
+              agent-name
+              agent-provider
+              parsed-model
+              agent-parameters)
+
+    ;; Convert agent parameters to a hash for manipulation
+    (define agent-params-hash (apply hash param-keywords))
+    (define default-params-hash (hash '#:model parsed-model))
+    (define final-params-hash
+      (hash-union default-params-hash
+                  agent-params-hash
+                  #:combine (lambda (default-val agent-val) agent-val)))
+
+    ;; Convert back to parallel lists for keyword-apply
+    (define final-params-pairs (hash->list final-params-hash))
+    (define final-kw-list (map car final-params-pairs))
+    (define final-val-list (map cdr final-params-pairs))
+
+    ;; Sort keywords as required by keyword-apply
+    (define sorted-kw-indices
+      (sort (range (length final-kw-list))
+            (lambda (i j) (keyword<? (list-ref final-kw-list i) (list-ref final-kw-list j)))))
+    (define sorted-kw-list (map (lambda (i) (list-ref final-kw-list i)) sorted-kw-indices))
+    (define sorted-val-list (map (lambda (i) (list-ref final-val-list i)) sorted-kw-indices))
+
+    ;; Call the provider via the send-prompt parameter
+    (let ([result (keyword-apply send-prompt
+                                 sorted-kw-list
+                                 sorted-val-list
+                                 (list agent-provider provider-conversation))])
+      ;; Return an updated conversation with the agent's response
+      (make-conversation (append (conversation-messages display-conversation)
+                                 (list (hash 'role agent-display-name 'content result)))
+                         agent-system-prompt))))
 
 ;; ===== Agent Variable Handling =====
 
@@ -197,6 +301,30 @@
        ;; 1.3 Initialize shared variables according to contracts
        (initialize-variables-from-contracts var-contracts loop-env-L)
 
+       ;; 1.4 Pre-resolve agent configurations for the loop
+       (define head-element (agent-loop-chain-head loop-ast))
+       (define tail-elements (agent-loop-chain-body loop-ast))
+       (define all-loop-elements (cons head-element tail-elements))
+
+       ;; Resolve each agent specification once using the parent environment
+       (define resolved-agent-configs (make-hash))
+       (for ([element all-loop-elements])
+         (define agent-ast (agent-element-agent element))
+         (define agent-name
+           (cond
+             [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
+             [(node-reference? agent-ast) (agent-id-name (node-reference-identifier agent-ast))]
+             [else "unknown"]))
+         (define agent-config (resolve-agent-specification agent-ast parent-env))
+         (when agent-config
+           (hash-set! resolved-agent-configs agent-name agent-config)
+           (log-debug "Agent loop: Pre-resolved agent '~a' with model '~a'"
+                      agent-name
+                      (hash-ref agent-config 'model "unknown"))))
+
+       (log-debug "Agent loop: Pre-resolved ~a agent configurations"
+                  (hash-count resolved-agent-configs))
+
        ;; 1.4 Set up auto-variables for tracking
        (define-variable! "iteration_count" 0 loop-env-L)
        (define-variable! "total_tokens" 0 loop-env-L)
@@ -261,13 +389,13 @@
          (log-debug "Created iteration environment Ik for k=~a" k)
 
          ;; i. Execute HEAD in `Ik` with contract-based variable passing.
-         (define head-element (agent-loop-chain-head loop-ast))
          (define head-agent (agent-element-agent head-element))
          (define head-agent-name
            (cond
              [(agent? head-agent) (agent-id-name (agent-identifier head-agent))]
              [(node-reference? head-agent) (agent-id-name (node-reference-identifier head-agent))]
              [else "unknown"]))
+         (define head-agent-config (hash-ref resolved-agent-configs head-agent-name #f))
 
          (log-debug "Loop iteration ~a - executing HEAD agent: ~a" k head-agent-name)
 
@@ -280,9 +408,10 @@
            (generate-variable-prompt head-agent-name head-variables agent-contracts current-input))
 
          ;; Execute HEAD agent with variable-based input
-         (define head-input-conv
-           (make-conversation (list (hash 'role "user" 'content head-prompt)) ""))
-         (define head-result-conv (exec-agent-element head-element head-input-conv iter-env-Ik))
+         (define head-result-conv
+           (if head-agent-config
+               (execute-agent-with-config head-agent-config head-prompt head-agent-name)
+               (exec-agent-element head-element head-prompt iter-env-Ik)))
 
          ;; Extract variable assignments from HEAD response
          (define head-response (hash-ref (last (conversation-messages head-result-conv)) 'content))
@@ -299,7 +428,6 @@
            (abort-current-continuation loop-prompt-tag 'terminated))
 
          ;; iii. Execute TAIL agents in `Ik`, using contract-based variable passing.
-         (define tail-elements (agent-loop-chain-body loop-ast))
          (define tail-responses '())
 
          ;; Execute each tail agent
@@ -310,21 +438,23 @@
                [(agent? tail-agent) (agent-id-name (agent-identifier tail-agent))]
                [(node-reference? tail-agent) (agent-id-name (node-reference-identifier tail-agent))]
                [else "unknown"]))
+           (define tail-agent-config (hash-ref resolved-agent-configs tail-agent-name #f))
 
            (log-debug "Loop iteration ~a - executing TAIL agent: ~a" k tail-agent-name)
 
-           ;; Extract variables required by TAIL agent
+           ;; Extract variables required by TAIL agent from the potentially updated environment
            (define tail-variables
              (extract-variables-for-agent tail-agent-name agent-contracts var-contracts iter-env-Ik))
 
-           ;; Generate prompt with variables
+           ;; Generate prompt with variables only (no base input)
            (define tail-prompt
-             (generate-variable-prompt tail-agent-name tail-variables agent-contracts current-input))
+             (generate-variable-prompt tail-agent-name tail-variables agent-contracts ""))
 
            ;; Execute TAIL agent with variable-based input
-           (define tail-input-conv
-             (make-conversation (list (hash 'role "user" 'content tail-prompt)) ""))
-           (define tail-result-conv (exec-agent-element tail-element tail-input-conv iter-env-Ik))
+           (define tail-result-conv
+             (if tail-agent-config
+                 (execute-agent-with-config tail-agent-config tail-prompt tail-agent-name)
+                 (exec-agent-element tail-element tail-prompt iter-env-Ik)))
 
            ;; Extract variable assignments from TAIL response
            (define tail-response (hash-ref (last (conversation-messages tail-result-conv)) 'content))

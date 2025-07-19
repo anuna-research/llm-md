@@ -90,7 +90,7 @@ Here's how I would improve this link representation and create a utility to fetc
              (hash-ref data 'context_length 0)
              (hash-ref data 'pricing null)
              (format "https://platform.openai.com/docs/models/~a" model-name)))
-          (begin
+          (begincode
             (displayln (format "Error: ~a" (first response)))
             (displayln (bytes->string/utf-8 (fourth response)))
             #f)))))

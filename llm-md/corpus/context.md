@@ -15,6 +15,8 @@ fix4 = "llm-md/corpus/fix4.md"
 fix5 = "agent-loop-fix.md"
 fix-7 = "llm-md/corpus/agent-loop-fix-1.md"
 agent-loop-fix-2 = "llm-md/corpus/agent-loop-fix-2.md"
+agent-loop-fix-3 = "llm-md/corpus/agent-loop-fix-3.md"
+dep-fix-1 = "llm-md/corpus/dep-fix-1.md"
 
 [src]
 
@@ -142,7 +144,8 @@ test-agent-chain-custom-provider = "tests/llms/test-agent-chain-custom-provider.
 test-provider-integration = "tests/llms/test-provider-integration.rkt"
 
 [tests.agents]
-haiku-user = "spec/haiku.md"
+joker = "spec/joker.md"
+critic = "spec/critic.md"
 haiku-agent = "spec/haiku-agent.md"
 
 [agents]

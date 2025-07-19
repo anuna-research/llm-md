@@ -1,8 +1,15 @@
 #lang racket
 
 (require racket/contract
+         net/http-client
+         net/url
          "environment.rkt"
          "types.rkt"
+         "utils.rkt"
+         "constants.rkt"
+         "agent-registry.rkt"
+         "../parser/ast.rkt"
+         "../parser/parser.rkt"
          "../llms/utils.rkt"
          "../llms/types.rkt"
          "../llms/api.rkt"
@@ -10,110 +17,459 @@
          "../logging.rkt")
 
 (provide (contract-out
-          [register-agent-from-context (-> hash? environment? void?)]
           [get-agent-definition (-> string? environment? (or/c hash? #f))]
-          [register-models-from-context (-> hash? environment? void?)]
+          [get-default-model-for-provider (-> symbol? string?)]
+          [get-default-system-message-for-model (-> symbol? string? environment? string?)]
           [apply-model-parameters-from-context
-           (-> hash? environment? (or/c string? #f) (or/c string? #f) (or/c string? #f) void?)]))
+           (-> hash? environment? (or/c string? #f) (or/c string? #f) (or/c string? #f) void?)]
+          [current-evaluator-proc (parameter/c (or/c #f procedure?))]
+          [current-get-agent-definition-proc (parameter/c (-> string? environment? (or/c hash? #f)))]
+          [resolve-agent-specification
+           (-> any/c environment? exact-nonnegative-integer? (or/c string? boolean?) hash?)]))
 
-;; Register agents from context TOML data
-(define (register-agent-from-context context-data env)
-  (log-debug "Registering agents from context")
+;; ===== Constants =====
 
-  ;; Check if we have an agents array in the context
-  (define agents-data (hash-ref context-data 'agents #f))
+(define MAX-AGENT-RESOLUTION-DEPTH 5)
 
-  (when agents-data
-    (log-debug "Found agents in context: ~a" agents-data)
+;; ===== Parameters for Testing =====
 
-    ;; Create the agents hash in the environment if it doesn't exist
-    (define agents-hash
-      (let ([existing (lookup-variable/default "agents" env #f)])
-        (if (and (hash? existing) (not (immutable? existing)))
-            existing ; Reuse if it's already a mutable hash
-            (let ([new-hash (make-hash)])
-              (define-variable! "agents" new-hash env) ; Define/overwrite with a mutable hash
-              new-hash))))
+;; Parameters allow tests to mock external dependencies
+(define current-evaluator-proc (make-parameter #f))
+(define current-get-agent-definition-proc (make-parameter get-agent-definition))
 
-    ;; Process each agent definition
-    (for ([agent-def agents-data])
-      (define name (hash-ref agent-def 'name #f))
-      (when name
-        (log-info "Registering agent: ~a" name)
+;; ===== Model and System Message Functions =====
 
-        ;; Check for provider_urn and parse it if present
-        (define provider-urn (hash-ref agent-def 'provider_urn #f))
-        (define-values (provider model)
-          (if (and provider-urn (string? provider-urn) (string-prefix? provider-urn "urn:llm:"))
-              (let ([parsed-urn (parse-llm-urn provider-urn)])
-                (values (symbol->string (llm-urn-provider parsed-urn)) (llm-urn-model parsed-urn)))
-              (values (hash-ref agent-def 'provider "anthropic")
-                      (hash-ref agent-def 'model "claude-3-opus-20240229"))))
+;; @function{get-default-model-for-provider}
+;; @description{Returns a default model name for a given LLM provider}
+;; @param[provider]{symbol?} The provider symbol (e.g., 'openai, 'anthropic)
+;; @returns{string?} A default model name for the provider
+(define (get-default-model-for-provider provider)
+  (case provider
+    [(openai) "gpt-4-turbo"]
+    [(anthropic) "claude-sonnet-4-20250514"]
+    [(google) "gemini-1.5-pro"]
+    [(mistral) "mistral-large"]
+    [else
+     (log-warning "Unknown provider: ~a, using anthropic's model as default" provider)
+     "claude-3-opus-20240229"]))
 
-        ;; Store the agent definition
-        (hash-set! agents-hash
-                   name
-                   (hash 'provider
-                         provider
-                         'model
-                         model
-                         'system_message
-                         (hash-ref agent-def 'system_message "You are a helpful assistant.")
-                         'parameters
-                         (hash-ref agent-def 'parameters (make-hash))))))))
+;; @function{get-default-system-message-for-model}
+;; @description{Returns a default system message for a given model}
+;; @param[provider]{symbol?} The provider symbol
+;; @param[model]{string?} The model name
+;; @param[env]{environment?} The environment for context
+;; @returns{string?} A default system message
+(define (get-default-system-message-for-model provider model env)
+  (let ([env-default (lookup-variable/default
+                      "system_message"
+                      env
+                      (lookup-variable/default "system" env "You are a helpful assistant."))])
+    (case provider
+      [(openai) "You are a helpful assistant powered by OpenAI."]
+      [(anthropic) "You are Claude, a helpful AI assistant created by Anthropic."]
+      [(google) "You are Gemini, a helpful AI assistant created by Google."]
+      [(mistral) "You are Mistral, a helpful AI assistant."]
+      [else env-default])))
+
+;; ===== URL and File Handling =====
+
+;; @function{fetch-url-content}
+;; @description{Fetches content from a URL and returns it as a string}
+;; @param[url-string]{string?} The URL to fetch
+;; @returns{(or/c string? #f)} The content of the URL as a string, or #f if fetching fails
+(define (fetch-url-content url-string)
+  (log-debug "Fetching URL: ~a" url-string)
+  (with-handlers ([exn:fail? (lambda (e)
+                               (log-error "Failed to fetch URL '~a': ~a" url-string (exn-message e))
+                               #f)])
+    (let* ([uri (string->url url-string)]
+           [port-no (url-port uri)]
+           [actual-port (if port-no
+                            (url-port uri)
+                            (if (equal? (url-scheme uri) "https") 443 80))])
+      (call-with-input-file* (lambda () (get-pure-port uri #:port actual-port)) port->string))))
+
+;; @function{is-url-string?}
+;; @description{Determines if a string is a URL}
+;; @param[s]{any/c} The value to check
+;; @returns{boolean?} #t if the string is a URL, #f otherwise
+(define (is-url-string? s)
+  (and (string? s) (or (string-prefix? s "http://") (string-prefix? s "https://"))))
+
+;; @function{is-file-path-string?}
+;; @description{Determines if a string is a file path that exists}
+;; @param[s]{any/c} The value to check
+;; @returns{boolean?} #t if the string is a file path that exists, #f otherwise
+(define (is-file-path-string? s)
+  (and (string? s)
+       (not (is-url-string? s))
+       (not (string-prefix? s "urn:llm:"))
+       (let ([resolved (resolve-file-path s)]) (and resolved (file-exists? resolved)))))
+
+;; ===== Agent Resolution =====
+
+;; ---------------------------------------------------------------------------
+;; resolve-llm-md-source
+;; ---------------------------------------------------------------------------
+;; Read a file/URL that contains an LLM-MD document, evaluate it (so that it
+;; can in turn register models, providers, …) and return an agent-config hash.
+;;
+;; NOTE:  Requires ‘parse-llm-md’  ‘evaluate-llm-md’  ‘fetch-url-content’
+;;        ‘resolve-file-path’  ‘make-environment’  and the env helpers that
+;;        already exist in the project.
+;; ---------------------------------------------------------------------------
+(define (resolve-llm-md-source source-string ; file path or URL
+                               parent-env ; environment we came from
+                               is-url? ; #t => URL  #f => file
+                               depth
+                               [input-str #f]) ; text provided to @input
+  (log-debug "Resolving LLM-MD source (~a) «~a» depth=~a"
+             (if is-url? "URL" "file")
+             source-string
+             depth)
+
+  ;; -- 1 --------------------------------------------------------------------
+  ;; fetch the raw text ------------------------------------------------------
+  (define content
+    (cond
+      [is-url? (fetch-url-content source-string)]
+      [else
+       (define p (resolve-file-path source-string))
+       (and p (file-exists? p) (with-input-from-file p port->string))]))
+
+  (unless content
+    (log-error "Could not read agent source: ~a" source-string)
+    #f)
+
+  ;; -- 2 --------------------------------------------------------------------
+  ;; parse it ----------------------------------------------------------------
+  (define-values (ast _start _end)
+    (with-handlers ([exn:fail? (λ (e)
+                                 (log-error "Failed to parse agent source «~a»: ~a"
+                                            source-string
+                                            (exn-message e))
+                                 (values #f #f #f))])
+      (with-input-from-string content (λ () (parse-llm-md (current-input-port))))))
+
+  ;; If parsing failed, ast will be #f. We must stop and return #f.
+  (if (not ast)
+      #f
+      ;; -- 3 --------------------------------------------------------------------
+      ;; Check if this LLM-MD file contains executable agent chains ---------------\
+      (let ([agent-messages (filter agent-message? (llm-md-file-messages ast))])
+
+        (if (not (null? agent-messages))
+            ;; This file contains executable agent chains - return nested chain config
+            (begin
+              (log-debug
+               "LLM-MD file contains ~a executable agent message(s), treating as nested chain"
+               (length agent-messages))
+              (hash 'nested-chain-file ast 'source source-string 'input input-str))
+
+            ;; This file only contains configuration - evaluate and extract config
+            (let* ([_ (log-debug
+                       "LLM-MD file contains only configuration, evaluating for agent config")]
+                   ;; -- 3a ---------------------------------------------------------------
+                   ;; evaluate it in a fresh child-environment -------------------------
+                   [sub-env (make-environment parent-env)] ; Inherit from parent
+                   [_ (when input-str
+                        (define-variable! "input" input-str sub-env))]
+                   [eval-proc (current-evaluator-proc)])
+              (unless eval-proc
+                (error 'resolve-llm-md-source "Evaluator procedure parameter is not set."))
+              (define-values (conv _populated)
+                (eval-proc ast sub-env #:input-content input-str)) ; keep conversation
+
+              ;; -- 4 --------------------------------------------------------------------
+              ;; extract data we need ----------------------------------------------------
+              (let* ([provider-str (lookup-variable/default
+                                    "llm-provider"
+                                    _populated
+                                    (lookup-variable/default "llm-provider" parent-env "anthropic"))]
+                     [provider (if (symbol? provider-str)
+                                   provider-str
+                                   (string->symbol provider-str))]
+                     [model-urn (lookup-variable "llm-model" _populated)]
+                     [model-id
+                      (cond
+                        [(and model-urn (string? model-urn) (string-prefix? model-urn "urn:llm:"))
+                         (let ([parsed-urn (parse-llm-urn model-urn)]) (llm-urn-model parsed-urn))]
+                        [else model-urn])]
+                     [base-system-msg
+                      (lookup-variable/default
+                       "system"
+                       _populated
+                       (lookup-variable/default "system" _populated "You are a helpful assistant."))]
+                     ;; Extract TOML data from the sub-environment's context
+                     [sub-toml-data (let ([contexts (filter context-message?
+                                                            (llm-md-file-messages ast))])
+                                      (if (and contexts (pair? contexts))
+                                          (context-message-toml-data (first contexts))
+                                          (make-hash)))]
+                     ;; Apply patch mode if enabled in agent's context or parent environment
+                     [system-msg
+                      (apply-patch-mode-if-enabled base-system-msg sub-toml-data parent-env)]
+                     [params (lookup-variable/default "parameters" _populated (make-hash))])
+
+                (unless model-id
+                  (log-error "Agent source «~a» does not define a model." source-string)
+                  #f)
+
+                ;; -- 5 --------------------------------------------------------------------
+                ;; build configuration hash -------------------------------------------------
+                (hash 'provider
+                      provider
+                      'model
+                      model-id
+                      'system
+                      system-msg
+                      'parameters
+                      params
+                      'conversation
+                      conv)))))))
 
 ;; Get an agent definition from the environment
 (define (get-agent-definition name env)
   (define agents-hash (lookup-variable "agents" env))
   (and agents-hash (hash-ref agents-hash name #f)))
 
-;; @function register-models-from-context
-;; @description Register model aliases and parameters from context TOML data
-;; @param context-data The TOML context data hash
-;; @param env The environment to update
-;; @return void
-(define (register-models-from-context context-data env)
-  (log-debug "Registering models from context")
+;; @function{resolve-agent-specification}
+;; @description{Resolves an agent specification to a concrete configuration}
+;; @param[spec]{any/c} The agent specification to resolve
+;; @param[env]{environment?} The environment in which to resolve the specification
+;; @param[depth]{exact-nonnegative-integer? = 0} The current resolution depth
+;; @param[input]{(or/c string? #f) = #f} Optional input string for context
+;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
+(define (resolve-agent-specification spec env [depth 0] [input #f])
+  (log-debug "Resolving agent specification: ~s (depth ~a) type: ~a"
+             spec
+             depth
+             (cond
+               [(agent? spec) 'agent]
+               [(node-reference? spec) 'node-reference]
+               [(agent-chain? spec) 'agent-chain]
+               [(agent-loop-chain? spec) 'agent-loop-chain]
+               [(string? spec) 'string]
+               [(terminator? spec) 'terminator]
+               [else 'unknown]))
 
-  ;; Process models array for aliases and parameters
-  (define models-array
-    (cond
-      [(hash-has-key? context-data 'models) (hash-ref context-data 'models)]
-      [(hash-has-key? context-data "models") (hash-ref context-data "models")]
-      [else '()]))
+  (cond
+    [(> depth MAX-AGENT-RESOLUTION-DEPTH)
+     (log-error "Maximum agent resolution depth (~a) exceeded for spec: ~s"
+                MAX-AGENT-RESOLUTION-DEPTH
+                spec)
+     #f]
+    ;; Add explicit handling for agent-loop-chain
+    [(agent-loop-chain? spec)
+     (log-debug "Found agent-loop-chain spec, should be handled at execute-agent-chain level")
+     (hash 'agent-loop-chain spec)]
+    [else
+     ;; Ensure fresh resolution for each specification - don't reuse previous state
+     (cond
+       [(agent? spec)
+        (let ([agent-name (agent-id-name (agent-identifier spec))])
+          (log-debug "Resolving agent struct with name: ~a" agent-name)
+          (resolve-agent-name agent-name env (+ depth 1) input))]
 
-  (when (and (list? models-array) (not (null? models-array)))
-    (log-debug "Processing 'models' array from context for aliases and specific parameters.")
-    (for ([model-def models-array])
-      (when (hash? model-def)
-        (with-handlers ([exn:fail?
-                         (lambda (e)
-                           (log-error "Error processing model definition from 'models' array: ~a"
-                                      (exn-message e)))])
-          (define model-alias-name (get-hash-value model-def "name" #f))
-          (define model-urn-val (get-hash-value model-def "urn" #f))
-          (define model-specific-params (get-hash-value model-def "parameters" #f))
+       [(node-reference? spec)
+        (let* ([var-name (agent-id-name (node-reference-identifier spec))]
+               ;; Use with-handlers to catch any circular reference errors
+               [var-value
+                (with-handlers ([exn:fail? (lambda (e)
+                                             (log-error "Error looking up variable '@~a': ~a"
+                                                        var-name
+                                                        (exn-message e))
+                                             #f)])
+                  (lookup-variable var-name env))])
+          (if var-value
+              (begin
+                (log-debug "Resolving agent from variable '@~a' which has value: ~s"
+                           var-name
+                           var-value)
+                (if (string? var-value)
+                    (resolve-agent-name var-value env (+ depth 1) input)
+                    (resolve-agent-specification var-value env (+ depth 1) input)))
+              (begin
+                (log-error "Variable '@~a' not found for agent specification." var-name)
+                #f)))]
 
-          (when (and model-alias-name model-urn-val)
-            (log-debug "Defining model alias in environment: ~a = ~s" model-alias-name model-urn-val)
-            (define-variable! model-alias-name model-urn-val env)
+       [(agent-chain? spec)
+        (log-debug "Found nested agent chain as spec: ~s" spec)
+        (hash 'nested-chain spec)]
 
-            (when (and (hash? model-specific-params)
-                       (not (hash-empty? model-specific-params))
-                       (regexp-match? #rx"^urn:llm:" model-urn-val))
-              (with-handlers ([exn:fail? (lambda (e)
-                                           (log-warning "Could not parse URN '~a': ~a"
-                                                        model-urn-val
-                                                        (exn-message e)))])
-                (let* ([parsed-urn (parse-llm-urn model-urn-val)]
-                       [model-id-for-params (llm-urn-model parsed-urn)])
-                  (unless (string=? model-id-for-params "")
-                    (log-info
-                     "Associating 'parameters' from 'models' array entry for alias '~a' with model ~s (URN ~s)"
-                     model-alias-name
-                     model-id-for-params
-                     model-urn-val)
-                    (set-model-parameters! model-id-for-params model-specific-params)))))))))))
+       ; Handle if spec is already a string
+       [(string? spec) (resolve-agent-name spec env (+ depth 1) input)]
+
+       [(terminator? spec)
+        (log-debug "Found terminator spec.")
+        #f]
+
+       [else
+        (log-warning "Unsupported agent specification type: ~s" spec)
+        #f])]))
+
+;; @function{resolve-agent-name}
+;; @description{Resolves an agent name (string) to a configuration}
+;; @param[name]{string?} The agent name to resolve
+;; @param[env]{environment?} The environment in which to resolve the name
+;; @param[depth]{exact-nonnegative-integer?} The current resolution depth
+;; @param[input-str]{(or/c string? #f)} Optional input string
+;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
+(define (resolve-agent-name name env depth [input-str #f])
+  (log-debug "resolve-agent-name called with name=~a, depth=~a" name depth)
+
+  ;; Check for excessive recursion depth (indicates circular references)
+  (when (> depth MAX-AGENT-RESOLUTION-DEPTH)
+    (log-error "Maximum agent resolution depth (~a) exceeded for agent: ~a"
+               MAX-AGENT-RESOLUTION-DEPTH
+               name)
+    (error 'resolve-agent-name "Circular reference or excessive depth for agent: ~a" name))
+
+  (cond
+    ;; Case 0: "user" agent signifies human input. It doesn't resolve to an LLM config.
+    ;; Returning #f will cause execute-agent-element to pass the input through.
+    [(string=? name "user")
+     (log-debug "Resolving 'user' agent as pass-through (depth ~a)" depth)
+     #f]
+
+    ;; Case 1: spec is "assistant" or empty string (default agent from main context)
+    [(or (string=? name "") (string=? name "assistant"))
+     (log-debug "Resolving to default 'assistant' agent (depth ~a)" depth)
+     (let* ([main-provider-str (lookup-variable/default "llm-provider" env "anthropic")]
+            [main-provider (if (string? main-provider-str)
+                               (string->symbol main-provider-str)
+                               main-provider-str)]
+            [main-model (lookup-variable/default "llm-model" env #f)]
+            [base-system-message
+             (lookup-variable/default
+              "system"
+              env
+              (lookup-variable/default "system" env "You are a helpful assistant."))]
+            ;; Check if patch mode is enabled in environment
+            [patch-enabled? (lookup-variable/default "patch" env #f)]
+            [main-system-message (if patch-enabled?
+                                     (string-append base-system-message "\n\n" patch-mode-directive)
+                                     base-system-message)]
+            [main-parameters (lookup-variable/default "parameters" env (make-hash))])
+       (hash 'provider
+             main-provider
+             'model
+             (or main-model (get-default-model-for-provider main-provider))
+             'system
+             main-system-message
+             'parameters
+             main-parameters))]
+
+    ;; Case 2: spec is an LLM-MD URN (string)
+    [(string-prefix? name "urn:llm:")
+     (log-debug "Attempting to resolve URN: ~a (depth ~a)" name depth)
+     (with-handlers ([exn:fail? (lambda (e)
+                                  (log-error "Failed to parse URN '~a': ~a" name (exn-message e))
+                                  #f)])
+       (let* ([parsed-urn (parse-llm-urn name)]
+              [provider (llm-urn-provider parsed-urn)]
+              [model (llm-urn-model parsed-urn)]
+              [base-system-msg (get-default-system-message-for-model provider model env)]
+              ;; Check if patch mode is enabled in environment
+              [patch-enabled? (lookup-variable/default "patch" env #f)]
+              [final-system-msg (if patch-enabled?
+                                    (string-append base-system-msg "\n\n" patch-mode-directive)
+                                    base-system-msg)])
+         (if (and provider model (not (string=? model "")))
+             (begin
+               (log-debug "Resolved agent from URN: ~a" name)
+               (hash 'provider
+                     provider
+                     'model
+                     model
+                     'system
+                     final-system-msg
+                     'parameters
+                     (make-hash)))
+             (begin
+               (log-error "Invalid URN for agent (missing model): ~a" name)
+               #f))))]
+
+    ;; Case 3: Agent name is explicitly defined in context (e.g., from [[agents]] table)
+    [else
+     (let ([agent-def ((current-get-agent-definition-proc) name env)])
+       (cond
+         [agent-def
+          (log-debug "Resolved agent '~a' from context definition (depth ~a)" name depth)
+          (let* ([provider-val (hash-ref agent-def 'provider)]
+                 [base-system-msg (hash-ref agent-def 'system "Default system prompt.")]
+                 ;; Check if patch mode is enabled in the agent definition or environment
+                 [patch-enabled? (or (hash-ref agent-def 'patch #f)
+                                     (lookup-variable/default "patch" env #f))]
+                 [final-system-msg (if patch-enabled?
+                                       (string-append base-system-msg "\n\n" patch-mode-directive)
+                                       base-system-msg)]
+                 [final-hash (hash 'provider
+                                   (if (string? provider-val)
+                                       (string->symbol provider-val)
+                                       provider-val)
+                                   'model
+                                   (hash-ref agent-def 'model)
+                                   'system
+                                   final-system-msg
+                                   'parameters
+                                   (hash-ref agent-def 'parameters (make-hash)))])
+            final-hash)]
+
+         ;; Case 3.5: Agent name is a variable in the environment
+         [(lookup-variable name env)
+          =>
+          (lambda (var-value)
+            (cond
+              [(string? var-value)
+               (log-debug "Resolving agent '~a' from environment variable with value: ~s (depth ~a)"
+                          name
+                          var-value
+                          depth)
+               ;; Increment depth to detect circular references
+               (resolve-agent-name var-value env (+ depth 1) input-str)]
+              [else
+               (log-debug "Environment variable '~a' is not a string: ~s" name var-value)
+               #f]))]
+
+         ;; Case 4: spec is a URL string
+         [(is-url-string? name)
+          (log-debug "Attempting to resolve agent from URL: ~a (depth ~a)" name depth)
+          (resolve-llm-md-source name env #t depth input-str)]
+
+         ;; Case 5: spec is a file path string
+         [(is-file-path-string? name)
+          (log-debug "Attempting to resolve agent from file path: ~a (depth ~a)" name depth)
+          (resolve-llm-md-source name env #f depth input-str)]
+
+         ;; Case 6: Fallback - treat 'name' as a model ID using default provider
+         [else
+          (log-warning
+           "Agent specification '~s' (depth ~a) not found as defined agent, URN, file, or URL. Treating as model name."
+           name
+           depth)
+          (let* ([default-provider-str (lookup-variable/default "llm-provider" env "anthropic")]
+                 [default-provider (if (string? default-provider-str)
+                                       (string->symbol default-provider-str)
+                                       default-provider-str)]
+                 [base-system-msg
+                  (lookup-variable/default
+                   "system"
+                   env
+                   (lookup-variable/default "system" env "You are a helpful assistant."))]
+                 ;; Check if patch mode is enabled in environment
+                 [patch-enabled? (lookup-variable/default "patch" env #f)]
+                 [final-system-msg (if patch-enabled?
+                                       (string-append base-system-msg "\n\n" patch-mode-directive)
+                                       base-system-msg)])
+            (hash 'provider
+                  default-provider
+                  'model
+                  name ; Treat the name as the model ID
+                  'system
+                  final-system-msg
+                  'parameters
+                  (make-hash)))]))]))
 
 ;; @function apply-model-parameters-from-context
 ;; @description Apply top-level parameters to models based on context and CLI settings

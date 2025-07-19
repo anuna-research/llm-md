@@ -3,17 +3,23 @@
 (require racket/contract
          racket/match
          racket/exn
+         racket/string
          net/base64
+         uri-old
+         "../llms/types.rkt"
          "../logging.rkt"
          "types.rkt"
+         "constants.rkt"
          "environment.rkt"
-         "../parser/ast.rkt")
+         "../parser/ast.rkt"
+         "../parser/parser.rkt")
 
 ;; Provide utilities with proper contracts
 (provide with-profiling
          format-mixed-content
          current-root-directory
          resolve-file-path
+         apply-patch-mode-if-enabled
          get-hash-value
          (contract-out [format-error-message (-> (or/c exn? string?) boolean? string?)]
                        [display-error (-> (or/c exn? string?) boolean? void?)]
@@ -38,6 +44,21 @@
 
 ;; Parameter for current root directory (defaults to current directory)
 (define current-root-directory (make-parameter (current-directory)))
+
+;; ===== Helper Functions =====
+
+;; @function{apply-patch-mode-if-enabled}
+;; @description{Applies patch mode directive if enabled in TOML data or environment}
+;; @param[base-system-msg]{string?} The base system message
+;; @param[toml-data]{hash?} TOML configuration data
+;; @param[env]{environment?} The environment to check
+;; @returns{string?} The system message with patch directive if enabled
+(define (apply-patch-mode-if-enabled base-system-msg toml-data env)
+  (let* ([patch-enabled-in-toml? (or (hash-ref toml-data 'patch #f) (hash-ref toml-data "patch" #f))]
+         [patch-enabled-in-env? (lookup-variable/default "patch" env #f)])
+    (if (or patch-enabled-in-toml? patch-enabled-in-env?)
+        (string-append base-system-msg "\n\n" patch-mode-directive)
+        base-system-msg)))
 
 ;; Helper function to safely get a value from a hash with either string or symbol keys
 (define (get-hash-value hash key default)
