@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y \
 
 # Update and install packages in one layer
 RUN raco pkg update -a && \
-    raco pkg install --auto --no-docs
+    raco pkg install --auto --no-docs .
 
 # Copy the rest of the application
 COPY . .
