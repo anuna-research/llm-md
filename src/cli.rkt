@@ -15,6 +15,7 @@
          racket/date
          json
          net/url
+         rsound
          "./logging.rkt"
          "./parser/parser.rkt"
          "./parser/ast.rkt"
@@ -55,6 +56,23 @@
           [validate-llm-md (-> path-string? boolean?)]
           [extract-prompt-from-llm-md (-> path-string? void?)]
           [create-bug-report (-> path-string? string? void?)]))
+
+;; @function play-completion-sound
+;; @description Plays a pleasant completion sound when evaluation finishes
+;; @return [void?]
+(define (play-completion-sound)
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-debug "Could not play completion sound: ~a" (exn-message e)))])
+    ;; Create a pleasant two-tone alert sound (C major chord progression)
+    (define sound1 (make-tone 523 0.3 5000))   ; C5 note, 0.1 seconds
+    (define sound2 (make-tone 659 0.3 5000))   ; E5 note, 0.1 seconds  
+    (define sound3 (make-tone 784 0.3 5000))   ; G5 note, 0.1 seconds
+    ;; Sequence the tones with small pauses
+    (play sound1)
+    (sleep 0.12)
+    (play sound2)
+    (sleep 0.12)
+    (play sound3)))
 
 ;; @function validate-llm-md
 ;; @description Validates the syntax of an LLM-MD file without executing it
@@ -702,14 +720,17 @@
 
          ;; Append to input file by default unless disabled
          (when (and append-to-input? (not output-path))
-           (log-info "Appending assistant response to: ~a" file-path)
-           (with-output-to-file file-path
-                                #:exists 'append
-                                (λ ()
-                                  (display (format-new-assistant-responses
-                                            initial-conv
-                                            updated-conv
-                                            effective-show-cost?))))))))))
+         (log-info "Appending assistant response to: ~a" file-path)
+         (with-output-to-file file-path
+         #:exists 'append
+         (λ ()
+         (display (format-new-assistant-responses
+         initial-conv
+         updated-conv
+         effective-show-cost?)))))
+          
+          ;; Play completion sound
+          (play-completion-sound))))))
 
 ;; Display help message with command usage information
 (define (show-usage)
