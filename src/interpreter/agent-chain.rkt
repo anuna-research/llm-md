@@ -68,27 +68,36 @@ resolving agent specifications, and executing individual agent elements.
 ;; @returns{list?} A list of keyword arguments for send-prompt
 (define (resolved-params->send-prompt-keywords params-hash)
   (define kws '())
+  (define custom-params (make-hash))
 
-  ;; helper
+  ;; helper for standard parameters
   (define (add kw key1 key2)
     (define v (hash-try-ref params-hash key1 key2 #f))
     (when v
       (set! kws (append kws (list kw v)))))
 
+  ;; Add standard parameters
   (add '#:temperature 'temperature "temperature")
   (add '#:max-tokens 'max_tokens "max_tokens")
   (add '#:max-tokens 'max-tokens "max-tokens") ; alias
 
-  ;; any unknown parameters are only warned about – unchanged code
-  (hash-for-each
-   params-hash
-   (lambda (k v)
-     (define s
-       (if (symbol? k)
-           (symbol->string k)
-           k))
-     (unless (member s '("temperature" "max_tokens" "max-tokens"))
-       (log-warning "Agent parameter '~a' with value '~a' is not passed to send-prompt" k v))))
+  ;; Collect all non-standard parameters into custom-params hash
+  (hash-for-each params-hash
+                 (lambda (k v)
+                   (define key-str
+                     (if (symbol? k)
+                         (symbol->string k)
+                         k))
+                   (define key-sym
+                     (if (string? k)
+                         (string->symbol k)
+                         k))
+                   (unless (member key-str '("temperature" "max_tokens" "max-tokens"))
+                     (hash-set! custom-params key-sym v))))
+
+  ;; Add custom parameters if any exist
+  (unless (hash-empty? custom-params)
+    (set! kws (append kws (list '#:custom-params custom-params))))
 
   kws)
 
@@ -694,6 +703,7 @@ resolving agent specifications, and executing individual agent elements.
                             #:model [model #f]
                             #:temperature [temperature #f]
                             #:max-tokens [max-tokens #f]
+                            #:custom-params [custom-params #f]
                             . rest)
     (format "Response from ~a using model ~a" provider model))
 

@@ -40,13 +40,15 @@
                              (#:model string?
                                       #:streaming? boolean?
                                       #:temperature (or/c #f (real-in 0 1))
-                                      #:max-tokens (or/c #f exact-positive-integer?))
+                                      #:max-tokens (or/c #f exact-positive-integer?)
+                                      #:custom-params (or/c #f hash?))
                              (or/c string? async-channel?))]
                        [send-prompt/stream
                         (->* ((or/c symbol? llm-urn?) conversation?)
                              (#:model string?
                                       #:temperature (or/c #f (real-in 0 1))
-                                      #:max-tokens (or/c #f exact-positive-integer?))
+                                      #:max-tokens (or/c #f exact-positive-integer?)
+                                      #:custom-params (or/c #f hash?))
                              async-channel?)]
                        [format-provider-error (-> symbol? any/c provider-error?)]
                        [parse-streaming-response (-> input-port? symbol? async-channel? void?)]
@@ -216,18 +218,21 @@
 ;; @param streaming? Whether to use streaming mode if supported
 ;; @param temperature Temperature parameter (0-1)
 ;; @param max-tokens Maximum tokens to generate
+;; @param custom-params Additional custom parameters (hash)
 ;; @return Provider response (string or async-channel)
 (define/contract (send-prompt provider-or-urn
                               conv
                               #:model [model #f]
                               #:streaming? [streaming? #f]
                               #:temperature [temperature #f]
-                              #:max-tokens [max-tokens #f])
+                              #:max-tokens [max-tokens #f]
+                              #:custom-params [custom-params #f])
   (->* ((or/c symbol? llm-urn?) conversation?)
        (#:model string?
                 #:streaming? boolean?
                 #:temperature (or/c #f (real-in 0 1))
-                #:max-tokens (or/c #f exact-positive-integer?))
+                #:max-tokens (or/c #f exact-positive-integer?)
+                #:custom-params (or/c #f hash?))
        (or/c string? async-channel?))
 
   ;; Extract model parameters before proceeding
@@ -244,8 +249,46 @@
 
   ;; Get model parameters and merge with provided parameters
   (define model-params (and effective-model (get-model-parameters effective-model)))
+
+  ;; Merge all custom parameters
+  (define all-custom-params
+    (let ([base-params (or custom-params (make-hash))]
+          [model-custom-params (if (and model-params (hash? model-params))
+                                   (filter-map (λ (key)
+                                                 (if (member key '(temperature max_tokens))
+                                                     #f ; Skip these as they're handled separately
+                                                     (cons key (hash-ref model-params key))))
+                                               (hash-keys model-params))
+                                   '())])
+      (for ([pair model-custom-params])
+        (unless (hash-has-key? base-params (car pair))
+          (hash-set! base-params (car pair) (cdr pair))))
+      base-params))
+
+  ;; Check for thinking parameter to handle Anthropic constraints
+  (define thinking-enabled?
+    (and (hash-has-key? all-custom-params 'thinking)
+         (hash? (hash-ref all-custom-params 'thinking))
+         (hash-ref (hash-ref all-custom-params 'thinking) 'enabled #f)))
+
   (define final-temperature
-    (or temperature (and model-params (hash-ref model-params 'temperature 0.8))))
+    (cond
+      ;; For Anthropic with thinking enabled, temperature must be 1 if set
+      [(and (eq? provider-sym 'anthropic) thinking-enabled? temperature)
+       (if (= temperature 1.0)
+           1.0
+           (begin
+             (log-warning
+              "Anthropic with thinking enabled requires temperature=1, but ~a was provided. Using 1.0"
+              temperature)
+             1.0))]
+      ;; For Anthropic with thinking enabled but no explicit temperature, use 1.0
+      [(and (eq? provider-sym 'anthropic) thinking-enabled?) 1.0]
+      ;; For Anthropic without thinking, don't set temperature to avoid API errors
+      [(eq? provider-sym 'anthropic) #f]
+      ;; For other providers, use provided or default temperature
+      [else (or temperature (and model-params (hash-ref model-params 'temperature 0.8)))]))
+
   (define final-max-tokens
     (or max-tokens
         (and model-params (hash-ref model-params 'max_tokens 4000))
@@ -348,6 +391,12 @@
         ;; Always set max_tokens since it's required by most providers
         (log-debug "Setting max_tokens from parameter to: ~a" final-max-tokens)
         (hash-set! request-data 'max_tokens final-max-tokens)
+
+        ;; Apply custom parameters
+        (when (and all-custom-params (not (hash-empty? all-custom-params)))
+          (log-debug "Applying custom parameters: ~a" (hash-keys all-custom-params))
+          (for ([(key value) (in-hash all-custom-params)])
+            (hash-set! request-data key value)))
 
         ;; Add streaming flag if supported and requested
         (when (and streaming? (provider-config-supports-streaming? config))
@@ -466,23 +515,27 @@
 ;; @param model Optional model override
 ;; @param temperature Temperature parameter (0-1)
 ;; @param max-tokens Maximum tokens to generate
+;; @param custom-params Additional custom parameters (hash)
 ;; @return Async channel with response chunks
 (define/contract (send-prompt/stream provider-or-urn
                                      conv
                                      #:model [model #f]
                                      #:temperature [temperature #f]
-                                     #:max-tokens [max-tokens #f])
+                                     #:max-tokens [max-tokens #f]
+                                     #:custom-params [custom-params #f])
   (->* ((or/c symbol? llm-urn?) conversation?)
        (#:model string?
                 #:temperature (or/c #f (real-in 0 1))
-                #:max-tokens (or/c #f exact-positive-integer?))
+                #:max-tokens (or/c #f exact-positive-integer?)
+                #:custom-params (or/c #f hash?))
        async-channel?)
   (send-prompt provider-or-urn
                conv
                #:model model
                #:streaming? #t
                #:temperature temperature
-               #:max-tokens max-tokens))
+               #:max-tokens max-tokens
+               #:custom-params custom-params))
 
 ;; @function extract-cost-metadata
 ;; @description Extracts cost and performance metadata from LLM API response
