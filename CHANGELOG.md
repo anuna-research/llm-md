@@ -1,4 +1,59 @@
 # Changelog
+## 0.1.0-alpha.56 - 2025-07-23
+
+### Added
+- MCP (Model Context Protocol) module (#13)
+- Report subcommand for generating reports (#51)
+- Show-cost option to display token costs (#32)
+
+### Fixed
+- Parameter handling in various contexts
+- Escape path, variable and URI in escaped text
+- Format response issues
+- Update and improve test coverage
+
+## 0.1.0-alpha.55 - 2025-07-15
+
+### Added
+- Agent-registry module for better agent management
+- Agent-contracts for improved type safety
+- Execute-agent-loop with continuations
+- Eval! and agent-loop syntax support
+- Patch integration tests
+
+### Changed
+- Refactor patch command to be idempotent with improved reversions
+- Refactor agent-chain, agent-loop, and agent-definitions modules
+- Improve handling of agent contracts
+- Update OpenAI models list
+- Split agent-chain into separate modules for better organization
+
+### Fixed
+- Agents use correct LLM in agent loop
+- Agent loop appends response with correct agent name
+- Loop iteration budget handling
+- Use 'system' not 'system_message' in agent configuration
+- Custom model parameter handling
+- Various agent-chain test fixes
+
+## 0.1.0-alpha.54 - 2025-07-08
+
+### Added
+- Prompt subcommand to interpret llm-md files and output to stdout (#50)
+- Agent loop contracts and documentation
+- Agent loop diagram and semantics documentation
+- Tests for prompt subcommand and agent contracts
+
+### Fixed
+- Agent and variable contracts in agent-loop
+- Agent name display in agent-loop
+- Agent-loop test fixes
+- Source code test updates
+
+### Changed
+- Update README documentation
+- Add specification agents for testing
+
 ## 0.1.0-alpha.53 - 2025-07-03
 
 ### Fixed
