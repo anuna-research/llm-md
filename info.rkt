@@ -6,4 +6,5 @@
 (define scribblings '(("scribblings/index.scrbl" ())))
 (define license 'Apache-2.0)
 (define pkg-authors '("Anuna Research"))
-(define deps '("rackunit" "html-parsing" "sxml" "http" "parser-tools-lib" "toml" "uri-old" "goblins" "rsound"))
+(define deps
+  '("rackunit" "html-parsing" "sxml" "http" "parser-tools-lib" "toml" "uri-old" "goblins" "rsound"))
