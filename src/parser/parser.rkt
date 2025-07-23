@@ -574,11 +574,12 @@
                    [(SHELL-COMMAND-SEPARATOR VARIABLE-NAME) (shell-command #f (format "@~a" $2))])
     (remaining-text [(shell-token) $1] [(shell-token remaining-text) (string-append $1 $2)])
     (escaped-text-token [(TEXT) $1]
-                        [(PATH) $1]
-                        [(URI) $1]
-                        [(VARIABLE-NAME) $1]
-                        [(EQUALS) "="]
                         [(NEWLINE) "\n"]
+                        ;; Within escaped text, treat all tokens as literal text
+                        [(PATH) (format "~a" $1)]
+                        [(URI) (format "~a" $1)]
+                        [(VARIABLE-NAME) (format "@~a" $1)]
+                        [(EQUALS) "="]
                         [(STRING-DELIMITER) "\""]
                         [(LEFT-PAREN) "("]
                         [(RIGHT-PAREN) ")"]

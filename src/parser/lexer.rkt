@@ -88,9 +88,7 @@
  [uri
   (:: uri-scheme
       ":"
-      (:or (:: "//"
-               (:* (:: (:~ #\)))) ; Match anything except closing paren
-               (:* uri-pchar))
+      (:or (:: "//" (:* (:: (:~ (:or #\) #\newline #\return #\` #\space #\tab)))) (:* uri-pchar))
            uri-path-absolute
            uri-path-rootless
            uri-path-empty))]
