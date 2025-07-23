@@ -52,7 +52,8 @@
           [format-assistant-response (->* (conversation?) (boolean?) string?)]
           [format-new-assistant-responses (->* (conversation? conversation?) (boolean?) string?)]
           [validate-llm-md (-> path-string? boolean?)]
-          [extract-prompt-from-llm-md (-> path-string? void?)]))
+          [extract-prompt-from-llm-md (-> path-string? void?)]
+          [create-bug-report (-> path-string? string? void?)]))
 
 ;; @function validate-llm-md
 ;; @description Validates the syntax of an LLM-MD file without executing it
@@ -114,6 +115,132 @@
 
          ;; Output the conversation as JSON to stdout
          (displayln (jsexpr->string json-obj)))))))
+
+;; @function create-bug-report
+;; @description Creates a bug report snapshot with an llm-md file and all its dependencies
+;; @param file-path [path-string?] Path to the LLM-MD file
+;; @param issue-description [string?] User's description of the issue
+;; @return [void?] Creates report folder in ~/.llm-md/reports
+(define/contract (create-bug-report file-path issue-description)
+  (-> path-string? string? void?)
+  (unless (file-exists? file-path)
+    (raise-user-error 'create-bug-report "File does not exist: ~a" file-path))
+
+  (log-info "Creating bug report for: ~a" file-path)
+  (log-info "Issue description: ~a" issue-description)
+
+  ;; Create reports directory if it doesn't exist
+  (define reports-dir (build-path (find-system-path 'home-dir) ".llm-md" "reports"))
+  (make-directory* reports-dir)
+
+  ;; Generate timestamp-based folder name
+  (define timestamp (current-seconds))
+  (define timestamp-str (number->string timestamp))
+  (define sanitized-description (regexp-replace* #rx"[^a-zA-Z0-9_-]" issue-description "-"))
+  (define report-folder-name (format "~a-~a" timestamp-str sanitized-description))
+  (define report-dir (build-path reports-dir report-folder-name))
+
+  (make-directory* report-dir)
+  (log-info "Created report directory: ~a" report-dir)
+
+  ;; Copy the main llm-md file
+  (define main-file-name (file-name-from-path file-path))
+  (define main-dest (build-path report-dir main-file-name))
+  (copy-file file-path main-dest)
+
+  ;; Parse the file to collect dependencies
+  (define dependencies (collect-file-dependencies file-path))
+
+  ;; Copy all dependency files
+  (for ([dep dependencies])
+    (when (file-exists? dep)
+      (define rel-path
+        (with-handlers ([exn:fail? (λ (e) #f)])
+          (find-relative-path (current-directory) dep)))
+      (define dest-path
+        (build-path report-dir
+                    "deps"
+                    (if rel-path
+                        rel-path
+                        (file-name-from-path dep))))
+      (make-directory* (path-only dest-path))
+      (copy-file dep dest-path)
+      (log-info "Copied dependency: ~a" dep)))
+
+  ;; Create a report metadata file
+  (define metadata
+    (hash 'timestamp
+          timestamp
+          'file
+          file-path
+          'issue
+          issue-description
+          'dependencies
+          dependencies
+          'llm-md-version
+          current-version))
+
+  (define metadata-file (build-path report-dir "report-metadata.json"))
+  (with-output-to-file metadata-file (λ () (displayln (jsexpr->string metadata #:indent 2))))
+
+  (log-info "Bug report created successfully at: ~a" report-dir))
+
+;; @function collect-file-dependencies
+;; @description Collects all file dependencies of an llm-md file
+;; @param file-path [path-string?] Path to the LLM-MD file
+;; @return [list?] List of dependency file paths
+(define/contract (collect-file-dependencies file-path)
+  (-> path-string? (listof path-string?))
+  (define dependencies '())
+
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-error "Error collecting dependencies: ~a" (exn-message e))
+                               dependencies)])
+    (with-input-from-file
+     file-path
+     (λ ()
+       (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
+         ;; Create initial environment for dependency tracking
+         (define initial-env (make-environment))
+
+         ;; Evaluate to discover dependencies
+         (define-values (conversation populated-env)
+           (evaluate-llm-md ast initial-env #:include-last-message? #f))
+
+         ;; Extract file paths from environment variables
+         (define env-vars (environment-bindings populated-env))
+         (for ([var-name (hash-keys env-vars)])
+           (define var-value (hash-ref env-vars var-name))
+           (when (and (string? var-value) (file-exists? var-value))
+             (set! dependencies (cons var-value dependencies))))
+
+         ;; Also scan the file content for file references
+         (with-input-from-file file-path
+                               (λ ()
+                                 (define file-content (port->string (current-input-port)))
+                                 (define possible-files (extract-file-references file-content))
+                                 (set! dependencies (append possible-files dependencies))))
+
+         ;; Remove duplicates and return
+         (remove-duplicates dependencies))))))
+
+;; @function extract-file-references
+;; @description Extracts file references from text content
+;; @param content [string?] Text content to search
+;; @return [list?] List of valid file paths found in content
+(define/contract (extract-file-references content)
+  (-> string? (listof path-string?))
+  (define file-refs '())
+  ;; Look for common file patterns and paths
+  (define patterns
+    (list #rx"\\./[^\\s\"'<>|*?]+\\.[a-zA-Z0-9]+" ; Relative paths with extensions
+          #rx"/[^\\s\"'<>|*?]+\\.[a-zA-Z0-9]+")) ; Absolute paths with extensions
+  (for ([pattern patterns])
+    (define matches (regexp-match* pattern content))
+    (for ([match matches])
+      (when (file-exists? match)
+        (set! file-refs (cons match file-refs)))))
+  file-refs)
 
 ;; Function to check for updates
 (define (check-for-updates [silent? #f])
@@ -598,6 +725,7 @@
   (displayln "  apply     Apply changes to a text file from an assistant's response")
   (displayln "  patch     Alias for 'apply'")
   (displayln "  revert    Revert code changes previously applied with 'apply'")
+  (displayln "  report    Create bug report snapshot with file and dependencies")
   (displayln "  update    Update to the latest version")
   (displayln "  version   Display the current version")
   (displayln "  help      Show this help message")
@@ -631,6 +759,7 @@
   (displayln "  llm-md create context ./src/files   Generate context from directory structure")
   (displayln "  llm-md file.md --last-messages=4   Process only the last 4 messages")
   (displayln "  llm-md file.md --tail=10           Process only the last 10 messages")
+  (displayln "  llm-md report file.md 'parser error'   Create bug report with issue description")
   (displayln "")
   (displayln "For backward compatibility, flags like -p/--parse are still supported:")
   (displayln "  llm-md -p file.md                Same as 'parse file.md'")
@@ -771,6 +900,7 @@
                                       "apply"
                                       "patch"
                                       "revert"
+                                      "report"
                                       "version"
                                       "update")))
                (set! command (string->symbol arg))
@@ -862,7 +992,7 @@
      (exit 0)]
 
     ;; Ensure we have an input file for commands that need it
-    [(and (member command '(parse evaluate run prompt validate)) (not input-file))
+    [(and (member command '(parse evaluate run prompt validate report)) (not input-file))
      (log-error "Error: Input file is required for this command")
      (exit 1)])
 
@@ -927,6 +1057,15 @@
               (if (> failed 0)
                   (exit 1)
                   (exit 0))))]
+       [(report)
+        (unless input-file
+          (log-error "Input file is required for report command")
+          (exit 1))
+        (unless (pair? remaining-args)
+          (log-error
+           "Issue description is required for report command. Usage: llm-md report <file> <description>")
+          (exit 1))
+        (create-bug-report input-file (string-join remaining-args " "))]
        [(validate)
         (when (validate-llm-md input-file)
           (exit 0))
