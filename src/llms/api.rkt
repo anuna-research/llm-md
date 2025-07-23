@@ -27,10 +27,14 @@
 ;; Parameter to hold the last cost metadata for the current request
 (define current-cost-metadata (make-parameter #f))
 
+;; Parameter to hold cumulative session cost
+(define cumulative-session-cost (make-parameter 0.0))
+
 (provide (contract-out (struct conversation ([messages (listof hash?)] [system-message string?]))
                        [make-conversation (-> (listof hash?) string? conversation?)]
                        [current-send-prompt-proc (parameter/c (or/c #f procedure?))]
                        [current-cost-metadata (parameter/c (or/c #f hash?))]
+                       [cumulative-session-cost (parameter/c number?)]
                        [send-prompt
                         (->* ((or/c symbol? llm-urn?) conversation?)
                              (#:model string?
@@ -510,6 +514,13 @@
   (define output-cost-usd (/ (* output-tokens output-cost-per-1k) 1000.0))
   (define total-cost-usd (+ input-cost-usd output-cost-usd))
 
+  ;; Calculate cumulative cost by adding current cost to session total
+  (define previous-session-cost (cumulative-session-cost))
+  (define subtotal-cost-usd (+ previous-session-cost total-cost-usd))
+
+  ;; Update the cumulative session cost
+  (cumulative-session-cost subtotal-cost-usd)
+
   ;; Calculate tokens per second
   (define tps
     (if (> latency-seconds 0)
@@ -525,7 +536,7 @@
         'performance
         (hash 'latency_seconds latency-seconds 'tps tps)
         'subtotal
-        (hash 'currency (symbol->string currency) 'amount total-cost-usd)))
+        (hash 'currency (symbol->string currency) 'amount subtotal-cost-usd)))
 
 (module+ test
   (require rackunit)

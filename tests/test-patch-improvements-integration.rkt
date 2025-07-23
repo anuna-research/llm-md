@@ -142,7 +142,7 @@
                  [id2 (if id2-match
                           (cadr id2-match)
                           #f)])
-            (check-true (and id1 id2))
+            (check-true (and id1 id2 #t))
             (check-false (string=? id1 id2)) ; IDs should be unique
             (check-true (string-prefix? id1 "patch-"))
             (check-true (string-prefix? id2 "patch-"))))))

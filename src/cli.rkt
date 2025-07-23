@@ -401,6 +401,10 @@
     (when show-cost?
       (set-variable! "show-cost" #t initial-env))
 
+    ;; Reset cumulative session cost at the start of each CLI run
+    (current-cost-metadata #f)
+    (cumulative-session-cost 0.0)
+
     ;; --- Stage 1: Evaluate the entire document ---
     (log-debug "; --- Stage 1: Evaluate the entire document ---")
     ;; This builds the initial conversation AND returns the fully populated environment

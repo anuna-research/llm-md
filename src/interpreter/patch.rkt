@@ -950,9 +950,19 @@
 (define (save-applied-patch-improved conversation-file patch-id target-file diff backup-path)
   (let* ([conv-data (hash-ref applied-patches-cache
                               conversation-file
-                              (hash 'patches (make-hash) 'metadata (make-hash)))]
-         [patches (hash-ref conv-data 'patches)]
-         [metadata (hash-ref conv-data 'metadata)]
+                              (let ([new-patches (make-hash)]
+                                    [new-metadata (make-hash)])
+                                (hash 'patches new-patches 'metadata new-metadata)))]
+         [patches (let ([pats (hash-ref conv-data 'patches)])
+                    ;; Ensure patches hash is mutable
+                    (if (immutable? pats)
+                        (hash-copy pats)
+                        pats))]
+         [metadata (let ([meta (hash-ref conv-data 'metadata)])
+                     ;; Ensure metadata is mutable
+                     (if (immutable? meta)
+                         (hash-copy meta)
+                         meta))]
          [patch-data (hash 'id
                            patch-id
                            'target-file
