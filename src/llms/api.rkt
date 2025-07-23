@@ -218,6 +218,7 @@
 ;; @param streaming? Whether to use streaming mode if supported
 ;; @param temperature Temperature parameter (0-1)
 ;; @param max-tokens Maximum tokens to generate
+;; @param batch? Whether to use batch processing
 ;; @param custom-params Additional custom parameters (hash)
 ;; @return Provider response (string or async-channel)
 (define/contract (send-prompt provider-or-urn
@@ -226,12 +227,14 @@
                               #:streaming? [streaming? #f]
                               #:temperature [temperature #f]
                               #:max-tokens [max-tokens #f]
+                              #:batch? [batch? #f]
                               #:custom-params [custom-params #f])
   (->* ((or/c symbol? llm-urn?) conversation?)
        (#:model string?
                 #:streaming? boolean?
                 #:temperature (or/c #f (real-in 0 1))
                 #:max-tokens (or/c #f exact-positive-integer?)
+                #:batch? boolean?
                 #:custom-params (or/c #f hash?))
        (or/c string? async-channel?))
 
@@ -255,7 +258,7 @@
     (let ([base-params (or custom-params (make-hash))]
           [model-custom-params (if (and model-params (hash? model-params))
                                    (filter-map (λ (key)
-                                                 (if (member key '(temperature max_tokens))
+                                                 (if (member key '(temperature max_tokens batch))
                                                      #f ; Skip these as they're handled separately
                                                      (cons key (hash-ref model-params key))))
                                                (hash-keys model-params))
@@ -293,6 +296,12 @@
     (or max-tokens
         (and model-params (hash-ref model-params 'max_tokens 4000))
         4000)) ;; Always provide a sensible default
+
+  ;; Determine if batch processing should be used
+  (define final-batch?
+    (or batch?
+        (and model-params (hash-ref model-params 'batch #f))
+        #f)) ;; Default to no batch processing
 
   ;; Check if we're in a test environment with a mocked send-prompt function
   (define send-prompt-fn
