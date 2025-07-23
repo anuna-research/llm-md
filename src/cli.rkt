@@ -23,6 +23,7 @@
          "./llms/types.rkt"
          "./llms/wizard.rkt"
          "./llms/custom-providers.rkt"
+         "./llms/batch.rkt"
          "./interpreter/utils.rkt"
          "./interpreter/evaluation.rkt"
          "./interpreter/types.rkt"
@@ -734,6 +735,7 @@
   (displayln "  -i, --input FILE       Input LLM-MD file to process")
   (displayln "  -o, --output FILE      Save output to specified file or '-' to pipe to STDOUT")
   (displayln "  --no-append            Don't append response to input file")
+  (displayln "  --batch                Use provider's batch API for cheaper, non-urgent processing")
   (displayln "  -d, --verbose            Show detailed error information")
   (displayln "  --provider PROVIDER    LLM provider to use (anthropic, openai)")
   (displayln "  --model MODEL          Model to use (defaults to provider's default)")
@@ -791,6 +793,7 @@
   (define use-fuzzy-patch? #f)
   (define last-messages #f)
   (define show-cost? #f)
+  (define batch-mode? #f)
 
   ;; Pre-process arguments to check for help requests
   (when (and (pair? all-args)
@@ -860,6 +863,10 @@
 
               [(equal? arg "--no-append")
                (set! no-append? #t)
+               (loop rest)]
+
+              [(equal? arg "--batch")
+               (set! batch-mode? #t)
                (loop rest)]
 
               [(or (equal? arg "-d") (equal? arg "--verbose"))
@@ -1007,14 +1014,27 @@
        [(parse) (parse-and-print-llm-md input-file)]
        [(prompt) (extract-prompt-from-llm-md input-file)]
        [(evaluate run)
-        (process-llm-md input-file
-                        output-file
-                        (not no-append?)
-                        provider
-                        model
-                        #:splice-content splice-content-value
-                        #:last-messages last-messages
-                        #:show-cost show-cost?)]
+        (if batch-mode?
+            (begin
+              (displayln "Batch processing mode is enabled!")
+              (displayln "Note: Batch processing is not yet fully implemented.")
+              (displayln "For now, falling back to normal processing...")
+              (process-llm-md input-file
+                              output-file
+                              (not no-append?)
+                              provider
+                              model
+                              #:splice-content splice-content-value
+                              #:last-messages last-messages
+                              #:show-cost show-cost?))
+            (process-llm-md input-file
+                            output-file
+                            (not no-append?)
+                            provider
+                            model
+                            #:splice-content splice-content-value
+                            #:last-messages last-messages
+                            #:show-cost show-cost?))]
        [(create)
         ;; Regular create command
         (begin

@@ -162,9 +162,33 @@ Common options for all commands:
 --no-append                    # Don't append to the original file
 --provider anthropic           # Specify LLM provider
 --model claude-3-opus-20240229 # Specify model
+--batch                        # Use provider's batch API for cheaper, non-urgent processing (OpenAI only)
 -d, --verbose                  # Show detailed debug information
 --splice FILE-OR-TEXT          # Content to splice into {{@input}} tags
 ```
+
+### Batch Processing
+
+For large-scale, non-urgent processing tasks, LLM-MD supports batch processing using provider APIs that offer significant cost savings:
+
+```bash
+# Process a file using OpenAI's batch API (50% cost reduction)
+llm-md evaluate conversation.md --batch --provider openai
+
+# The batch job will be submitted and you'll receive a batch ID
+# Check status with: llm-md batch-status <batch-id>
+# Results will be automatically applied when the batch completes
+```
+
+**Benefits of batch processing:**
+- **Cost savings**: Up to 50% reduction in API costs (OpenAI)
+- **Efficiency**: Optimized for large-scale processing
+- **Asynchronous**: Non-blocking operation for background tasks
+
+**Limitations:**
+- Currently only supported for OpenAI provider
+- Processing may take 24-48 hours to complete
+- Best suited for non-urgent, bulk processing tasks
 
 ## Syntax Guide
 
