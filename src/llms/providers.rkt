@@ -38,7 +38,7 @@
         'azure-openai
         '(streaming function-calling tools)
         'anthropic
-        '(streaming vision tools)
+        '(streaming vision tools batch-processing)
         'google
         '(streaming vision tools)
         'cohere

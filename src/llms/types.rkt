@@ -108,7 +108,8 @@
     vision ; Supports image input
     tools ; Supports tool use
     fine-tuning ; Supports model fine-tuning
-    embedding)) ; Supports text embeddings
+    embedding ; Supports text embeddings
+    batch-processing)) ; Supports batch processing
 
 ;; @section Core Structures
 
