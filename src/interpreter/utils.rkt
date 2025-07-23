@@ -14,6 +14,15 @@
          "../parser/ast.rkt"
          "../parser/parser.rkt")
 
+;;  @function raise-context-error
+;; @description Raises a critical context error that should cause exit 1
+;; @param fmt Format string for error message
+;; @param args Arguments for format string
+(define (raise-context-error fmt . args)
+  (define msg (apply format fmt args))
+  (log-error "~a" msg)
+  (raise (exn:fail:context msg (current-continuation-marks))))
+
 ;; Provide utilities with proper contracts
 (provide with-profiling
          format-mixed-content
@@ -21,6 +30,8 @@
          resolve-file-path
          apply-patch-mode-if-enabled
          get-hash-value
+         ;; Critical context errors
+         raise-context-error
          (contract-out [format-error-message (-> (or/c exn? string?) boolean? string?)]
                        [display-error (-> (or/c exn? string?) boolean? void?)]
                        [with-error-handling (-> (-> any) boolean? any)]

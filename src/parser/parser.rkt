@@ -10,7 +10,14 @@
          "ast.rkt"
          "lexer.rkt"
          "../logging.rkt"
+         "../interpreter/types.rkt"
          toml)
+
+;; Local raise-context-error function to avoid circular dependencies
+(define (raise-context-error fmt . args)
+  (define msg (apply format fmt args))
+  (log-error "~a" msg)
+  (raise (exn:fail:context msg (current-continuation-marks))))
 
 (provide (contract-out
           [parse-llm-md
@@ -193,10 +200,7 @@
              (substring content 0 (min 200 (string-length content))))
 
   (with-handlers ([exn:fail? (λ (e)
-                               (log-error "TOML parse error in context message: ~a" (exn-message e))
-                               ;; CRITICAL: On error, return a valid, empty context-message
-                               ;; This prevents the upstream arity mismatch crash.
-                               (context-message (hash)))])
+                               (raise-context-error "TOML parse error in context message: ~a" (exn-message e)))])
 
     ;; The MAIN FIX: Call parse-toml directly with the raw string content.
     (define parsed-toml (parse-toml content))

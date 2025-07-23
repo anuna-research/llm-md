@@ -1,6 +1,9 @@
 #lang racket
 (provide (all-defined-out))
 
+;; Critical context error exception
+(struct exn:fail:context exn:fail () #:transparent)
+
 ;; Type definitions
 (struct environment
         (bindings ; Hash table of variable bindings

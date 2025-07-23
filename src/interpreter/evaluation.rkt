@@ -54,17 +54,14 @@
 
 ;; Function to parse a TOML file
 (define (parse-toml-file path)
-  (if (file-exists? path)
-      (with-handlers ([exn:fail? (lambda (e)
-                                   (log-error "TOML parse error in context message: ~a"
-                                              (exn-message e))
-                                   (context-message (hash)))])
-        (define content (file->string path))
-        (log-debug "Reading TOML content from ~a" path)
-        (with-input-from-string content (λ () (parse-toml (current-input-port)))))
-      (begin
-        (log-debug "TOML file not found: ~a" path)
-        (make-hash))))
+  (unless (file-exists? path)
+    (raise-context-error "Context file not found: ~a" path))
+  (with-handlers ([exn:fail? (λ (e)
+                               (raise-context-error
+                                "TOML parse error in ~a: ~a" path (exn-message e)))])
+    (define content (file->string path))
+    (log-debug "Reading TOML content from ~a" path)
+    (with-input-from-string content (λ () (parse-toml (current-input-port))))))
 ;; Helper function to safely get a value from a hash with different key formats (string/symbol)
 (define (get-hash-value h key default)
   (cond
@@ -91,17 +88,13 @@
   (define file-path (resolve-file-path path)) ; resolve-file-path is in src/interpreter/utils.rkt
   (log-debug "read-context-file: Resolved path for '~s' to '~s'" path file-path)
 
-  (if file-path
-      (with-handlers
-          ([#t ; Catch any error, not just exn:fail?
-            (lambda (e)
-              (log-error
-               "!!! CRITICAL ERROR during read-context-file for ~a (resolved: ~a): ~s. Stacktrace: ~a"
-               path
-               file-path
-               (exn-message e)
-               (exn->string e)) ; Log full stacktrace
-              (make-hash))]) ; Return empty hash to allow continuation if possible
+  (unless file-path
+    (raise-context-error "Context file not found: ~a" path))
+  
+  (with-handlers ([exn:fail? (λ (e)
+                               (raise-context-error
+                                "Critical error processing context file ~a (resolved: ~a): ~a"
+                                path file-path (exn-message e)))])
         (log-info "Parsing context file: ~a (exists: ~s)" file-path (file-exists? file-path))
 
         (log-debug "read-context-file: Attempting to read content of ~s into string..." file-path)
@@ -125,10 +118,7 @@
               (context-message-toml-data context-msg))
             (begin
               (log-debug "No context message found in file: ~a" file-path)
-              (make-hash))))
-      (begin
-        (log-error "Context file not found (original path: ~a, resolved: ~s)" path file-path)
-        (make-hash))))
+              (make-hash)))))
 
 ;; Function to process context files
 (define (process-context-files context-value)
@@ -174,7 +164,8 @@
      "global"
      (lambda ()
        (with-handlers
-           ([exn:fail? (lambda (e)
+           ([exn:fail:context? (λ (e) (raise e))]   ; bubble up critical context errors
+             [exn:fail? (lambda (e)
                          (log-error "Error during LLM-MD evaluation: ~a\nStacktrace:\n~a"
                                     (exn-message e)
                                     (exn->string e))
