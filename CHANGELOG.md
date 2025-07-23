@@ -1,4 +1,29 @@
 # Changelog
+## 0.1.0-alpha.58 - 2025-07-23
+
+### Added
+- Batch processing and agent network (WIP)
+- Batch as parameter for LLM
+- Exit on critical error (#48)
+- Completion alert sound
+- Error sound on error
+
+### Changed
+- Create generic batch processing interface
+
+### Fixed
+- Fix tests in src directory
+- Fix test tests
+
+## 0.1.0-alpha.57 - 2025-07-20
+
+### Added
+- MCP module integration (#13)
+- Provider smoke tests
+
+### Fixed
+- Handling of parameters
+
 ## 0.1.0-alpha.56 - 2025-07-23
 
 ### Added

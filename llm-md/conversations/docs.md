@@ -24,119 +24,89 @@ patch = true
 Update our changelog
 
 
-### assistant >>>
+
+### @changelog-agent >>>
 
 ```thinking
 
-I need to analyze the commits since the last changelog update (0.1.0-alpha.53 from 2025-07-03) and create new changelog entries. Looking at the current date (2025-07-23) and the commits provided, I can see there have been version bumps to 0.1.0-alpha.56, 0.1.0-alpha.55, and 0.1.0-alpha.54.
+I need to update the changelog.md file based on the recent commits and follow the formatting guidelines provided. Let's analyze the commits since the last changelog entry (0.1.0-alpha.56) and create new entries for versions 0.1.0-alpha.57 and 0.1.0-alpha.58.
 
-Let me go through the commits and categorize them by version and type of change:
+The commit history shows:
 
-From the commits, I can see version bumps for:
-- 0.1.0-alpha.56 (6a7351c)
-- 0.1.0-alpha.55 (4520620) 
-- 0.1.0-alpha.54 (b2caf98)
-
-Let me organize the commits by likely version:
-
-**0.1.0-alpha.56** (most recent):
+For 0.1.0-alpha.57:
+- a715b6c docs: update CHANGELOG, remove auto versioning of package
 - 1daa8bb fix: handling of params
 - 4fa8576 feat: MCP module #13
-- 6a7351c Bump version to 0.1.0-alpha.56 and update version.json
-- 1bcbf44 chore: update package version
+- bb5ab15 test: add provider smoke tests
 
-**0.1.0-alpha.55**:
-- 4c28463 feat:report subcommand #51
-- 2e9c176 fix: escape path, variable and uri in escaped text
-- 9ab7888 fix: update tests
-- d0a56b5 fix: format response issue
-- e330989 feat: show-cost option #32
-- 8f75dab tests: add patch integration tests
-- b7c9b4c refactor: patch command, make idopent, improve reversions
-- d44102c tests: update agent-chain tests
-- 0b5802e tests: update and remove old tests
-- 26e0eea fix: agents use correct llm in agent loop
+For 0.1.0-alpha.58:
+- a1b79c6 test: add provider smoke tests
+- 7050145 feat: batch processing, agent network WIP
+- 80e9e36 test: fix src tests
+- 5ddfa9f test: fix tests tests
+- 471948d refactor: create generic batch processing interface
+- 969b191 feat: batch as param for llm
+- c07f608 feat: exit on critical error #48
+- 16c6d72 feat: completion alert sound
+- 4c9b5fa feat: error sound on error
+- e751f0c Bump version to 0.1.0-alpha.58 and update version.json
 
+Let me organize these into appropriate sections (Added, Changed, Fixed) for each version following the Common Changelog format.
 
-- a4b1819 refactor: add agent-registry module
-- 2caa5b0 fix: refactor, update agent-loop
-- bd16aca test: fix agent-chain tests
-- fb067d0 WIP refactor:
-- 0b01a46 WIP refactor agent chain
-- 7801470 refactor: agent-chain, agent-loop, agent-definitions
-- 7f50b5f refactor: improve handling of agent contracts
-- ef21485 fix: custom model params
-- bf0f6ea chore: update openai models
+For 0.1.0-alpha.57:
+- Added: MCP module (#13)
+- Fixed: Handling of params
+- Added (test): Provider smoke tests
 
-The commits reveal significant refactoring efforts across agent-related modules, with improvements to agent registry, chain, and loop implementations. Multiple fixes were addressed, including parameter handling, model customization, and test updates. The version bump to 0.1.0-alpha.55 encompasses substantial architectural refinements and bug fixes. Continuing version development with work-in-progress improvements across prompt subcommand, agent loop implementation, and contract definitions. Key focus areas include fixing loop iteration budget, refining agent file handling, and expanding test coverage for agent contracts. Implementing execution mechanisms with continuations and updating documentation to clarify agent loop semantics and syntax.
+For 0.1.0-alpha.58:
+- Added: Batch processing and agent network (WIP)
+- Added: Batch as parameter for LLM
+- Added: Exit on critical error (#48)
+- Added: Completion alert sound
+- Added: Error sound on error
+- Changed: Create generic batch processing interface
+- Fixed: Tests in src directory
+- Fixed: Test tests
 
-Preparing changelog entries will involve consolidating related commits, highlighting substantive functional changes while filtering out work-in-progress markers. The goal is presenting clear, meaningful updates that communicate meaningful progress to users and developers.
+Now I'll format these according to the changelog guidelines.
 ```
 
-Looking at the commits since the last changelog update, I can see there have been three new releases. Let me update the changelog with the new entries:
+I'll update the CHANGELOG.md file with entries for the new versions 0.1.0-alpha.57 and 0.1.0-alpha.58.
 
 #### -- Begin Patch --
 ##### Update: ./CHANGELOG.md
 ```diff
  # Changelog
-+## 0.1.0-alpha.56 - 2025-07-23
++## 0.1.0-alpha.58 - 2025-07-23
 +
 +### Added
-+- MCP (Model Context Protocol) module (#13)
-+- Report subcommand for generating reports (#51)
-+- Show-cost option to display token costs (#32)
-+
-+### Fixed
-+- Parameter handling in various contexts
-+- Escape path, variable and URI in escaped text
-+- Format response issues
-+- Update and improve test coverage
-+
-+## 0.1.0-alpha.55 - 2025-07-15
-+
-+### Added
-+- Agent-registry module for better agent management
-+- Agent-contracts for improved type safety
-+- Execute-agent-loop with continuations
-+- Eval! and agent-loop syntax support
-+- Patch integration tests
++- Batch processing and agent network (WIP)
++- Batch as parameter for LLM
++- Exit on critical error (#48)
++- Completion alert sound
++- Error sound on error
 +
 +### Changed
-+- Refactor patch command to be idempotent with improved reversions
-+- Refactor agent-chain, agent-loop, and agent-definitions modules
-+- Improve handling of agent contracts
-+- Update OpenAI models list
-+- Split agent-chain into separate modules for better organization
++- Create generic batch processing interface
 +
 +### Fixed
-+- Agents use correct LLM in agent loop
-+- Agent loop appends response with correct agent name
-+- Loop iteration budget handling
-+- Use 'system' not 'system_message' in agent configuration
-+- Custom model parameter handling
-+- Various agent-chain test fixes
++- Fix tests in src directory
++- Fix test tests
 +
-+## 0.1.0-alpha.54 - 2025-07-08
++## 0.1.0-alpha.57 - 2025-07-20
 +
 +### Added
-+- Prompt subcommand to interpret llm-md files and output to stdout (#50)
-+- Agent loop contracts and documentation
-+- Agent loop diagram and semantics documentation
-+- Tests for prompt subcommand and agent contracts
++- MCP module integration (#13)
++- Provider smoke tests
 +
 +### Fixed
-+- Agent and variable contracts in agent-loop
-+- Agent name display in agent-loop
-+- Agent-loop test fixes
-+- Source code test updates
++- Handling of parameters
 +
-+### Changed
-+- Update README documentation
-+- Add specification agents for testing
-+
- ## 0.1.0-alpha.53 - 2025-07-03
+ ## 0.1.0-alpha.56 - 2025-07-23
+ 
+ ### Added
 ```
 #### -- End Patch --
+<!-- patch-id: patch-7c442c40f994c83-1 -->
 
-### user >>>
-
+The changelog has been updated with entries for versions 0.1.0-alpha.57 and 0.1.0-alpha.58, following the Common Changelog format. Each entry includes the appropriate categories (Added, Changed, Fixed) with concise descriptions of the changes made in each version. I've maintained the same formatting style as the existing entries for consistency.
