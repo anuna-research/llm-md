@@ -456,10 +456,24 @@
                "Agent specification '~s' (depth ~a) not found as defined agent, URN, file, or URL. Treating as model name."
                name
                depth)
-              (let* ([default-provider-str (lookup-variable/default "llm-provider" env "anthropic")]
-                     [default-provider (if (string? default-provider-str)
-                                           (string->symbol default-provider-str)
-                                           default-provider-str)]
+              (let* (;; Try to infer provider from agent name
+                     [inferred-provider
+                      (cond
+                        [(string-contains? name "openai") 'openai]
+                        [(string-contains? name "anthropic") 'anthropic]
+                        [(string-contains? name "claude") 'anthropic]
+                        [(string-contains? name "gpt") 'openai]
+                        [(string-contains? name "gemini") 'google]
+                        [(string-contains? name "google") 'google]
+                        [(string-contains? name "mistral") 'mistral]
+                        [else
+                         ;; Fallback to parent environment's provider
+                         (let ([parent-provider-str
+                                (lookup-variable/default "llm-provider" env "anthropic")])
+                           (if (string? parent-provider-str)
+                               (string->symbol parent-provider-str)
+                               parent-provider-str))])]
+                     [inferred-model (get-default-model-for-provider inferred-provider)]
                      [base-system-msg
                       (lookup-variable/default
                        "system"
@@ -471,9 +485,9 @@
                                            (string-append base-system-msg "\n\n" patch-mode-directive)
                                            base-system-msg)])
                 (hash 'provider
-                      default-provider
+                      inferred-provider
                       'model
-                      name ; Treat the name as the model ID
+                      inferred-model ; Use inferred model instead of agent name
                       'system
                       final-system-msg
                       'parameters

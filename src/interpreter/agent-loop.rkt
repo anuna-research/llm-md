@@ -28,6 +28,7 @@
          "constants.rkt"
          racket/exn
          racket/hash
+         racket/string
          net/url)
 
 (provide (contract-out [execute-agent-loop

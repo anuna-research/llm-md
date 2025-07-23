@@ -306,3 +306,4 @@ I need to fix the function to handle both hash and struct formats for agent cont
 
 ### user >>>
 
+TODO - create agent-loop integration test with hetrogenous agents
