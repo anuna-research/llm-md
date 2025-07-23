@@ -9,8 +9,7 @@ COPY ./info.rkt ./
 # Add deps for rsound
 RUN apt-get update && apt-get install -y \
         libportaudio2 \
-        libportaudio-dev \
-        && rm -rf /var/lib/apt/lists/*
+        portaudio19-dev \
 
 # Update and install packages in one layer
 RUN raco pkg update -a && \
