@@ -19,12 +19,11 @@
                   conversation-messages)
          "../../src/llms/types.rkt"
          "../../src/llms/utils.rkt"
-         "../../src/interpreter/agent-definitions.rkt"
-         (only-in "../../src/interpreter/agent-chain.rkt"
-                  execute-agent-chain
-                  execute-agent-element
+         (only-in "../../src/interpreter/agent-definitions.rkt"
                   resolve-agent-specification
-                  current-get-agent-definition-proc)
+                  current-get-agent-definition-proc
+                  get-agent-definition)
+         (only-in "../../src/interpreter/agent-chain.rkt" execute-agent-chain execute-agent-element)
          "../../src/interpreter/environment.rkt"
          "../../src/parser/ast.rkt"
          "../../src/logging.rkt")
