@@ -57,22 +57,47 @@
           [extract-prompt-from-llm-md (-> path-string? void?)]
           [create-bug-report (-> path-string? string? void?)]))
 
+;; @function play-error-sound
+;; @description Plays "Syd's theme" from "Shine On You Crazy Diamond" when an error occurs
+;; @return [void?]
+(define (play-error-sound)
+  (with-handlers ([exn:fail? (λ (e)
+                               (log-debug "Could not play error sound: ~a" (exn-message e)))])
+    ;; Shine On You Crazy Diamond "Syd's theme" - the famous four-note motif: Bb -> F -> G -> E
+    (define sound1 (make-tone 466.16 0.3 8000))  ; Bb4
+    (define sound2 (make-tone 698.46 0.3 8000))  ; F5 
+    (define sound3 (make-tone 392.00 0.3 8000))  ; G4
+    (define sound4 (make-tone 659.25 0.3 8000))  ; E5
+    ;; Play the four-note sequence with contemplative timing
+    (play sound1)
+    (sleep 0.18)
+    (play sound2)
+    (sleep 0.18)
+    (play sound3)
+    (sleep 0.18)
+    (play sound4))
+  (void))
+
 ;; @function play-completion-sound
-;; @description Plays a pleasant completion sound when evaluation finishes
+;; @description Plays a bluegrass-inspired motif when evaluation completes successfully
 ;; @return [void?]
 (define (play-completion-sound)
   (with-handlers ([exn:fail? (λ (e)
                                (log-debug "Could not play completion sound: ~a" (exn-message e)))])
-    ;; Create a pleasant two-tone alert sound (C major chord progression)
-    (define sound1 (make-tone 523 0.3 5000))   ; C5 note, 0.1 seconds
-    (define sound2 (make-tone 659 0.3 5000))   ; E5 note, 0.1 seconds  
-    (define sound3 (make-tone 784 0.3 5000))   ; G5 note, 0.1 seconds
-    ;; Sequence the tones with small pauses
+    ;; Simple bluegrass-inspired ascending motif (D major triad + octave)
+    (define sound1 (make-tone 293.66 0.25 6000))  ; D4
+    (define sound2 (make-tone 369.99 0.25 6000))  ; F#4
+    (define sound3 (make-tone 440.00 0.25 6000))  ; A4
+    (define sound4 (make-tone 587.33 0.25 6000))  ; D5
+    ;; Play with lively bluegrass timing
     (play sound1)
     (sleep 0.12)
     (play sound2)
     (sleep 0.12)
-    (play sound3)))
+    (play sound3)
+    (sleep 0.12)
+    (play sound4))
+  (void))
 
 ;; @function validate-llm-md
 ;; @description Validates the syntax of an LLM-MD file without executing it
