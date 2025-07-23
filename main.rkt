@@ -27,13 +27,14 @@
           ;; @param model [(or/c #f string?)] Model to use (defaults to provider's default)
           ;; @param splice-content [(or/c #f string?)] Content to splice into {{@input}} tags
           ;; @param last-messages [(or/c #f string?)] Count of last messages to send to agent
-          ;; @return [conversation?] The updated conversation with the response
+          ;; @return [values conversation? conversation? environment?] Original conversation, updated conversation, and environment
           [process-llm-md-ast
            (->* (llm-md-file?)
                 (symbol? (or/c #f string?)
                          #:splice-content (or/c #f string?)
-                         #:last-messages (or/c #f exact-nonnegative-integer?))
-                conversation?)]
+                         #:last-messages (or/c #f exact-nonnegative-integer?)
+                         #:show-cost boolean?)
+                (values conversation? conversation? environment?))]
           ;; @function process-llm-md
           ;; @description Process an LLM-MD file by parsing, evaluating, and optionally saving the results
           ;; @param file-path [path-string?] Path to the input LLM-MD file
@@ -56,6 +57,13 @@
           ;; @param conv [conversation?] The conversation containing messages
           ;; @return [string?] Formatted assistant messages in LLM-MD format
           [format-assistant-response (-> conversation? string?)]
+          ;; @function format-new-assistant-responses
+          ;; @description Formats only NEW assistant messages from a conversation for appending to files
+          ;; @param original-conv [conversation?] The original conversation before LLM call
+          ;; @param updated-conv [conversation?] The conversation after LLM call
+          ;; @param show-cost? [boolean?] Whether to include cost metadata
+          ;; @return [string?] Formatted NEW assistant messages in LLM-MD format
+          [format-new-assistant-responses (->* (conversation? conversation?) (boolean?) string?)]
           ;; @function validate-llm-md
           ;; @description Validates the syntax of an LLM-MD file without executing it
           ;; @param file-path [path-string?] Path to the LLM-MD file to validate

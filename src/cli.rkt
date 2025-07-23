@@ -32,25 +32,27 @@
          "./interpreter/patch.rkt"
          "./interpreter/agent-chain.rkt")
 
-(provide (contract-out [parse-and-print-llm-md (-> path-string? void?)]
-                       [process-llm-md
-                        (->* (path-string?)
-                             ((or/c #f path-string?) boolean?
-                                                     (or/c #f symbol?)
-                                                     (or/c #f string?)
-                                                     #:splice-content (or/c #f string?)
-                                                     #:last-messages
-                                                     (or/c #f exact-nonnegative-integer?))
-                             void?)]
-                       [process-llm-md-ast
-                        (->* (llm-md-file?)
-                             ((or/c #f symbol?) (or/c #f string?)
-                                                #:splice-content (or/c #f string?)
-                                                #:last-messages (or/c #f exact-nonnegative-integer?))
-                             conversation?)]
-                       [format-assistant-response (->* (conversation?) (boolean?) string?)]
-                       [validate-llm-md (-> path-string? boolean?)]
-                       [extract-prompt-from-llm-md (-> path-string? void?)]))
+(provide (contract-out
+          [parse-and-print-llm-md (-> path-string? void?)]
+          [process-llm-md
+           (->* (path-string?)
+                ((or/c #f path-string?) boolean?
+                                        (or/c #f symbol?)
+                                        (or/c #f string?)
+                                        #:splice-content (or/c #f string?)
+                                        #:last-messages (or/c #f exact-nonnegative-integer?))
+                void?)]
+          [process-llm-md-ast
+           (->* (llm-md-file?)
+                ((or/c #f symbol?) (or/c #f string?)
+                                   #:splice-content (or/c #f string?)
+                                   #:last-messages (or/c #f exact-nonnegative-integer?)
+                                   #:show-cost boolean?)
+                (values conversation? conversation? environment?))]
+          [format-assistant-response (->* (conversation?) (boolean?) string?)]
+          [format-new-assistant-responses (->* (conversation? conversation?) (boolean?) string?)]
+          [validate-llm-md (-> path-string? boolean?)]
+          [extract-prompt-from-llm-md (-> path-string? void?)]))
 
 ;; @function validate-llm-md
 ;; @description Validates the syntax of an LLM-MD file without executing it
@@ -273,9 +275,50 @@
                                 'subtotal
                                 subtotal))))
 
+;; @function format-new-assistant-responses
+;; @description Formats only NEW assistant messages from a conversation for appending to files.
+;; @param original-conv [conversation?] The original conversation before LLM call
+;; @param updated-conv [conversation?] The conversation after LLM call
+;; @param show-cost? [boolean?] Whether to include cost metadata
+;; @return [string?] Formatted NEW assistant messages in LLM-MD format
+(define/contract (format-new-assistant-responses original-conv updated-conv [show-cost? #f])
+  (->* (conversation? conversation?) (boolean?) string?)
+  (let ([original-count (length (conversation-messages original-conv))]
+        [all-messages (conversation-messages updated-conv)])
+    ;; Get only the NEW messages (those added after the original conversation)
+    (define new-messages (drop all-messages original-count))
+    ;; Filter for non-user messages among the new ones
+    (define new-non-user-messages
+      (filter (lambda (msg) (not (equal? (hash-ref msg 'role) "user"))) new-messages))
+
+    (if (null? new-non-user-messages)
+        ""
+        (let ([formatted-messages (for/list ([msg new-non-user-messages])
+                                    (define role (hash-ref msg 'role))
+                                    (define content (hash-ref msg 'content))
+                                    (define pretty-text (format-mixed-content content))
+                                    (define cost-comment
+                                      (if (and show-cost? (current-cost-metadata))
+                                          (format-cost-metadata-comment (current-cost-metadata))
+                                          "\n"))
+                                    (format "\n\n### ~a >>>\n~a~a" role cost-comment pretty-text))])
+          ;; Check if we have multiple agent responses (agent loop scenario)
+          (define has-agent-loop?
+            (ormap (lambda (msg)
+                     (let ([role (hash-ref msg 'role)])
+                       (and (string? role) (string-prefix? role "@"))))
+                   new-non-user-messages))
+
+          (if has-agent-loop?
+              ;; For agent loops, just concatenate the messages without user separators
+              (string-join formatted-messages "")
+              ;; For normal conversations, add user separators between assistant messages
+              (string-join formatted-messages "\n\n### user >>>\n\n"))))))
+
 ;; @function format-assistant-response
-;; @description Formats assistant messages from a conversation for appending to files.
+;; @description Legacy function - formats ALL assistant messages from a conversation
 ;; @param conv [conversation?] The conversation containing messages
+;; @param show-cost? [boolean?] Whether to include cost metadata
 ;; @return [string?] Formatted assistant messages in LLM-MD format
 (define/contract (format-assistant-response conv [show-cost? #f])
   (->* (conversation?) (boolean?) string?)
@@ -339,7 +382,7 @@
                           #:splice-content (or/c #f string?)
                           #:last-messages (or/c #f exact-nonnegative-integer?)
                           #:show-cost boolean?)
-       (values conversation? environment?))
+       (values conversation? conversation? environment?))
 
   (log-info "Processing AST in cli.rkt/process-llm-md-ast")
 
@@ -394,7 +437,7 @@
         ;; No agent messages, return the initial conversation
         (begin
           (log-debug "process-llm-md-ast: No agent messages found, returning initial conversation")
-          (values initial-conversation populated-env))
+          (values initial-conversation initial-conversation populated-env))
         ;; Process agent messages sequentially
         (begin
           (log-info "Processing ~a agent messages sequentially" (length agent-messages))
@@ -404,7 +447,7 @@
                      [current-conversation initial-conversation]
                      [processed-count 0])
             (if (empty? remaining-agent-messages)
-                (values current-conversation populated-env)
+                (values initial-conversation current-conversation populated-env)
                 (let* ([current-agent-msg (car remaining-agent-messages)]
                        [is-last-message? (empty? (cdr remaining-agent-messages))])
 
@@ -500,8 +543,8 @@
 
          (log-info "Processing AST ~a" ast)
 
-         ;; Use process-llm-md-ast to get the updated conversation and environment
-         (define-values (updated-conv final-env)
+         ;; Use process-llm-md-ast to get the original conversation, updated conversation, and environment
+         (define-values (initial-conv updated-conv final-env)
            (process-llm-md-ast ast
                                provider
                                model
@@ -528,10 +571,13 @@
          ;; Append to input file by default unless disabled
          (when (and append-to-input? (not output-path))
            (log-info "Appending assistant response to: ~a" file-path)
-           (with-output-to-file
-            file-path
-            #:exists 'append
-            (λ () (display (format-assistant-response updated-conv effective-show-cost?))))))))))
+           (with-output-to-file file-path
+                                #:exists 'append
+                                (λ ()
+                                  (display (format-new-assistant-responses
+                                            initial-conv
+                                            updated-conv
+                                            effective-show-cost?))))))))))
 
 ;; Display help message with command usage information
 (define (show-usage)
