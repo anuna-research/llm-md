@@ -12,6 +12,7 @@
          racket/port
          racket/file
          racket/string
+         racket/date
          json
          net/url
          "./logging.rkt"
@@ -47,7 +48,7 @@
                                                 #:splice-content (or/c #f string?)
                                                 #:last-messages (or/c #f exact-nonnegative-integer?))
                              conversation?)]
-                       [format-assistant-response (-> conversation? string?)]
+                       [format-assistant-response (->* (conversation?) (boolean?) string?)]
                        [validate-llm-md (-> path-string? boolean?)]
                        [extract-prompt-from-llm-md (-> path-string? void?)]))
 
@@ -238,12 +239,46 @@
        (let-values ([(ast start-pos end-pos) (parse-llm-md (current-input-port))])
          (pretty-print ast))))))
 
+;; @function format-cost-metadata-comment
+;; @description Formats cost metadata as an HTML comment
+;; @param metadata [hash?] Cost metadata hash
+;; @return [string?] Formatted HTML comment with cost information
+(define/contract (format-cost-metadata-comment metadata)
+  (-> hash? string?)
+  (define timestamp-seconds (hash-ref metadata 'timestamp))
+  (define timestamp-iso (seconds->date timestamp-seconds #t))
+  (define timestamp-string
+    (format "~a-~a-~aT~a:~a:~aZ"
+            (date-year timestamp-iso)
+            (~r (date-month timestamp-iso) #:min-width 2 #:pad-string "0")
+            (~r (date-day timestamp-iso) #:min-width 2 #:pad-string "0")
+            (~r (date-hour timestamp-iso) #:min-width 2 #:pad-string "0")
+            (~r (date-minute timestamp-iso) #:min-width 2 #:pad-string "0")
+            (~r (date-second timestamp-iso) #:min-width 2 #:pad-string "0")))
+
+  (define tokens (hash-ref metadata 'tokens))
+  (define cost (hash-ref metadata 'cost))
+  (define performance (hash-ref metadata 'performance))
+  (define subtotal (hash-ref metadata 'subtotal))
+
+  (format "\n<!-- message-cost: ~a -->\n\n"
+          (jsexpr->string (hash 'timestamp
+                                timestamp-string
+                                'tokens
+                                tokens
+                                'cost
+                                cost
+                                'performance
+                                performance
+                                'subtotal
+                                subtotal))))
+
 ;; @function format-assistant-response
 ;; @description Formats assistant messages from a conversation for appending to files.
 ;; @param conv [conversation?] The conversation containing messages
 ;; @return [string?] Formatted assistant messages in LLM-MD format
-(define/contract (format-assistant-response conv)
-  (-> conversation? string?)
+(define/contract (format-assistant-response conv [show-cost? #f])
+  (->* (conversation?) (boolean?) string?)
   (let ([non-user-messages (filter (lambda (msg) (not (equal? (hash-ref msg 'role) "user")))
                                    (conversation-messages conv))])
     (if (null? non-user-messages)
@@ -252,7 +287,11 @@
                                     (define role (hash-ref msg 'role))
                                     (define content (hash-ref msg 'content))
                                     (define pretty-text (format-mixed-content content))
-                                    (format "\n\n### ~a >>>\n\n~a" role pretty-text))])
+                                    (define cost-comment
+                                      (if (and show-cost? (current-cost-metadata))
+                                          (format-cost-metadata-comment (current-cost-metadata))
+                                          "\n"))
+                                    (format "\n\n### ~a >>>\n~a~a" role cost-comment pretty-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           ;; by seeing if any role starts with "@" and isn't "assistant"
           (define has-agent-loop?
@@ -293,12 +332,14 @@
                                      [provider #f]
                                      [model #f]
                                      #:splice-content [splice-content #f]
-                                     #:last-messages [last-messages-count #f])
+                                     #:last-messages [last-messages-count #f]
+                                     #:show-cost [show-cost? #f])
   (->* (llm-md-file?)
        ((or/c #f symbol?) (or/c #f string?)
                           #:splice-content (or/c #f string?)
-                          #:last-messages (or/c #f exact-nonnegative-integer?))
-       conversation?)
+                          #:last-messages (or/c #f exact-nonnegative-integer?)
+                          #:show-cost boolean?)
+       (values conversation? environment?))
 
   (log-info "Processing AST in cli.rkt/process-llm-md-ast")
 
@@ -314,6 +355,8 @@
       (set-variable! "llm-provider" (symbol->string provider) initial-env))
     (when model
       (set-variable! "llm-model" model initial-env))
+    (when show-cost?
+      (set-variable! "show-cost" #t initial-env))
 
     ;; --- Stage 1: Evaluate the entire document ---
     (log-debug "; --- Stage 1: Evaluate the entire document ---")
@@ -351,7 +394,7 @@
         ;; No agent messages, return the initial conversation
         (begin
           (log-debug "process-llm-md-ast: No agent messages found, returning initial conversation")
-          initial-conversation)
+          (values initial-conversation populated-env))
         ;; Process agent messages sequentially
         (begin
           (log-info "Processing ~a agent messages sequentially" (length agent-messages))
@@ -361,7 +404,7 @@
                      [current-conversation initial-conversation]
                      [processed-count 0])
             (if (empty? remaining-agent-messages)
-                current-conversation
+                (values current-conversation populated-env)
                 (let* ([current-agent-msg (car remaining-agent-messages)]
                        [is-last-message? (empty? (cdr remaining-agent-messages))])
 
@@ -418,13 +461,15 @@
                                  [provider #f]
                                  [model #f]
                                  #:splice-content [splice-content #f]
-                                 #:last-messages [last-messages #f])
+                                 #:last-messages [last-messages #f]
+                                 #:show-cost [show-cost? #f])
   (->* (path-string?)
        ((or/c #f path-string?) boolean?
                                (or/c #f symbol?)
                                (or/c #f string?)
                                #:splice-content (or/c #f string?)
-                               #:last-messages (or/c #f exact-nonnegative-integer?))
+                               #:last-messages (or/c #f exact-nonnegative-integer?)
+                               #:show-cost boolean?)
        void?)
 
   (unless (file-exists? file-path)
@@ -455,13 +500,18 @@
 
          (log-info "Processing AST ~a" ast)
 
-         ;; Use process-llm-md-ast to get the updated conversation
-         (define updated-conv
+         ;; Use process-llm-md-ast to get the updated conversation and environment
+         (define-values (updated-conv final-env)
            (process-llm-md-ast ast
                                provider
                                model
                                #:splice-content splice-content
-                               #:last-messages last-messages))
+                               #:last-messages last-messages
+                               #:show-cost show-cost?))
+
+         ;; Check if show-cost was set in context or CLI
+         (define effective-show-cost?
+           (or show-cost? (lookup-variable/default "show-cost" final-env #f)))
          ;; Save to specified output file
          (when output-path
            (if (equal? output-path "-")
@@ -478,9 +528,10 @@
          ;; Append to input file by default unless disabled
          (when (and append-to-input? (not output-path))
            (log-info "Appending assistant response to: ~a" file-path)
-           (with-output-to-file file-path
-                                #:exists 'append
-                                (λ () (display (format-assistant-response updated-conv))))))))))
+           (with-output-to-file
+            file-path
+            #:exists 'append
+            (λ () (display (format-assistant-response updated-conv effective-show-cost?))))))))))
 
 ;; Display help message with command usage information
 (define (show-usage)
@@ -508,6 +559,7 @@
   (displayln "  -d, --verbose            Show detailed error information")
   (displayln "  --provider PROVIDER    LLM provider to use (anthropic, openai)")
   (displayln "  --model MODEL          Model to use (defaults to provider's default)")
+  (displayln "  --show-cost            Include token usage, cost, and latency info in responses")
   (displayln "  -v, --version          Display the current version")
   (displayln "  --check-update         Check if a new version is available")
   (displayln "")
@@ -559,6 +611,7 @@
   (define template #f)
   (define use-fuzzy-patch? #f)
   (define last-messages #f)
+  (define show-cost? #f)
 
   ;; Pre-process arguments to check for help requests
   (when (and (pair? all-args)
@@ -620,6 +673,10 @@
               ;; Handle flag options
               [(equal? arg "--fuzzy-patch")
                (set! use-fuzzy-patch? #t)
+               (loop rest)]
+
+              [(equal? arg "--show-cost")
+               (set! show-cost? #t)
                (loop rest)]
 
               [(equal? arg "--no-append")
@@ -776,7 +833,8 @@
                         provider
                         model
                         #:splice-content splice-content-value
-                        #:last-messages last-messages)]
+                        #:last-messages last-messages
+                        #:show-cost show-cost?)]
        [(create)
         ;; Regular create command
         (begin

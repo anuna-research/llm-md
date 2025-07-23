@@ -20,12 +20,17 @@
          "enhanced-providers.rkt"
          "custom-providers.rkt"
          "types.rkt"
+         "models.rkt"
          "utils.rkt")
 (define current-send-prompt-proc (make-parameter #f))
+
+;; Parameter to hold the last cost metadata for the current request
+(define current-cost-metadata (make-parameter #f))
 
 (provide (contract-out (struct conversation ([messages (listof hash?)] [system-message string?]))
                        [make-conversation (-> (listof hash?) string? conversation?)]
                        [current-send-prompt-proc (parameter/c (or/c #f procedure?))]
+                       [current-cost-metadata (parameter/c (or/c #f hash?))]
                        [send-prompt
                         (->* ((or/c symbol? llm-urn?) conversation?)
                              (#:model string?
@@ -374,6 +379,9 @@
         (log-debug "Endpoint: ~a \n" endpoint-url)
         (log-debug "Request body: ~a \n" request-body)
 
+        ;; Track timing for cost calculation
+        (define start-time (current-inexact-milliseconds))
+
         (define-values (status headers in)
           (http-sendrecv host
                          path-string
@@ -381,6 +389,10 @@
                          #:method "POST"
                          #:headers ((provider-config-headers-fn config) api-key)
                          #:data request-body))
+
+        (define end-time (current-inexact-milliseconds))
+        (define latency-ms (- end-time start-time))
+        (define latency-seconds (/ latency-ms 1000.0))
 
         ;; Read the response body regardless of status code
         (define response-body (port->string in))
@@ -392,6 +404,21 @@
                                                   (exn->string e))
                                        #f)])
             (string->jsexpr response-body)))
+
+        ;; Extract token usage information for cost calculation
+        (define token-usage
+          (and response-data (hash? response-data) (hash-ref response-data 'usage #f)))
+
+        ;; Calculate cost information if usage is available
+        (define cost-metadata
+          (and token-usage
+               (extract-cost-metadata (or model-name effective-model "unknown")
+                                      token-usage
+                                      latency-seconds)))
+
+        ;; Store cost metadata in global parameter for access during formatting
+        (when cost-metadata
+          (current-cost-metadata cost-metadata))
 
         ;; Print the response for debugging
         (log-debug "Response data: ~a \n\n" (pretty-format response-data))
@@ -452,6 +479,53 @@
                #:streaming? #t
                #:temperature temperature
                #:max-tokens max-tokens))
+
+;; @function extract-cost-metadata
+;; @description Extracts cost and performance metadata from LLM API response
+;; @param model-name [string?] The model name used for the request
+;; @param usage [hash?] Usage information from API response
+;; @param latency-seconds [number?] Request latency in seconds
+;; @return [hash?] Cost metadata hash
+(define/contract (extract-cost-metadata model-name usage latency-seconds)
+  (-> string? hash? number? hash?)
+
+  ;; Handle different provider token field names
+  (define input-tokens (or (hash-ref usage 'prompt_tokens #f) (hash-ref usage 'input_tokens #f) 0))
+  (define output-tokens
+    (or (hash-ref usage 'completion_tokens #f) (hash-ref usage 'output_tokens #f) 0))
+  (define total-tokens (or (hash-ref usage 'total_tokens #f) (+ input-tokens output-tokens)))
+
+  ;; Get pricing from the model pricing table
+  (define pricing (hash-ref model-pricing-table model-name #f))
+  (define-values (input-cost-per-1k output-cost-per-1k currency)
+    (if pricing
+        (values (model-pricing-input-price pricing)
+                (model-pricing-output-price pricing)
+                (model-pricing-currency pricing))
+        ;; Default fallback pricing per 1K tokens
+        (values 0.001 0.002 'USD)))
+
+  ;; Calculate costs (pricing is per 1K tokens)
+  (define input-cost-usd (/ (* input-tokens input-cost-per-1k) 1000.0))
+  (define output-cost-usd (/ (* output-tokens output-cost-per-1k) 1000.0))
+  (define total-cost-usd (+ input-cost-usd output-cost-usd))
+
+  ;; Calculate tokens per second
+  (define tps
+    (if (> latency-seconds 0)
+        (/ output-tokens latency-seconds)
+        0))
+
+  (hash 'timestamp
+        (current-seconds)
+        'tokens
+        (hash 'input input-tokens 'output output-tokens 'total total-tokens)
+        'cost
+        (hash 'currency (symbol->string currency) 'amount total-cost-usd)
+        'performance
+        (hash 'latency_seconds latency-seconds 'tps tps)
+        'subtotal
+        (hash 'currency (symbol->string currency) 'amount total-cost-usd)))
 
 (module+ test
   (require rackunit)
