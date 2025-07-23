@@ -11,7 +11,8 @@
          "environment.rkt"
          "context.rkt"
          "utils.rkt"
-         "../parser/ast.rkt")
+         "../parser/ast.rkt"
+         "../mcp/mcp.rkt")
 
 (provide (contract-out [interpret-command (-> any/c boolean? environment? any/c)]
                        [interpret-expression (-> any/c environment? any/c)]
@@ -83,34 +84,45 @@
        [else (error 'interpret-command "Undefined variable: ~a" var-id)])]
 
     [(? shell-command? sc)
-     ;; Execute shell commands regardless of force? parameter
+     ;; Check if this is an MCP command and handle accordingly
      (let* ([shell (shell-command-shell sc)]
-            [command-text (shell-command-command sc)]
-            [command (if (and (string? command-text)
-                              (regexp-match? #rx"^\\s*@([A-Za-z0-9_.-]+)" command-text))
-                         ;; If command references a variable, substitute its value
-                         (let* ([matches (regexp-match #rx"^\\s*@([A-Za-z0-9_.-]+)" command-text)]
-                                [var-name (cadr matches)]
-                                [value (lookup-variable var-name env)])
-                           (if value
-                               (if (string? value)
-                                   value
-                                   (format "~a" value))
-                               (error 'interpret-command "Undefined variable: ~a" var-name)))
-                         ;; Otherwise use command as-is
-                         command-text)])
-       ;; Rest of shell command handling remains the same
-       (if shell
-           ;; If shell is specified, check if it exists first
-           (if (and (file-exists? shell) (file-exists? (string->path shell)))
-               ;; Shell exists, use it
-               (with-handlers ([exn:fail? (λ (e) (log-error "Error: ~a" (exn-message e)))])
-                 (string-trim (exec-shell (format "~a -c \"~a\"" shell command))))
-               ;; Shell doesn't exist
-               (format "Error: Shell not found: ~a" shell))
-           ;; No shell specified, use default
-           (with-handlers ([exn:fail? (λ (e) (log-error "Error: ~a" (exn-message e)))])
-             (string-trim (exec-shell command)))))]
+            [command-text (shell-command-command sc)])
+
+       ;; Check if this is an MCP command (shell starts with @)
+       (if (and shell (is-mcp-command? shell))
+           ;; Handle MCP command
+           (with-handlers ([exn:fail? (λ (e)
+                                        (log-error "MCP command error: ~a" (exn-message e))
+                                        (format "MCP Error: ~a" (exn-message e)))])
+             (handle-mcp-shell-command sc force? env))
+
+           ;; Handle regular shell command
+           (let ([command (if (and (string? command-text)
+                                   (regexp-match? #rx"^\\s*@([A-Za-z0-9_.-]+)" command-text))
+                              ;; If command references a variable, substitute its value
+                              (let* ([matches (regexp-match #rx"^\\s*@([A-Za-z0-9_.-]+)"
+                                                            command-text)]
+                                     [var-name (cadr matches)]
+                                     [value (lookup-variable var-name env)])
+                                (if value
+                                    (if (string? value)
+                                        value
+                                        (format "~a" value))
+                                    (error 'interpret-command "Undefined variable: ~a" var-name)))
+                              ;; Otherwise use command as-is
+                              command-text)])
+             ;; Rest of shell command handling remains the same
+             (if shell
+                 ;; If shell is specified, check if it exists first
+                 (if (and (file-exists? shell) (file-exists? (string->path shell)))
+                     ;; Shell exists, use it
+                     (with-handlers ([exn:fail? (λ (e) (log-error "Error: ~a" (exn-message e)))])
+                       (string-trim (exec-shell (format "~a -c \"~a\"" shell command))))
+                     ;; Shell doesn't exist
+                     (format "Error: Shell not found: ~a" shell))
+                 ;; No shell specified, use default
+                 (with-handlers ([exn:fail? (λ (e) (log-error "Error: ~a" (exn-message e)))])
+                   (string-trim (exec-shell command)))))))]
 
     ;; Rest of your code remains the same
     [(? variable-operation? vo)

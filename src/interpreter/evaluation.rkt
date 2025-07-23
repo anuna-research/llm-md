@@ -36,6 +36,7 @@
          "utils.rkt"
          "agent-registry.rkt" ; Provide register-models-from-context
          "agent-definitions.rkt" ; Provide apply-model-parameters-from-context and current-evaluator-proc
+         "../mcp/mcp.rkt" ; Provides MCP integration
          )
 
 (provide (contract-out [evaluate-llm-md
@@ -217,6 +218,28 @@
 
          ;; Store the raw TOML data in the environment for contract access in loops
          (define-variable! "context_toml" main-toml-data populated-env)
+
+         ;; --- MCP Configuration Setup ---
+         (log-debug "evaluate-llm-md: Loading MCP configuration")
+         (with-handlers ([exn:fail? (λ (e)
+                                      (log-error "Error loading MCP configuration: ~a"
+                                                 (exn-message e))
+                                      (void))])
+           ;; Load MCP configuration from global config and context
+           (define global-mcp-config (load-mcp-config-from-toml global-config))
+           (define context-mcp-config (load-mcp-config-from-toml main-toml-data))
+           (define env-mcp-config (load-mcp-config-from-environment populated-env))
+
+           ;; Merge configurations with precedence: env > context > global
+           (define final-mcp-config
+             (merge-mcp-config-sources global-mcp-config context-mcp-config env-mcp-config))
+
+           ;; Apply MCP configuration to environment
+           (apply-mcp-config-to-environment! final-mcp-config populated-env)
+
+           (log-info "MCP configuration loaded: enabled=~a, servers=~a"
+                     (mcp-config-enabled final-mcp-config)
+                     (length (mcp-config-servers final-mcp-config))))
 
          ;; --- Stage 3: Early `root-dir` Processing (from main file's TOML) ---
          (log-debug "evaluate-llm-md: Stage 3 - Early 'root-dir' processing from main TOML")
