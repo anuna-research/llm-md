@@ -10,6 +10,7 @@ COPY ./info.rkt ./
 RUN apt-get update && apt-get install -y \
         libportaudio2 \
         portaudio19-dev \
+        && rm -rf /var/lib/apt/lists/*
 
 # Update and install packages in one layer
 RUN raco pkg update -a && \
