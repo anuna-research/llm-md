@@ -78,11 +78,11 @@
              (agent-message agent-chain (parse-user-message-content content))]
             [(agent)
              (define agent-chain (parse-agent-chain header))
-             (agent-message agent-chain (list (text-content content)))]
+             (agent-message agent-chain (parse-user-message-content content))]
             [else
              (log-warning "Unknown message type, treating as agent message: ~a" msg-type)
              (agent-message (agent-chain (list (agent-element (agent (agent-id "unknown")) #f #f)))
-                            (list (text-content content)))]))))
+                            (parse-user-message-content content))]))))
 
     (define end-pos (file-position input-port))
     (log-debug "Successfully parsed LLM-MD file")
@@ -536,13 +536,26 @@
            (link $2
                  $4
                  $5)]
+          [(LINK-START TEXT LINK-END URI STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
+           (link $2
+                 $4
+                 $6)]
           [(LINK-START LINK-END URI RIGHT-PAREN)
            (link ""
                  $3
-                 #f)])
-    (image [(IMAGE-START TEXT LINK-END image-source RIGHT-PAREN) (image $2 $4 #f)]
-           [(IMAGE-START TEXT LINK-END image-source TEXT RIGHT-PAREN) (image $2 $4 $5)]
-           [(IMAGE-START LINK-END image-source RIGHT-PAREN) (image "" $3 #f)])
+                 #f)]
+          [(LINK-START LINK-END URI STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
+           (link ""
+                 $3
+                 $5)])
+    (image
+     [(IMAGE-START TEXT LINK-END image-source RIGHT-PAREN) (image $2 $4 #f)]
+     [(IMAGE-START TEXT LINK-END image-source TEXT RIGHT-PAREN) (image $2 $4 $5)]
+     [(IMAGE-START TEXT LINK-END image-source STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
+      (image $2 $4 $6)]
+     [(IMAGE-START LINK-END image-source RIGHT-PAREN) (image "" $3 #f)]
+     [(IMAGE-START LINK-END image-source STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
+      (image "" $3 $5)])
     (image-source [(URI) $1] [(PATH) $1] [(VARIABLE-NAME) (variable $1)] [(llm-md-command) $1])
     (llm-md-command [(COMMAND-START force-modifier? command-content COMMAND-END)
                      (llm-md-command $2 $3)])
