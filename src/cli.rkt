@@ -5,7 +5,7 @@
 ;; @author Anuna Research
 ;; @version 0.1.0-alpha
 
-(define current-version "0.1.0-alpha.60")
+(define current-version "0.1.0-alpha.61")
 
 (require racket/cmdline
          racket/pretty
@@ -62,15 +62,14 @@
 ;; @return [void?]
 (define (play-error-sound)
   (unless (eq? (system-type 'os) 'unix)
-    (with-handlers ([exn:fail? (λ (e)
-                                 (log-debug "Could not play error sound: ~a" (exn-message e)))])
+    (with-handlers ([exn:fail? (λ (e) (log-debug "Could not play error sound: ~a" (exn-message e)))])
       (define make-tone (dynamic-require 'rsound 'make-tone))
       (define play (dynamic-require 'rsound 'play))
       ;; Shine On You Crazy Diamond "Syd's theme" - the famous four-note motif: Bb -> F -> G -> E
-      (define sound1 (make-tone 466.16 0.3 8000))  ; Bb4
-      (define sound2 (make-tone 698.46 0.3 8000))  ; F5 
-      (define sound3 (make-tone 392.00 0.3 8000))  ; G4
-      (define sound4 (make-tone 659.25 0.3 8000))  ; E5
+      (define sound1 (make-tone 466.16 0.3 8000)) ; Bb4
+      (define sound2 (make-tone 698.46 0.3 8000)) ; F5
+      (define sound3 (make-tone 392.00 0.3 8000)) ; G4
+      (define sound4 (make-tone 659.25 0.3 8000)) ; E5
       ;; Play the four-note sequence with contemplative timing
       (play sound1)
       (sleep 0.18)
@@ -91,10 +90,10 @@
       (define make-tone (dynamic-require 'rsound 'make-tone))
       (define play (dynamic-require 'rsound 'play))
       ;; Simple bluegrass-inspired ascending motif (D major triad + octave)
-      (define sound1 (make-tone 293.66 0.25 6000))  ; D4
-      (define sound2 (make-tone 369.99 0.25 6000))  ; F#4
-      (define sound3 (make-tone 440.00 0.25 6000))  ; A4
-      (define sound4 (make-tone 587.33 0.25 6000))  ; D5
+      (define sound1 (make-tone 293.66 0.25 6000)) ; D4
+      (define sound2 (make-tone 369.99 0.25 6000)) ; F#4
+      (define sound3 (make-tone 440.00 0.25 6000)) ; A4
+      (define sound4 (make-tone 587.33 0.25 6000)) ; D5
       ;; Play with lively bluegrass timing
       (play sound1)
       (sleep 0.12)
