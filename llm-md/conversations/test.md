@@ -15,7 +15,7 @@ parser = "src/parser/parser.rkt"
 root-dir = "../"
 hello = "echo 'hello world'"
 list-files = "ls -la"
-joker = "llm-md/conversations/test-agent.md
+joker = "llm-md/conversations/test-agent.md"
 patch = true
 show-cost = true
 

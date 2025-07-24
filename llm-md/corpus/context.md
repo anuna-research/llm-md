@@ -7,6 +7,7 @@ agent-loop-log-1 = "llm-md/corpus/agent-loop-log-1.md"
 haiku-agent-correct = "llm-md/corpus/haiku-agent-correct.md"
 openai-updates = "llm-md/corpus/openai-updates.md"
 openai-updates-2 = "llm-md/corpus/openai-updates-2.md"
+dockerfile = "Dockerfile"
 
 [fix]
 provider-fix-1 = "llm-md/corpus/provider-fix-1.md"
