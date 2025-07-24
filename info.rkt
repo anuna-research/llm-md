@@ -1,6 +1,6 @@
 #lang info
 (define collection "llm-md")
-(define version "0.1.2")
+(define version "0.1.3")
 (define pkg-desc "A domain-specific language for LLM conversations")
 (define build-deps '("scribble-lib" "racket-doc" "fmt" "pollen"))
 (define scribblings '(("scribblings/index.scrbl" ())))
