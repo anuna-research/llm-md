@@ -486,9 +486,26 @@
                            (loop (add1 found-pos) ; Move past the context line
                                  (cdr ops) ; Next operation
                                  new-result))) ; Pass new-result directly
-                       (begin
-                         (log-error "Context not found from position ~a: '~a'" file-pos op-content)
-                         #f)))]
+                       ;; Try fuzzy matching before giving up
+                       (let ([fuzzy-pos (find-context-fuzzy-from-position (drop file-lines file-pos)
+                                                                          op-content
+                                                                          file-pos)])
+                         (if fuzzy-pos
+                             (begin
+                               (log-debug "Found fuzzy context match at position ~a" fuzzy-pos)
+                               ;; Add lines up to and including the fuzzy match
+                               (let* ([remaining-lines (drop file-lines file-pos)]
+                                      [lines-needed (+ (- fuzzy-pos file-pos) 1)]
+                                      [available-lines (length remaining-lines)]
+                                      [lines-to-take (min lines-needed available-lines)]
+                                      [lines-to-add (take remaining-lines lines-to-take)]
+                                      [new-result (append (reverse lines-to-add) result)])
+                                 (loop (add1 fuzzy-pos) (cdr ops) new-result)))
+                             (begin
+                               (log-error "Context not found from position ~a: '~a'"
+                                          file-pos
+                                          op-content)
+                               #f)))))]
 
                 [(add)
                  ;; Simply add the new line to result
