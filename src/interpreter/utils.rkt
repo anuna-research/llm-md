@@ -317,19 +317,29 @@
 ;; @return [void?]
 (define (play-error-sound-safe)
   (with-handlers ([exn:fail? (λ (e) (void))])
-    ;; Cross-platform error sound feedback (same as play-error-sound but extra safe)
-    (cond
-      ;; On macOS, use distinctive error voice
-      [(equal? (system-type 'os) 'macosx) (system "say -v 'Bad News' 'Error' > /dev/null 2>&1 &")]
-      [(equal? (system-type 'os) 'windows)
-       ;; On Windows, use PowerShell for error beeps
-       (system "powershell -c \"[System.Console]::Beep(466, 200)\" > nul 2>&1 &")]
-      [(or (equal? (system-type 'os) 'unix) (equal? (system-type 'os) 'linux))
-       ;; On Linux, try simple beep first
-       (or (system "beep -f 466 -l 200 > /dev/null 2>&1 &")
-           (system "speaker-test -t sine -f 466 -l 1 > /dev/null 2>&1 &"))]
-      ;; Fallback - do nothing to avoid errors
-      [else (void)]))
+    ;; Cross-platform audio file playback (safe version with extra error handling)
+    (let ([sound-file (build-path (current-directory) "sounds" "error.wav")])
+      (cond
+        [(equal? (system-type 'os) 'macosx)
+         ;; On macOS, use afplay with extra safety
+         (if (file-exists? sound-file)
+             (system (format "afplay \"~a\" > /dev/null 2>&1 &" sound-file))
+             (void))]
+        [(equal? (system-type 'os) 'windows)
+         ;; On Windows, safe audio playback
+         (if (file-exists? sound-file)
+             (system
+              (format
+               "powershell -c \"try { (New-Object Media.SoundPlayer '~a').Play() } catch { }\" > nul 2>&1 &"
+               sound-file))
+             (void))]
+        [(or (equal? (system-type 'os) 'unix) (equal? (system-type 'os) 'linux))
+         ;; On Linux, try audio file with fallback to silence
+         (if (file-exists? sound-file)
+             (system (format "aplay \"~a\" > /dev/null 2>&1 &" sound-file))
+             (void))]
+        ;; Fallback - do nothing to avoid errors
+        [else (void)])))
   (void))
 
 ;; Error handling wrapper

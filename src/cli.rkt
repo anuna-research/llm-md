@@ -65,22 +65,34 @@
 ;; @return [void?]
 (define (play-error-sound)
   (with-handlers ([exn:fail? (λ (e) (log-debug "Could not play error sound: ~a" (exn-message e)))])
-    ;; Cross-platform error sound feedback
-    (cond
-      ;; On macOS, use distinctive error voice
-      [(equal? (system-type 'os) 'macosx) (system "say -v 'Bad News' 'Error' > /dev/null 2>&1 &")]
-      [(equal? (system-type 'os) 'windows)
-       ;; On Windows, use PowerShell for error beeps (descending tone pattern)
-       (system
-        "powershell -c \"[System.Console]::Beep(466, 200); [System.Console]::Beep(392, 200); [System.Console]::Beep(349, 300)\" > nul 2>&1 &")]
-      [(or (equal? (system-type 'os) 'unix) (equal? (system-type 'os) 'linux))
-       ;; On Linux, try multiple fallback options for error sound
-       (or (system "beep -f 466 -l 200 -n -f 392 -l 200 -n -f 349 -l 300 > /dev/null 2>&1 &")
-           (system "paplay /usr/share/sounds/alsa/Front_Right.wav > /dev/null 2>&1 &")
-           (system "aplay /usr/share/sounds/alsa/Front_Right.wav > /dev/null 2>&1 &")
-           (system "speaker-test -t sine -f 466 -l 1 > /dev/null 2>&1 &"))]
-      ;; Fallback for other systems
-      [else (log-debug "Error sound not supported on this platform")]))
+    ;; Cross-platform audio file playback for "Syd's theme"
+    ;; Pink Floyd's "Shine On You Crazy Diamond" four-note motif
+    (let ([sound-file (build-path (current-directory) "sounds" "error.wav")])
+      (cond
+        [(equal? (system-type 'os) 'macosx)
+         ;; On macOS, use afplay (built-in audio player)
+         (if (file-exists? sound-file)
+             (system (format "afplay \"~a\" > /dev/null 2>&1 &" sound-file))
+             (system "say -v Bells 'Error' > /dev/null 2>&1 &"))]
+        [(equal? (system-type 'os) 'windows)
+         ;; On Windows, use PowerShell SoundPlayer
+         (if (file-exists? sound-file)
+             (system
+              (format "powershell -c \"(New-Object Media.SoundPlayer '~a').Play()\" > nul 2>&1 &"
+                      sound-file))
+             ;; Fallback to beeps
+             (system
+              "powershell -c \"[System.Console]::Beep(466, 200); [System.Console]::Beep(698, 200)\" > nul 2>&1 &"))]
+        [(or (equal? (system-type 'os) 'unix) (equal? (system-type 'os) 'linux))
+         ;; On Linux, try multiple audio players
+         (if (file-exists? sound-file)
+             (or (system (format "aplay \"~a\" > /dev/null 2>&1 &" sound-file))
+                 (system (format "paplay \"~a\" > /dev/null 2>&1 &" sound-file))
+                 (system (format "mpg123 \"~a\" > /dev/null 2>&1 &" sound-file)))
+             ;; Fallback to beep
+             (system "beep -f 466 -l 200 > /dev/null 2>&1 &"))]
+        ;; Fallback for other systems
+        [else (log-debug "Error sound not supported on this platform")])))
   (void))
 
 ;; @function play-completion-sound
@@ -89,22 +101,34 @@
 (define (play-completion-sound)
   (with-handlers ([exn:fail? (λ (e)
                                (log-debug "Could not play completion sound: ~a" (exn-message e)))])
-    ;; Cross-platform audio feedback
-    (cond
-      ;; On macOS, use the say command with a pleasant voice
-      [(equal? (system-type 'os) 'macosx) (system "say -v Samantha 'Complete' > /dev/null 2>&1 &")]
-      [(equal? (system-type 'os) 'windows)
-       ;; On Windows, use PowerShell to play system sounds
-       (system
-        "powershell -c \"[System.Console]::Beep(440, 200); [System.Console]::Beep(523, 200)\" > nul 2>&1 &")]
-      [(or (equal? (system-type 'os) 'unix) (equal? (system-type 'os) 'linux))
-       ;; On Linux, try multiple fallback options
-       (or (system "beep -f 440 -l 200 -n -f 523 -l 200 > /dev/null 2>&1 &")
-           (system "paplay /usr/share/sounds/alsa/Front_Left.wav > /dev/null 2>&1 &")
-           (system "aplay /usr/share/sounds/alsa/Front_Left.wav > /dev/null 2>&1 &")
-           (system "speaker-test -t sine -f 440 -l 1 > /dev/null 2>&1 &"))]
-      ;; Fallback for other systems
-      [else (log-debug "Completion sound not supported on this platform")]))
+    ;; Cross-platform audio file playback for bluegrass-inspired motif
+    ;; D major triad + octave ascending sequence
+    (let ([sound-file (build-path (current-directory) "sounds" "completion.wav")])
+      (cond
+        [(equal? (system-type 'os) 'macosx)
+         ;; On macOS, use afplay (built-in audio player)
+         (if (file-exists? sound-file)
+             (system (format "afplay \"~a\" > /dev/null 2>&1 &" sound-file))
+             (system "say -v Samantha 'Complete' > /dev/null 2>&1 &"))]
+        [(equal? (system-type 'os) 'windows)
+         ;; On Windows, use PowerShell SoundPlayer
+         (if (file-exists? sound-file)
+             (system
+              (format "powershell -c \"(New-Object Media.SoundPlayer '~a').Play()\" > nul 2>&1 &"
+                      sound-file))
+             ;; Fallback to beeps
+             (system
+              "powershell -c \"[System.Console]::Beep(294, 200); [System.Console]::Beep(440, 200)\" > nul 2>&1 &"))]
+        [(or (equal? (system-type 'os) 'unix) (equal? (system-type 'os) 'linux))
+         ;; On Linux, try multiple audio players
+         (if (file-exists? sound-file)
+             (or (system (format "aplay \"~a\" > /dev/null 2>&1 &" sound-file))
+                 (system (format "paplay \"~a\" > /dev/null 2>&1 &" sound-file))
+                 (system (format "mpg123 \"~a\" > /dev/null 2>&1 &" sound-file)))
+             ;; Fallback to beep
+             (system "beep -f 440 -l 200 > /dev/null 2>&1 &"))]
+        ;; Fallback for other systems
+        [else (log-debug "Completion sound not supported on this platform")])))
   (void))
 
 ;; @function validate-llm-md
