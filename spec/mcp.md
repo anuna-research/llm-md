@@ -10,6 +10,7 @@ I'll implement support for the Model Context Protocol (MCP) in llm-md, allowing 
 3. Update the CLI to accept MCP-specific options
 4. Enhance context evaluation to handle MCP-specific settings
 
+
 ## 1. First, I'll create `src/llms/mcp.rkt`:
 
 ```racket

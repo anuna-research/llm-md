@@ -6,7 +6,7 @@ when:
 
 steps:
   - name: run-tests
-    image: docker.io/anunaresearch/llm-md:latest
+    image: anunaresearch/llm-md:${CI_COMMIT_SHA}
     commands:
       - raco test ./src
 
