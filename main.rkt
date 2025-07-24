@@ -7,7 +7,11 @@
 
 (require "src/cli.rkt"
          racket/contract
-         (only-in "src/llms/api.rkt" conversation? conversation-messages)
+         (only-in "src/llms/api.rkt"
+                  conversation?
+                  conversation-messages
+                  current-cost-metadata
+                  cumulative-session-cost)
          (only-in "src/parser/parser.rkt" parse-llm-md exn:fail:llm-md exn:fail:llm-md?)
          "src/parser/ast.rkt" ;; Import all AST definitions
          (only-in "src/interpreter/evaluation.rkt" evaluate-llm-md conversation->json)
@@ -100,6 +104,17 @@
           ;; @param parent [(or/c environment? #f)] Optional parent environment
           ;; @return [environment?] A new environment instance
           [make-environment (->* () ((or/c environment? #f)) environment?)]))
+
+;; Cost metadata API
+(provide (contract-out
+          ;; @function current-cost-metadata
+          ;; @description Parameter holding cost metadata for the current LLM request
+          ;; @return [(parameter/c (or/c #f hash?))] Parameter containing cost data hash or #f
+          [current-cost-metadata (parameter/c (or/c #f hash?))]
+          ;; @function cumulative-session-cost
+          ;; @description Parameter tracking cumulative cost across all requests in session
+          ;; @return [(parameter/c number?)] Parameter containing total session cost in USD
+          [cumulative-session-cost (parameter/c number?)]))
 
 ;; Type predicates and exceptions
 ;; @type conversation?
