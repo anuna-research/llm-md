@@ -7,7 +7,7 @@
          net/base64
          uri-old
          racket/system
-         rsound
+
          "../llms/types.rkt"
          "../logging.rkt"
          "types.rkt"
@@ -317,19 +317,19 @@
 ;; @return [void?]
 (define (play-error-sound-safe)
   (with-handlers ([exn:fail? (λ (e) (void))])
-    ;; Shine On You Crazy Diamond "Syd's theme" - the famous four-note motif: Bb -> F -> G -> E
-    (define sound1 (make-tone 466.16 0.3 8000)) ; Bb4
-    (define sound2 (make-tone 698.46 0.3 8000)) ; F5
-    (define sound3 (make-tone 392.00 0.3 8000)) ; G4
-    (define sound4 (make-tone 659.25 0.3 8000)) ; E5
-    ;; Play the four-note sequence with contemplative timing
-    (play sound1)
-    (sleep 0.18)
-    (play sound2)
-    (sleep 0.18)
-    (play sound3)
-    (sleep 0.18)
-    (play sound4))
+    ;; Cross-platform error sound feedback (same as play-error-sound but extra safe)
+    (cond
+      ;; On macOS, use distinctive error voice
+      [(equal? (system-type 'os) 'macosx) (system "say -v 'Bad News' 'Error' > /dev/null 2>&1 &")]
+      [(equal? (system-type 'os) 'windows)
+       ;; On Windows, use PowerShell for error beeps
+       (system "powershell -c \"[System.Console]::Beep(466, 200)\" > nul 2>&1 &")]
+      [(or (equal? (system-type 'os) 'unix) (equal? (system-type 'os) 'linux))
+       ;; On Linux, try simple beep first
+       (or (system "beep -f 466 -l 200 > /dev/null 2>&1 &")
+           (system "speaker-test -t sine -f 466 -l 1 > /dev/null 2>&1 &"))]
+      ;; Fallback - do nothing to avoid errors
+      [else (void)]))
   (void))
 
 ;; Error handling wrapper
