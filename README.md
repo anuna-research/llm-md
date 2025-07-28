@@ -360,17 +360,105 @@ When an LLM is in `patch = true` mode, it is instructed to wrap file modificatio
 - **`apply` command**: Scans the last agent message for patch blocks and applies them to the specified files.
 - **`revert` command**: Reverts the last set of applied patches from a given conversation file.
 
+### Agent Contract System
+
+LLM-MD provides a flexible agent contract system that allows defining agents with semantic type indicators and comprehensive configuration options. This system enables multiple ways to define and configure agents while maintaining full composability.
+
+#### Agent Definition Types
+
+Agents can be defined using a semantic `type` field in contracts:
+
+**1. Inline Agents (`type = "inline"`)**
+Complete agent definition within the contract:
+
+```markdown
+### context >>>
+[contracts.agents.joker]
+description = "Creates award winning jokes"
+requires = ["feedback"]
+provides = ["draft"]
+type = "inline"
+model = "urn:llm:anthropic:claude-sonnet-4-20250214"
+system = "You are a comedian who tells excellent jokes"
+parameters = { temperature = 0.9, max_tokens = 1000 }
+
+### user >>> @joker
+Tell me a joke about programming.
+```
+
+**2. File-based Agents (`type = "file"`)**
+Agent defined in external LLM-MD file:
+
+```markdown
+### context >>>
+[contracts.agents.reviewer]
+description = "Code review specialist"
+requires = ["code"]
+provides = ["feedback"]
+type = "file"
+source = "agents/code_reviewer.md"
+
+### user >>> @reviewer
+Please review this Python function...
+```
+
+**3. URL-based Agents (`type = "url"`)**
+Agent loaded from remote URL:
+
+```markdown
+### context >>>
+[contracts.agents.expert]
+description = "Domain expert agent"
+type = "url"
+source = "https://example.com/agents/expert.md"
+```
+
+**4. URN-based Agents (`type = "urn")`**
+Agent defined by model URN:
+
+```markdown
+### context >>>
+[contracts.agents.simple]
+description = "Simple model-based agent"
+type = "urn"
+source = "urn:llm:openai:gpt-4"
+```
+
+#### Type Inference
+
+When no explicit `type` is specified, the system automatically infers the type:
+- `model` field present → `inline`
+- `source` with `http://` or `https://` → `url`  
+- `source` with `urn:` → `urn`
+- `source` with file path → `file`
+- Otherwise → `default` (legacy behavior)
+
+#### Configuration Flexibility
+
+All agent types support arbitrary configuration fields, allowing for complete control over agent behavior:
+
+```markdown
+### context >>>
+[contracts.agents.specialized]
+type = "inline"
+model = "urn:llm:anthropic:claude-3-opus-20240229"
+system = "You are a specialized assistant"
+parameters = { 
+  temperature = 0.1, 
+  max_tokens = 2000,
+  top_p = 0.9 
+}
+custom_field = "any value"
+provider_specific_option = true
+```
+
 ### Agent Loops (`!>>`)
 
 The `!>>` operator creates a loop where a chain of agents is executed iteratively. This is useful for building autonomous systems where agents refine work, validate outputs, or perform multi-step tasks until a goal is reached.
 
-The HEAD agent of the loop specifies contracts for each agent in the loop. These contracts define the variables and interface between each agent.
-
 ```markdown
 ### context >>>
 model = "urn:llm:anthropic:claude-3-5-haiku-20241022"
-writer = "agents/joker.md"
-critic = "agents/critic.md"
 
 [contracts.variables]
 draft = { type = "string", scope = "shared", init = "", description = "The short story" }
@@ -379,21 +467,27 @@ feedback = { type = "string", scope = "shared", init = "" }
 [contracts.agents.writer]
 provides = ["draft"]
 requires = ["feedback"]
+type = "file"
+source = "agents/writer.md"
 
 [contracts.agents.critic]
 provides = ["feedback"]
 requires = ["draft"]
+type = "inline"
+model = "urn:llm:anthropic:claude-3-5-haiku-20241022"
+system = "You are a literary critic who provides constructive feedback"
 
 [contracts.protocols]
 max-iterations = 4
 
-###  writer !>> critic
+### @writer !>> @critic
 Write a short story about a robot who discovers music. The critic will provide feedback. Iterate until the story is complete.
 ```
+
 In this loop:
-- The writer agent runs first. It receives the initial user prompt and any existing feedback (which is initially empty). It must produce a value for the draft variable.
-- The critic agent runs next. It receives the draft produced by the writer and must provide a value for the feedback variable.
-- The loop repeats until it's budget is exhauseted (4 iterations): the writer gets the new feedback and produces a new draft, and so on.
+- The writer agent runs first, receiving the initial user prompt and any existing feedback (initially empty), and must produce a value for the draft variable.
+- The critic agent runs next, receiving the draft and providing feedback.
+- The loop repeats for up to 4 iterations, with each agent improving the work based on the other's input.
 
 ### Shell Command Integration
 

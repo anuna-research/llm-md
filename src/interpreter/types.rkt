@@ -54,5 +54,8 @@
          preconditions ; (listof string)
          postconditions ; (listof string)
          tools ; (listof string)
-         max-runtime) ; number
+         max-runtime ; number
+         ;; Agent definition type and configuration
+         type ; symbol: 'inline, 'file, 'url, 'urn, or 'default
+         config) ; hash containing any agent definition fields (model, provider, system, parameters, source, etc.)
   #:transparent)

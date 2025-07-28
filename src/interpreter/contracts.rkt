@@ -80,18 +80,50 @@
   (for/hash ([(agent-id-sym agent-data) (in-hash agents-table)])
     (define agent-id (symbol->string agent-id-sym))
     (values (string->symbol agent-id)
-            (agent-contract (string->symbol (hash-ref agent-data 'name agent-id))
-                            (hash-ref agent-data 'prompt-prefix #f)
-                            (hash-ref agent-data 'description "")
-                            (map string->symbol (hash-ref agent-data 'requires '()))
-                            (map string->symbol (hash-ref agent-data 'provides '()))
-                            (map string->symbol (hash-ref agent-data 'runs-after '()))
-                            (map string->symbol (hash-ref agent-data 'actions '()))
-                            (hash-ref agent-data 'constraints (hash))
-                            (hash-ref agent-data 'preconditions '())
-                            (hash-ref agent-data 'postconditions '())
-                            (hash-ref agent-data 'tools '())
-                            (hash-ref agent-data 'max-runtime 30)))))
+            (let* ([contract-fields '(name prompt-prefix
+                                           description
+                                           requires
+                                           provides
+                                           runs-after
+                                           actions
+                                           constraints
+                                           preconditions
+                                           postconditions
+                                           tools
+                                           max-runtime
+                                           type)]
+                   [agent-config (for/hash ([(k v) (in-hash agent-data)]
+                                            #:unless (member k contract-fields))
+                                   (values k
+                                           (if (and (eq? k 'provider) (string? v))
+                                               (string->symbol v)
+                                               v)))]
+                   [explicit-type (hash-ref agent-data 'type #f)]
+                   [inferred-type (cond
+                                    [explicit-type (string->symbol explicit-type)]
+                                    [(hash-has-key? agent-data 'source)
+                                     (let ([source (hash-ref agent-data 'source)])
+                                       (cond
+                                         [(string-prefix? source "http") 'url]
+                                         [(string-prefix? source "urn:") 'urn]
+                                         [else 'file]))]
+                                    [(hash-has-key? agent-data 'model) 'inline]
+                                    [else 'default])])
+              (agent-contract (string->symbol (hash-ref agent-data 'name agent-id))
+                              (hash-ref agent-data 'prompt-prefix #f)
+                              (hash-ref agent-data 'description "")
+                              (map string->symbol (hash-ref agent-data 'requires '()))
+                              (map string->symbol (hash-ref agent-data 'provides '()))
+                              (map string->symbol (hash-ref agent-data 'runs-after '()))
+                              (map string->symbol (hash-ref agent-data 'actions '()))
+                              (hash-ref agent-data 'constraints (hash))
+                              (hash-ref agent-data 'preconditions '())
+                              (hash-ref agent-data 'postconditions '())
+                              (hash-ref agent-data 'tools '())
+                              (hash-ref agent-data 'max-runtime 30)
+                              ;; Agent type and configuration
+                              inferred-type
+                              agent-config)))))
 
 ;; @function{initialize-variables-from-contracts}
 ;; @description{Initializes variables in the environment based on their contracts}

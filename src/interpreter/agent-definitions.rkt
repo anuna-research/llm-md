@@ -318,17 +318,72 @@
 ;; @param[config]{hash?} The agent configuration hash
 ;; @param[agent-name]{string?} The name of the agent
 ;; @param[env]{environment?} The environment containing contracts
+;; @param[depth]{exact-nonnegative-integer? = 0} The current resolution depth
+;; @param[input-str]{(or/c string? #f) = #f} Optional input string
 ;; @returns{hash?} The agent configuration with contract enhancements applied
-(define (apply-agent-contracts config agent-name env)
+(define (apply-agent-contracts config agent-name env [depth 0] [input-str #f])
   (log-debug "Applying contracts for agent: ~a" agent-name)
   (let* ([agent-contracts (lookup-variable/default "agent-contracts" env (make-hash))]
          [contract (hash-ref agent-contracts (string->symbol agent-name) #f)])
     (if contract
         (let* ([current-system (hash-ref config 'system "")]
                [contract-prompt (generate-contract-prompt contract)]
-               [enhanced-system (string-append contract-prompt "\n\n" current-system)])
+               [enhanced-system (string-append contract-prompt "\n\n" current-system)]
+               [updated-config (hash-set config 'system enhanced-system)])
           (log-debug "Enhanced system message for ~a with contract" agent-name)
-          (hash-set config 'system enhanced-system))
+          ;; Handle agent based on its type
+          (let ([agent-type (agent-contract-type contract)]
+                [agent-config (agent-contract-config contract)])
+            (case agent-type
+              [(inline)
+               ;; Inline agent definition - use config directly
+               (log-debug "Using inline agent definition from contract for ~a" agent-name)
+               (let* ([model (hash-ref agent-config 'model)]
+                      [provider (or (hash-ref agent-config 'provider #f)
+                                    (if (and model (string-prefix? model "urn:llm:"))
+                                        (with-handlers ([exn:fail? (lambda (e) 'anthropic)])
+                                          (llm-urn-provider (parse-llm-urn model)))
+                                        'anthropic))]
+                      [system-msg (hash-ref agent-config 'system "")]
+                      [params (hash-ref agent-config 'parameters (make-hash))]
+                      [final-system (if (string=? system-msg "")
+                                        contract-prompt
+                                        (string-append contract-prompt "\n\n" system-msg))])
+                 (hash 'provider provider 'model model 'system final-system 'parameters params))]
+              [(file)
+               ;; File-based agent - resolve from source and apply contracts
+               (let* ([source (hash-ref agent-config 'source)]
+                      [resolved-config (resolve-llm-md-source source env #f depth input-str)])
+                 (if resolved-config
+                     (apply-agent-contracts resolved-config agent-name env (+ depth 1) input-str)
+                     #f))]
+              [(url)
+               ;; URL-based agent - resolve from source and apply contracts
+               (let* ([source (hash-ref agent-config 'source)]
+                      [resolved-config (resolve-llm-md-source source env #t depth input-str)])
+                 (if resolved-config
+                     (apply-agent-contracts resolved-config agent-name env (+ depth 1) input-str)
+                     #f))]
+              [(urn)
+               ;; URN-based agent - resolve URN and apply contracts
+               (let* ([urn (hash-ref agent-config 'source)]
+                      [resolved-config (with-handlers ([exn:fail? (lambda (e) #f)])
+                                         (let* ([parsed-urn (parse-llm-urn urn)]
+                                                [provider (llm-urn-provider parsed-urn)]
+                                                [model (llm-urn-model parsed-urn)])
+                                           (hash 'provider
+                                                 provider
+                                                 'model
+                                                 model
+                                                 'system
+                                                 "You are a helpful assistant."
+                                                 'parameters
+                                                 (make-hash))))])
+                 (if resolved-config
+                     (apply-agent-contracts resolved-config agent-name env (+ depth 1) input-str)
+                     #f))]
+              ;; Default or legacy - just enhance system message
+              [else updated-config])))
         (begin
           (log-debug "No contract found for agent: ~a" agent-name)
           config))))
@@ -464,7 +519,7 @@
                        var-value)
                       (let ([config (resolve-llm-md-source var-value env #t depth input-str)])
                         (if config
-                            (apply-agent-contracts config name env)
+                            (apply-agent-contracts config name env (+ depth 1) input-str)
                             #f))]
                      [(is-file-path-string? var-value)
                       (log-debug
@@ -473,7 +528,7 @@
                        var-value)
                       (let ([config (resolve-llm-md-source var-value env #f depth input-str)])
                         (if config
-                            (apply-agent-contracts config name env)
+                            (apply-agent-contracts config name env (+ depth 1) input-str)
                             #f))]
                      ;; For other string values, do recursive resolution
                      [else (resolve-agent-name var-value env (+ depth 1) input-str)])]
@@ -534,7 +589,7 @@
                                              'parameters
                                              (make-hash))])
                   ;; Apply contracts to fallback agents too
-                  (apply-agent-contracts fallback-config name env)))])))]))
+                  (apply-agent-contracts fallback-config name env (+ depth 1) input-str)))])))]))
 
 ;; @function apply-model-parameters-from-context
 ;; @description Apply top-level parameters to models based on context and CLI settings
