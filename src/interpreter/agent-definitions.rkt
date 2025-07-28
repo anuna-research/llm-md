@@ -8,6 +8,7 @@
          "utils.rkt"
          "constants.rkt"
          "agent-registry.rkt"
+         "contracts.rkt"
          "../parser/ast.rkt"
          "../parser/parser.rkt"
          "../llms/utils.rkt"
@@ -312,6 +313,26 @@
         (log-warning "Unsupported agent specification type: ~s" spec)
         #f])]))
 
+;; @function{apply-agent-contracts}
+;; @description{Applies agent contracts to an existing agent configuration}
+;; @param[config]{hash?} The agent configuration hash
+;; @param[agent-name]{string?} The name of the agent
+;; @param[env]{environment?} The environment containing contracts
+;; @returns{hash?} The agent configuration with contract enhancements applied
+(define (apply-agent-contracts config agent-name env)
+  (log-debug "Applying contracts for agent: ~a" agent-name)
+  (let* ([agent-contracts (lookup-variable/default "agent-contracts" env (make-hash))]
+         [contract (hash-ref agent-contracts (string->symbol agent-name) #f)])
+    (if contract
+        (let* ([current-system (hash-ref config 'system "")]
+               [contract-prompt (generate-contract-prompt contract)]
+               [enhanced-system (string-append contract-prompt "\n\n" current-system)])
+          (log-debug "Enhanced system message for ~a with contract" agent-name)
+          (hash-set config 'system enhanced-system))
+        (begin
+          (log-debug "No contract found for agent: ~a" agent-name)
+          config))))
+
 ;; @function{resolve-agent-name}
 ;; @description{Resolves an agent name (string) to a configuration}
 ;; @param[name]{string?} The agent name to resolve
@@ -434,8 +455,28 @@
                     name
                     var-value
                     depth)
-                   ;; Increment depth to detect circular references
-                   (resolve-agent-name var-value env (+ depth 1) input-str)]
+                   ;; Check if this is a file path or URL - preserve original name for contracts
+                   (cond
+                     [(is-url-string? var-value)
+                      (log-debug
+                       "Variable ~a points to URL ~a, preserving original name for contracts"
+                       name
+                       var-value)
+                      (let ([config (resolve-llm-md-source var-value env #t depth input-str)])
+                        (if config
+                            (apply-agent-contracts config name env)
+                            #f))]
+                     [(is-file-path-string? var-value)
+                      (log-debug
+                       "Variable ~a points to file ~a, preserving original name for contracts"
+                       name
+                       var-value)
+                      (let ([config (resolve-llm-md-source var-value env #f depth input-str)])
+                        (if config
+                            (apply-agent-contracts config name env)
+                            #f))]
+                     ;; For other string values, do recursive resolution
+                     [else (resolve-agent-name var-value env (+ depth 1) input-str)])]
                   [else
                    (log-debug "Environment variable '~a' is not a string: ~s" name var-value)
                    #f]))]
@@ -484,14 +525,16 @@
                      [final-system-msg (if patch-enabled?
                                            (string-append base-system-msg "\n\n" patch-mode-directive)
                                            base-system-msg)])
-                (hash 'provider
-                      inferred-provider
-                      'model
-                      inferred-model ; Use inferred model instead of agent name
-                      'system
-                      final-system-msg
-                      'parameters
-                      (make-hash)))])))]))
+                (let ([fallback-config (hash 'provider
+                                             inferred-provider
+                                             'model
+                                             inferred-model ; Use inferred model instead of agent name
+                                             'system
+                                             final-system-msg
+                                             'parameters
+                                             (make-hash))])
+                  ;; Apply contracts to fallback agents too
+                  (apply-agent-contracts fallback-config name env)))])))]))
 
 ;; @function apply-model-parameters-from-context
 ;; @description Apply top-level parameters to models based on context and CLI settings
