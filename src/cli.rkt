@@ -1496,22 +1496,200 @@
   (test-case "process-args recognizes prompt command"
     (define result (test-process-args '("prompt" "test.md")))
     (check-equal? (hash-ref result 'command) 'prompt)
-    (check-equal? (hash-ref result 'input-file) "test.md")))
+    (check-equal? (hash-ref result 'input-file) "test.md"))
 
-;; @section Examples of usage
-;;
-;; Modern command-based usage:
-;;   llm-md parse file.md            Parse an LLM-MD file and print the AST
-;;   llm-md evaluate file.md         Process an LLM-MD file with default behavior
-;;   llm-md run file.md              Alias for 'evaluate'
-;;   llm-md validate file.md         Check syntax without executing the file
-;;   llm-md run file.md -o out.json  Process a file and save to JSON
-;;   llm-md version                  Display version information
-;;   llm-md update                   Update to the latest version
-;;   llm-md help                     Show help information
-;;
-;; Legacy flag-based usage (maintained for compatibility):
-;;   llm-md -p file.md               Parse an LLM-MD file (same as 'parse file.md')
-;;   llm-md file.md                  Process a file (same as 'evaluate file.md')
-;;   llm-md -v                       Display version information
-;;   llm-md -u                       Update to the latest version
+  ;; Additional comprehensive tests for CLI functions
+
+  (test-case "format-mixed-content with different content types"
+    ;; Test with string content
+    (check-equal? (format-mixed-content "simple text") "simple text")
+
+    ;; Test with list of strings
+    (check-equal? (format-mixed-content '("line1" "line2")) "line1line2")
+
+    ;; Test with mixed content
+    (define mixed-content (list (hash 'type "text" 'text "Hello ") (hash 'type "text" 'text "world")))
+    (check-equal? (format-mixed-content mixed-content) "Hello world"))
+
+  (test-case "play-completion-sound error handling"
+    ;; Should not throw even when sound files don't exist
+    (check-not-exn (λ () (play-completion-sound))))
+
+  (test-case "play-error-sound error handling"
+    ;; Should not throw even when sound files don't exist
+    (check-not-exn (λ () (play-error-sound))))
+
+  (test-case "create-bug-report basic functionality"
+    (define temp-file (make-temporary-file "bug-report-~a.md"))
+    (define temp-error (make-temporary-file "error-~a.txt"))
+
+    ;; Write error content
+    (with-output-to-file temp-error (λ () (display "Test error message")))
+
+    ;; Create bug report
+    (create-bug-report temp-file temp-error)
+
+    ;; Verify bug report was created
+    (check-true (file-exists? temp-file))
+    (define content (file->string temp-file))
+    (check-true (string-contains? content "Bug Report"))
+    (check-true (string-contains? content "Test error message"))
+
+    ;; Cleanup
+    (delete-file temp-file)
+    (delete-file temp-error))
+
+  (test-case "format-new-assistant-responses with agent loop"
+    ;; Test with agent messages (roles starting with @)
+    (define agent-conv
+      (make-conversation (list (hash 'role "user" 'content "Hello")
+                               (hash 'role "@agent1" 'content "Response 1")
+                               (hash 'role "@agent2" 'content "Response 2"))
+                         "System message"))
+
+    (define original-conv
+      (make-conversation (list (hash 'role "user" 'content "Hello")) "System message"))
+
+    (define result (format-new-assistant-responses agent-conv original-conv))
+    (check-true (string-contains? result "@agent1"))
+    (check-true (string-contains? result "@agent2"))
+    (check-true (string-contains? result "Response 1"))
+    (check-true (string-contains? result "Response 2")))
+
+  (test-case "format-new-assistant-responses with regular assistant"
+    (define new-conv
+      (make-conversation (list (hash 'role "user" 'content "Hello")
+                               (hash 'role "assistant" 'content "Hi there"))
+                         "System message"))
+
+    (define original-conv
+      (make-conversation (list (hash 'role "user" 'content "Hello")) "System message"))
+
+    (define result (format-new-assistant-responses new-conv original-conv))
+    (check-true (string-contains? result "### assistant >>>")))
+
+  (test-case "validate-llm-md with valid syntax"
+    (define temp-file (make-temporary-file "valid-llm-md-~a.md"))
+
+    ;; Write valid LLM-MD content
+    (with-output-to-file temp-file
+                         (λ ()
+                           (displayln "### context >>>")
+                           (displayln "system = \"Test system\"")
+                           (displayln "### user >>>")
+                           (displayln "Test message")))
+
+    ;; Should return true for valid syntax
+    (check-true (validate-llm-md temp-file))
+
+    ;; Cleanup
+    (delete-file temp-file))
+
+  (test-case "format-cost-metadata-comment"
+    ;; Test cost formatting
+    (define cost-meta (hash 'input_tokens 100 'output_tokens 50 'total_cost 0.005))
+    (parameterize ([current-cost-metadata cost-meta])
+      (define result (format-cost-metadata-comment cost-meta))
+      (check-true (string-contains? result "100"))
+      (check-true (string-contains? result "50"))
+      (check-true (string-contains? result "0.005"))))
+
+  (test-case "process-args with all flag combinations"
+    ;; Test --fuzzy-patch flag
+    (define result1 (test-process-args '("run" "test.md" "--fuzzy-patch")))
+    (check-true (hash-ref result1 'use-fuzzy-patch?))
+
+    ;; Test --no-append flag
+    (define result2 (test-process-args '("run" "test.md" "--no-append")))
+    (check-true (hash-ref result2 'no-append?))
+
+    ;; Test combined flags
+    (define result3 (test-process-args '("run" "test.md" "--fuzzy-patch" "--no-append")))
+    (check-true (hash-ref result3 'use-fuzzy-patch?))
+    (check-true (hash-ref result3 'no-append?)))
+
+  (test-case "process-args with version command"
+    (define result (test-process-args '("version")))
+    (check-equal? (hash-ref result 'command) 'version))
+
+  (test-case "process-args with help command"
+    (define result (test-process-args '("help")))
+    (check-equal? (hash-ref result 'command) 'help))
+
+  (test-case "process-args with update command"
+    (define result (test-process-args '("update")))
+    (check-equal? (hash-ref result 'command) 'update))
+
+  (test-case "process-args with create command and template"
+    (define result (test-process-args '("create" "new-file.md" "--template" "coding")))
+    (check-equal? (hash-ref result 'command) 'create)
+    (check-equal? (hash-ref result 'input-file) "new-file.md")
+    (check-equal? (hash-ref result 'template) "coding"))
+
+  (test-case "process-args with patch commands"
+    (define result1 (test-process-args '("patch" "file.md")))
+    (check-equal? (hash-ref result1 'command) 'patch)
+
+    (define result2 (test-process-args '("apply" "file.md")))
+    (check-equal? (hash-ref result2 'command) 'apply)
+
+    (define result3 (test-process-args '("revert" "file.md")))
+    (check-equal? (hash-ref result3 'command) 'revert))
+
+  (test-case "process-args with --splice option"
+    (define result (test-process-args '("run" "test.md" "--splice" "content here")))
+    (check-equal? (hash-ref result 'command) 'run)
+    (check-equal? (hash-ref result 'splice-content-value) "content here"))
+
+  (test-case "process-args with -i/--input option"
+    (define result1 (test-process-args '("run" "-i" "input.md")))
+    (check-equal? (hash-ref result1 'input-file) "input.md")
+
+    (define result2 (test-process-args '("run" "--input" "input2.md")))
+    (check-equal? (hash-ref result2 'input-file) "input2.md"))
+
+  (test-case "format-assistant-response with cost metadata"
+    (define conv
+      (make-conversation (list (hash 'role "assistant" 'content "Test response")) "System"))
+    (define cost-meta (hash 'input_tokens 10 'output_tokens 5 'total_cost 0.001))
+
+    (parameterize ([current-cost-metadata cost-meta])
+      (define result (format-assistant-response conv #t))
+      (check-true (string-contains? result "Test response"))
+      (check-true (string-contains? result "10")) ; input tokens
+      (check-true (string-contains? result "5")))) ; output tokens
+
+  (test-case "format-assistant-response with empty conversation"
+    (define empty-conv (make-conversation '() "System"))
+    (define result (format-assistant-response empty-conv))
+    (check-equal? result ""))
+
+  (test-case "process-llm-md-ast basic functionality"
+    ;; Create minimal AST for testing
+    (define test-ast (llm-md-file '()))
+
+    ;; Should not throw exception with valid AST
+    (check-not-exn (λ ()
+                     (let-values ([(conv1 conv2 env) (process-llm-md-ast test-ast)])
+                       (check-true (conversation? conv1))
+                       (check-true (conversation? conv2))
+                       (check-true (environment? env))))))
+
+  ;; @section Examples of usage
+  ;;
+  ;; Modern command-based usage:
+  ;;   llm-md parse file.md            Parse an LLM-MD file and print the AST
+  ;;   llm-md evaluate file.md         Process an LLM-MD file with default behavior
+  ;;   llm-md run file.md              Alias for 'evaluate'
+  ;;   llm-md validate file.md         Check syntax without executing the file
+  ;;   llm-md run file.md -o out.json  Process a file and save to JSON
+  ;;   llm-md version                  Display version information
+  ;;   llm-md update                   Update to the latest version
+  ;;   llm-md help                     Show help information
+  ;;
+  ;; Legacy flag-based usage (maintained for compatibility):
+  ;;   llm-md -p file.md               Parse an LLM-MD file (same as 'parse file.md')
+  ;;   llm-md file.md                  Process a file (same as 'evaluate file.md')
+  ;;   llm-md -v                       Display version information
+  ;;   llm-md -u                       Update to the latest version
+  )

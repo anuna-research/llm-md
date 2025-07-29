@@ -143,8 +143,7 @@
      (if (pair? (flatten elements))
          (get-agent-role-from-spec (agent-element-agent (car (flatten elements))))
          "user")]
-    [(agent-loop-chain head body constraints)
-     (get-agent-role-from-spec (agent-element-agent head))]
+    [(agent-loop-chain head body constraints) (get-agent-role-from-spec (agent-element-agent head))]
     [(agent id-struct) (agent-id-name (agent-identifier agent-spec))]
     [(node-reference id-struct)
      (string-append "@" (agent-id-name (node-reference-identifier agent-spec)))]
@@ -580,7 +579,161 @@
   (test-case "Initialization and Shutdown"
     (check-not-exn (λ ()
                      (initialize-interpreter!)
-                     (shutdown-interpreter!)))))
+                     (shutdown-interpreter!))))
+
+  ;; Additional comprehensive tests for interpreter functionality
+
+  (test-case "Error Context Management"
+    ;; Test error context tracking
+    (parameterize ([current-error-context '()])
+      (check-equal? (current-error-context) '())
+
+      (with-error-context "test-context"
+                          (check-equal? (current-error-context) '("test-context"))
+                          (with-error-context "nested-context"
+                                              (check-equal? (current-error-context)
+                                                            '("nested-context" "test-context"))))
+
+      (check-equal? (current-error-context) '())))
+
+  (test-case "Error Handling Macro"
+    ;; Test with-error-handling macro
+    (define result1
+      (with-error-handling (begin
+                             (raise-interpret-error "test error")
+                             "should not reach this")
+                           "default value"))
+    (check-equal? result1 "default value")
+
+    ;; Test successful execution
+    (define result2 (with-error-handling "success value" "default value"))
+    (check-equal? result2 "success value"))
+
+  (test-case "Context-aware Logging"
+    ;; Test logging functions don't throw exceptions
+    (parameterize ([current-error-context '("test-context")])
+      (check-not-exn (λ () (log-debug/ctx "Debug message")))
+      (check-not-exn (λ () (log-info/ctx "Info message")))
+      (check-not-exn (λ () (log-warning/ctx "Warning message")))
+      (check-not-exn (λ () (log-error/ctx "Error message")))))
+
+  (test-case "Custom Exception Types"
+    ;; Test all custom exception types
+    (check-exn exn:llm-md? (λ () (raise-interpret-error "test")))
+    (check-exn exn:llm-md:interpret? (λ () (raise-interpret-error "test")))
+
+    (check-exn exn:llm-md? (λ () (raise-parse-error "test")))
+    (check-exn exn:llm-md:parse? (λ () (raise-parse-error "test")))
+
+    (check-exn exn:llm-md? (λ () (raise-command-error "test")))
+    (check-exn exn:llm-md:command? (λ () (raise-command-error "test")))
+
+    (check-exn exn:llm-md? (λ () (raise-agent-error "test")))
+    (check-exn exn:llm-md:agent? (λ () (raise-agent-error "test")))
+
+    (check-exn exn:llm-md? (λ () (raise-io-error "test")))
+    (check-exn exn:llm-md:io? (λ () (raise-io-error "test"))))
+
+  (test-case "Content Item Interpretation - Extended"
+    (define env (make-environment))
+    (set-variable! "fetch-urls" #f env)
+
+    ;; Test escaped text
+    (define escaped (escaped-text "escaped content"))
+    (check-equal? (interpret-content-item escaped env) "escaped content")
+
+    ;; Test variable reference
+    (set-variable! "test-var" "test value" env)
+    (define var-ref (variable "test-var"))
+    (check-equal? (interpret-content-item var-ref env) "test value")
+
+    ;; Test image without title
+    (define img-no-title (image "alt text" "image.jpg" #f))
+    (define img-result (interpret-content-item img-no-title env))
+    (check-true (list? img-result))
+    (check-equal? (car img-result) 'image))
+
+  (test-case "Link Processing"
+    (define env (make-environment))
+    (set-variable! "fetch-urls" #f env)
+
+    ;; Test link without title
+    (define link-no-title
+      (link "text"
+            "http://example.com"
+            #f))
+    (define link-result (interpret-content-item link-no-title env))
+    (check-true (list? link-result))
+    (check-equal? (car link-result) 'link)
+
+    ;; Test that result contains expected attributes
+    (define attrs (cadr link-result))
+    (check-true (assoc 'text attrs))
+    (check-true (assoc 'url attrs)))
+
+  (test-case "String Interpretation - Error Cases"
+    ;; Test invalid input types
+    (check-exn exn:fail? (λ () (interpret-string #f)))
+    (check-exn exn:fail? (λ () (interpret-string '())))
+    (check-exn exn:fail? (λ () (interpret-string 123)))
+
+    ;; Test empty string
+    (check-not-exn (λ () (interpret-string ""))))
+
+  (test-case "Environment Integration"
+    (define env (make-environment))
+
+    ;; Test basic variable operations
+    (check-not-exn (λ () (set-variable! "test" "value" env)))
+    (check-equal? (lookup-variable "test" env) "value")
+
+    ;; Test variable in content interpretation
+    (set-variable! "greeting" "Hello World" env)
+    (define var-content (variable "greeting"))
+    (check-equal? (interpret-content-item var-content env) "Hello World"))
+
+  (test-case "Message Processing with Different Agent Types"
+    (define env (make-environment))
+
+    ;; Test context message with TOML data
+    (define ctx-msg (context-message (make-hash '((test . "value")))))
+    (check-not-exn (λ () (interpret-message ctx-msg env))))
+
+  (test-case "Complex Content Processing"
+    (define env (make-environment))
+    (set-variable! "fetch-urls" #f env)
+
+    ;; Test mixed content list
+    (define mixed-content (list (text-content "Hello ") (variable "name") (text-content "!")))
+
+    (set-variable! "name" "World" env)
+
+    ;; Process each item
+    (define results (map (λ (item) (interpret-content-item item env)) mixed-content))
+
+    (check-equal? results '("Hello " "World" "!")))
+
+  (test-case "File Interpretation - Error Handling"
+    ;; Test with non-existent file
+    (check-exn exn:fail? (λ () (interpret-file "/nonexistent/file.md")))
+
+    ;; Test with invalid file type
+    (check-exn exn:fail? (λ () (interpret-file 42))))
+
+  (test-case "Profiling and Debug Options"
+    ;; Test that debug and profile options don't break normal operation
+    (define test-input "### user >>>\nTest message")
+
+    (check-not-exn (λ () (interpret-string test-input #:debug? #t #:profile? #f)))
+
+    (check-not-exn (λ () (interpret-string test-input #:debug? #f #:profile? #t)))
+
+    (check-not-exn (λ () (interpret-string test-input #:debug? #t #:profile? #t))))
+
+  (test-case "Plumber Integration"
+    ;; Test that plumber is properly set up
+    (check-true (plumber? interpreter-plumber))
+    (check-not-exn (λ () (plumber-flush-all interpreter-plumber)))))
 
 (module+ main
   (initialize-interpreter!)

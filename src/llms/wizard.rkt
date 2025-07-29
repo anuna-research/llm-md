@@ -504,12 +504,15 @@ EOF
 (module+ test
   (require rackunit
            racket/file
-           racket/path)
+           racket/path
+           racket/port)
 
   (test-case "escape-string"
     (check-equal? (escape-string "Hello \"world\"") "Hello \"\"world\"\"")
     (check-equal? (escape-string "simple") "simple")
-    (check-equal? (escape-string "") ""))
+    (check-equal? (escape-string "") "")
+    (check-equal? (escape-string "\"") "\"\"")
+    (check-equal? (escape-string "line1\nline2") "line1\nline2"))
 
   (test-case "format-hash-as-toml"
     (define test-hash (make-hash))
@@ -525,7 +528,21 @@ EOF
     (check-true (string? result))
     (check-true (regexp-match? #rx"temperature = 0.7" result))
     (check-true (regexp-match? #rx"thinking = \\{" result))
-    (check-true (regexp-match? #rx"enabled = true" result)))
+    (check-true (regexp-match? #rx"enabled = true" result))
+
+    ;; Test empty hash
+    (define empty-result (format-hash-as-toml 'empty (make-hash)))
+    (check-equal? empty-result "empty = {  }")
+
+    ;; Test different data types
+    (define type-hash (make-hash))
+    (hash-set! type-hash 'string-val "test")
+    (hash-set! type-hash 'number-val 42)
+    (hash-set! type-hash 'bool-val #f)
+    (define type-result (format-hash-as-toml 'types type-hash))
+    (check-true (string-contains? type-result "string-val = \"test\""))
+    (check-true (string-contains? type-result "number-val = 42"))
+    (check-true (string-contains? type-result "bool-val = false")))
 
   (test-case "get-template-defaults"
     ;; Test basic template
@@ -556,6 +573,11 @@ EOF
     ;; Test #f template
     (let-values ([(sys user) (get-template-defaults #f)])
       (check-equal? sys "You are a helpful assistant.")
+      (check-false user))
+
+    ;; Test empty string template
+    (let-values ([(sys user) (get-template-defaults "")])
+      (check-equal? sys "You are a helpful assistant.")
       (check-false user)))
 
   (test-case "terminal-port?"
@@ -565,9 +587,17 @@ EOF
     ;; Test with string port
     (define str-port (open-input-string "test"))
     (check-false (terminal-port? str-port))
-    (close-input-port str-port))
+    (close-input-port str-port)
 
-  (test-case "create-llm-md-file/params"
+    ;; Test with file port
+    (define temp-file (make-temporary-file "terminal-test-~a"))
+    (call-with-output-file temp-file (λ (out) (display "test" out)))
+    (define file-port (open-input-file temp-file))
+    (check-false (terminal-port? file-port))
+    (close-input-port file-port)
+    (delete-file temp-file))
+
+  (test-case "create-llm-md-file/params - basic"
     ;; Create a temporary file for testing
     (define temp-file (make-temporary-file "test-llm-md-~a.md"))
 
@@ -583,8 +613,65 @@ EOF
     (define content (file->string temp-file))
     (check-true (string-contains? content "Test system message"))
     (check-true (string-contains? content "Test user message"))
+    (check-true (string-contains? content "urn:llm:anthropic:claude-3-7-sonnet-20250219"))
 
     ;; Clean up
+    (delete-file temp-file))
+
+  (test-case "create-llm-md-file/params - with parameters"
+    (define temp-file (make-temporary-file "test-params-~a.md"))
+    (define params (make-hash))
+    (hash-set! params 'temperature 0.8)
+    (hash-set! params 'max_tokens 1000)
+
+    (create-llm-md-file/params temp-file
+                               #:provider 'openai
+                               #:model "gpt-4"
+                               #:system-message "Test with params"
+                               #:parameters params)
+
+    (define content (file->string temp-file))
+    (check-true (string-contains? content "urn:llm:openai:gpt-4"))
+    (check-true (string-contains? content "parameters = {"))
+    (check-true (string-contains? content "temperature = 0.8"))
+
+    (delete-file temp-file))
+
+  (test-case "create-llm-md-file/params - no model"
+    (define temp-file (make-temporary-file "test-no-model-~a.md"))
+
+    (create-llm-md-file/params temp-file #:provider 'anthropic #:system-message "Test without model")
+
+    (define content (file->string temp-file))
+    (check-true (string-contains? content "urn:llm:anthropic"))
+    (check-false (string-contains? content "urn:llm:anthropic:"))
+
+    (delete-file temp-file))
+
+  (test-case "create-llm-md-file/params - with template"
+    (define temp-file (make-temporary-file "test-template-~a.md"))
+
+    (create-llm-md-file/params temp-file
+                               #:provider 'anthropic
+                               #:system-message "Test with template"
+                               #:template "coding")
+
+    (define content (file->string temp-file))
+    (check-true (string-contains? content "template = \"coding\""))
+
+    (delete-file temp-file))
+
+  (test-case "create-llm-md-file/params - no user message"
+    (define temp-file (make-temporary-file "test-no-user-~a.md"))
+
+    (create-llm-md-file/params temp-file
+                               #:provider 'anthropic
+                               #:system-message "Test without user message")
+
+    (define content (file->string temp-file))
+    (check-true (string-contains? content "Test without user message"))
+    (check-false (string-contains? content "### user >>>"))
+
     (delete-file temp-file))
 
   (test-case "index-of"
@@ -597,4 +684,74 @@ EOF
     (check-false (index-of '("a" "b" "c") "d"))
 
     ;; Test empty list
-    (check-false (index-of '() "a"))))
+    (check-false (index-of '() "a"))
+
+    ;; Test with different data types
+    (check-equal? (index-of '(1 2 3) 2) 1)
+    (check-equal? (index-of '(a b c) 'b) 1)
+    (check-false (index-of '(1 2 3) "2")))
+
+  (test-case "prompt-text - simulated input"
+    ;; Test with mock input
+    (parameterize ([current-input-port (open-input-string "test input\n")])
+      (define result (prompt-text "Enter text" "default"))
+      (check-equal? result "test input")))
+
+  (test-case "prompt-text - default value"
+    ;; Test using default when empty input
+    (parameterize ([current-input-port (open-input-string "\n")])
+      (define result (prompt-text "Enter text" "default"))
+      (check-equal? result "default")))
+
+  (test-case "prompt-text - with transform"
+    (parameterize ([current-input-port (open-input-string "test\n")])
+      (define result (prompt-text "Enter text" "default" string-upcase))
+      (check-equal? result "TEST")))
+
+  (test-case "prompt-select - valid selection"
+    (parameterize ([current-input-port (open-input-string "2\n")])
+      (define result (prompt-select "Choose:" '("a" "b" "c") "a"))
+      (check-equal? result "b")))
+
+  (test-case "prompt-select - default selection"
+    (parameterize ([current-input-port (open-input-string "\n")])
+      (define result (prompt-select "Choose:" '("a" "b" "c") "b"))
+      (check-equal? result "b")))
+
+  (test-case "prompt-select - empty items error"
+    (check-exn exn:fail? (λ () (prompt-select "Choose:" '() "default"))))
+
+  (test-case "prompt-input - basic"
+    (parameterize ([current-input-port (open-input-string "user input\n")])
+      (define result (prompt-input "Enter:" "default"))
+      (check-equal? result "user input")))
+
+  (test-case "prompt-input - default"
+    (parameterize ([current-input-port (open-input-string "\n")])
+      (define result (prompt-input "Enter:" "default"))
+      (check-equal? result "default")))
+
+  (test-case "prompt-input-multiline"
+    (parameterize ([current-input-port (open-input-string "line1\nline2\n.\n")])
+      (define result (prompt-input-multiline "Enter multiline:" "default"))
+      (check-equal? result "line1\nline2")))
+
+  (test-case "prompt-input-multiline - default"
+    (parameterize ([current-input-port (open-input-string ".\n")])
+      (define result (prompt-input-multiline "Enter multiline:" "default"))
+      (check-equal? result "default")))
+
+  (test-case "create-llm-md-file - non-terminal"
+    ;; Test non-interactive mode
+    (define temp-file (make-temporary-file "test-non-terminal-~a.md"))
+
+    ;; Mock non-terminal input
+    (parameterize ([current-input-port (open-input-string "")])
+      (create-llm-md-file temp-file #:template "basic"))
+
+    (check-true (file-exists? temp-file))
+    (define content (file->string temp-file))
+    (check-true (string-contains? content "You are a helpful assistant"))
+    (check-true (string-contains? content "How can you help me today"))
+
+    (delete-file temp-file)))

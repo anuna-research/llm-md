@@ -291,7 +291,9 @@
     output))
 
 (module+ test
-  (require rackunit)
+  (require rackunit
+           racket/file
+           racket/port)
 
   (test-case "Execution Context Creation"
     (define ctx (make-execution-context "test-agent"))
@@ -303,6 +305,21 @@
 
     (check-exn exn:fail? (λ () (make-execution-context 'not-a-string))))
 
+  (test-case "Context Creation with Parent"
+    (define parent-ctx (make-execution-context "parent-agent"))
+    (define child-ctx (make-execution-context "child-agent" parent-ctx))
+    (check-true (execution-context? child-ctx))
+    (check-equal? (execution-context-current-agent child-ctx) "child-agent")
+    (check-eq? (execution-context-parent-context child-ctx) parent-ctx)
+    (check-equal? (execution-context-current-agent (execution-context-parent-context child-ctx))
+                  "parent-agent"))
+
+  (test-case "Invalid Agent ID Types"
+    (check-exn exn:fail? (λ () (make-execution-context 42)))
+    (check-exn exn:fail? (λ () (make-execution-context 'symbol)))
+    (check-exn exn:fail? (λ () (make-execution-context #f)))
+    (check-exn exn:fail? (λ () (make-execution-context '()))))
+
   (test-case "Context Parameter"
     (check-false (current-execution-context))
 
@@ -312,6 +329,15 @@
 
     (check-equal? result "test")
     (check-false (current-execution-context)))
+
+  (test-case "Nested Context Parameters"
+    (define ctx1 (make-execution-context "outer"))
+    (define ctx2 (make-execution-context "inner"))
+    (parameterize ([current-execution-context ctx1])
+      (check-equal? (execution-context-current-agent (current-execution-context)) "outer")
+      (parameterize ([current-execution-context ctx2])
+        (check-equal? (execution-context-current-agent (current-execution-context)) "inner"))
+      (check-equal? (execution-context-current-agent (current-execution-context)) "outer")))
 
   (test-case "With New Context"
     (check-equal? (with-new-context "test-agent"
@@ -331,4 +357,117 @@
                                                     (execution-context-current-agent
                                                      (execution-context-parent-context ctx))))))))
 
-    (check-equal? nested-result '("child" "parent"))))
+    (check-equal? nested-result '("child" "parent")))
+
+  (test-case "With New Context Exception Handling"
+    (check-exn exn:fail? (λ () (with-new-context 42 void)))
+    (check-exn exn:fail? (λ () (with-new-context 'symbol void)))
+
+    ;; Test that exceptions in thunk are propagated
+    (check-exn exn:fail? (λ () (with-new-context "test" (λ () (error "test error"))))))
+
+  (test-case "With New Context Return Values"
+    (define result (with-new-context "test" (λ () 42)))
+    (check-equal? result 42)
+
+    (define complex-result (with-new-context "test" (λ () (list 1 2 3 "hello" 'symbol))))
+    (check-equal? complex-result '(1 2 3 "hello" symbol)))
+
+  (test-case "Directory Scanning - Basic"
+    ;; Create temporary test directory structure
+    (define test-dir (make-temporary-file "llm-md-test-~a" 'directory))
+    (define sub-dir (build-path test-dir "subdir"))
+
+    (dynamic-wind (λ ()
+                    (make-directory sub-dir)
+                    (call-with-output-file (build-path test-dir "test.txt")
+                                           (λ (out) (displayln "test content" out)))
+                    (call-with-output-file (build-path test-dir "README.md")
+                                           (λ (out) (displayln "# README" out)))
+                    (call-with-output-file (build-path sub-dir "nested.rkt")
+                                           (λ (out) (displayln "#lang racket" out))))
+                  (λ ()
+                    (define structure (scan-directory test-dir test-dir))
+                    (check-true (hash? structure))
+                    (check-true (hash-has-key? structure "test"))
+                    (check-true (hash-has-key? structure "readme"))
+                    (check-true (hash-has-key? structure "subdir"))
+                    (check-true (hash? (hash-ref structure "subdir")))
+
+                    ;; Test nested content
+                    (define subdir-content (hash-ref structure "subdir"))
+                    (check-true (hash-has-key? subdir-content "nested")))
+                  (λ ()
+                    (when (directory-exists? test-dir)
+                      (delete-directory/files test-dir)))))
+
+  (test-case "Directory Scanning - Hidden Files"
+    (define test-dir (make-temporary-file "hidden-test-~a" 'directory))
+
+    (dynamic-wind
+     (λ ()
+       (call-with-output-file (build-path test-dir "visible.txt") (λ (out) (displayln "visible" out)))
+       (call-with-output-file (build-path test-dir ".hidden") (λ (out) (displayln "hidden" out))))
+     (λ ()
+       (define structure (scan-directory test-dir test-dir))
+       (check-true (hash-has-key? structure "visible"))
+       (check-false (hash-has-key? structure "hidden"))
+       (check-false (hash-has-key? structure ".hidden")))
+     (λ ()
+       (when (directory-exists? test-dir)
+         (delete-directory/files test-dir)))))
+
+  (test-case "Directory Scanning - Key Conflicts"
+    (define test-dir (make-temporary-file "conflict-test-~a" 'directory))
+
+    (dynamic-wind
+     (λ ()
+       (call-with-output-file (build-path test-dir "duplicate.txt") (λ (out) (displayln "1" out)))
+       (call-with-output-file (build-path test-dir "duplicate.md") (λ (out) (displayln "2" out))))
+     (λ ()
+       (define structure (scan-directory test-dir test-dir))
+       (check-true (hash-has-key? structure "duplicate"))
+       ;; Second file should get modified key
+       (check-true (or (hash-has-key? structure "duplicate-txt")
+                       (hash-has-key? structure "duplicate-md"))))
+     (λ ()
+       (when (directory-exists? test-dir)
+         (delete-directory/files test-dir)))))
+
+  (test-case "TOML Formatting - Simple"
+    (define simple-hash (hash "file1" "path/to/file1.txt" "file2" "path/to/file2.md"))
+    (define result (format-context-as-toml simple-hash "testdir"))
+    (check-true (string-contains? result "[testdir]"))
+    (check-true (string-contains? result "file1 = \"path/to/file1.txt\""))
+    (check-true (string-contains? result "file2 = \"path/to/file2.md\"")))
+
+  (test-case "TOML Formatting - Nested"
+    (define nested-hash
+      (hash "file1" "path/to/file1.txt" "subdir" (hash "nested" "subdir/nested.rkt")))
+    (define result (format-context-as-toml nested-hash "testdir"))
+    (check-true (string-contains? result "[testdir]"))
+    (check-true (string-contains? result "[testdir.subdir]"))
+    (check-true (string-contains? result "nested = \"subdir/nested.rkt\"")))
+
+  (test-case "TOML Formatting - Empty"
+    (define empty-hash (hash))
+    (define result (format-context-as-toml empty-hash "empty"))
+    (check-true (string-contains? result "[empty]")))
+
+  (test-case "Create Context Command - Valid Directory"
+    (define test-dir (make-temporary-file "cmd-test-~a" 'directory))
+
+    (dynamic-wind
+     (λ ()
+       (call-with-output-file (build-path test-dir "sample.txt") (λ (out) (displayln "sample" out)))
+       (define sub-dir (build-path test-dir "docs"))
+       (make-directory sub-dir)
+       (call-with-output-file (build-path sub-dir "readme.md") (λ (out) (displayln "# Docs" out))))
+     (λ ()
+       (define result (handle-create-context-command (path->string test-dir)))
+       (check-true (string-contains? result "### context >>>"))
+       (check-true (string-contains? result "sample = "))
+       (check-true (string-contains? result "docs]")))
+     (λ ()
+       (when (directory-exists? test-dir)
+         (delete-directory/files test-dir))))))

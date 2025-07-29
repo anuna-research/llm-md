@@ -712,4 +712,190 @@
     (check-pred string? (format-mixed-content content-list))
 
     ;; Test with empty list
-    (check-equal? (format-mixed-content '()) "")))
+    (check-equal? (format-mixed-content '()) "")
+
+    ;; Test with single string
+    (check-equal? (format-mixed-content "single string") "single string")
+
+    ;; Test with mixed content types
+    (define mixed-list (list "text" 123 'symbol))
+    (check-pred string? (format-mixed-content mixed-list)))
+
+  ;; Additional comprehensive tests for utils functionality
+
+  (test-case "Error Message Formatting"
+    ;; Test with exception
+    (define test-exn (exn:fail "Test error" (current-continuation-marks)))
+    (define error-msg (format-error-message test-exn #f))
+    (check-true (string-contains? error-msg "Test error"))
+
+    ;; Test with string
+    (define str-msg (format-error-message "Simple error" #f))
+    (check-equal? str-msg "Simple error")
+
+    ;; Test with debug mode
+    (define debug-msg (format-error-message test-exn #t))
+    (check-true (string-contains? debug-msg "Test error")))
+
+  (test-case "Error Display Function"
+    ;; Test error display doesn't throw
+    (check-not-exn (λ () (display-error "test error" #f)))
+    (check-not-exn (λ () (display-error (exn:fail "test" (current-continuation-marks)) #t))))
+
+  (test-case "Error Handling Wrapper"
+    ;; Test successful execution
+    (define result1 (with-error-handling (λ () "success") #f))
+    (check-equal? result1 "success")
+
+    ;; Test error handling
+    (define result2 (with-error-handling (λ () (error "test error")) #f))
+    (check-false result2))
+
+  (test-case "Colored Text Function"
+    ;; Test different color options
+    (check-pred string? (colored-text "test" 'red))
+    (check-pred string? (colored-text "test" 'green))
+    (check-pred string? (colored-text "test" 'blue))
+    (check-pred string? (colored-text "test" 'bold))
+    (check-pred string? (colored-text "test" 'unknown))
+
+    ;; Test that result contains original text
+    (define colored (colored-text "hello" 'red))
+    (check-true (string-contains? colored "hello")))
+
+  (test-case "Profiling Functionality"
+    ;; Test profiling wrapper
+    (parameterize ([enable-profiling? #t])
+      (define result (with-profiling "test-operation" (λ () "result")))
+      (check-equal? result "result"))
+
+    ;; Test without profiling
+    (parameterize ([enable-profiling? #f])
+      (define result (with-profiling "test-operation" (λ () "result")))
+      (check-equal? result "result"))
+
+    ;; Test profile report
+    (check-not-exn (λ () (print-profile-report))))
+
+  (test-case "AST Pretty Printing"
+    ;; Test with minimal AST
+    (define test-ast (llm-md-file '()))
+    (check-not-exn (λ () (pretty-print-ast test-ast))))
+
+  (test-case "Debug Output Parameter"
+    ;; Test parameter manipulation
+    (parameterize ([enable-debug-output? #t])
+      (check-true (enable-debug-output?)))
+
+    (parameterize ([enable-debug-output? #f])
+      (check-false (enable-debug-output?))))
+
+  (test-case "Profiling Parameter"
+    ;; Test parameter manipulation
+    (parameterize ([enable-profiling? #t])
+      (check-true (enable-profiling?)))
+
+    (parameterize ([enable-profiling? #f])
+      (check-false (enable-profiling?))))
+
+  (test-case "Cache Management"
+    ;; Test cache operations don't error
+    (check-not-exn (λ () (clear-caches!)))
+
+    ;; Test with-clean-caches
+    (define result (with-clean-caches (λ () "clean result")))
+    (check-equal? result "clean result"))
+
+  (test-case "Agent State Management"
+    ;; Test cleanup doesn't error
+    (check-not-exn (λ () (cleanup-agent-states!)))
+
+    ;; Test touch operation with mock agent state
+    (define mock-state (agent-state "test-agent" 'running (make-hash) '()))
+    (check-not-exn (λ () (touch-agent-state! mock-state))))
+
+  (test-case "Root Directory Parameter"
+    ;; Test parameter manipulation
+    (define original-dir (current-root-directory))
+    (parameterize ([current-root-directory "/tmp"])
+      (check-equal? (current-root-directory) "/tmp"))
+
+    ;; Ensure original is restored
+    (check-equal? (current-root-directory) original-dir))
+
+  (test-case "File Path Resolution - Extended"
+    ;; Test with absolute path
+    (define abs-path "/tmp")
+    (check-equal? (resolve-file-path abs-path) abs-path)
+
+    ;; Test with current directory file
+    (define current-file ".")
+    (check-equal? (resolve-file-path current-file) current-file))
+
+  (test-case "Hash Value Utilities - Extended"
+    ;; Test with nested hash access
+    (define nested-hash (hash 'level1 (hash 'level2 "nested-value")))
+    (check-equal? (get-hash-value nested-hash 'level1 "default") (hash 'level2 "nested-value"))
+
+    ;; Test with boolean values
+    (define bool-hash (hash 'true-val #t 'false-val #f))
+    (check-true (get-hash-value bool-hash 'true-val "default"))
+    (check-false (get-hash-value bool-hash 'false-val "default"))
+
+    ;; Test with number values
+    (define num-hash (hash 'number 42))
+    (check-equal? (get-hash-value num-hash 'number 0) 42))
+
+  (test-case "Patch Mode Application - Extended"
+    (define env (make-environment #f))
+
+    ;; Test with string key in TOML
+    (define toml-str-key (hash "patch" #t))
+    (define result1 (apply-patch-mode-if-enabled "base" toml-str-key env))
+    (check-true (string-contains? result1 patch-mode-directive))
+
+    ;; Test with patch disabled
+    (define toml-disabled (hash 'patch #f))
+    (define result2 (apply-patch-mode-if-enabled "base" toml-disabled env))
+    (check-equal? result2 "base")
+
+    ;; Test with patch in environment
+    (set-variable! "patch" #t env)
+    (define result3 (apply-patch-mode-if-enabled "base" (hash) env))
+    (check-true (string-contains? result3 patch-mode-directive)))
+
+  (test-case "Base64 Image Conversion - Error Cases"
+    ;; Test with invalid file paths
+    (check-exn exn:fail? (λ () (image-path->base64 "")))
+    (check-exn exn:fail? (λ () (image-path->base64 "/invalid/path/image.png"))))
+
+  (test-case "Context Error with Multiple Arguments"
+    ;; Test raise-context-error with format args
+    (check-exn exn:fail:context? (λ () (raise-context-error "Error ~a: ~a" "code" 500)))
+
+    ;; Test with single argument
+    (check-exn exn:fail:context? (λ () (raise-context-error "Simple error"))))
+
+  (test-case "Environment Scope Creation"
+    ;; Test with different environment states
+    (define parent-env (make-environment #f))
+    (set-variable! "parent-var" "parent-value" parent-env)
+
+    (define child-scope (make-scope parent-env))
+    (check-pred environment? child-scope)
+
+    ;; Test that child can access parent variables
+    (check-equal? (lookup-variable "parent-var" child-scope) "parent-value"))
+
+  (test-case "Mixed Content with Complex Structures"
+    ;; Test with hash tables
+    (define hash-content (list (hash 'type "text") "regular string"))
+    (check-pred string? (format-mixed-content hash-content))
+
+    ;; Test with nested lists
+    (define nested-content (list "outer" (list "inner1" "inner2")))
+    (check-pred string? (format-mixed-content nested-content))
+
+    ;; Test with boolean values
+    (define bool-content (list #t #f "text"))
+    (check-pred string? (format-mixed-content bool-content))))
