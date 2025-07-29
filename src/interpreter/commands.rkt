@@ -405,4 +405,91 @@
     (define result (interpret-command (assignment (variable "result") '= command-to-store) #t env))
 
     ;; Check variable value
-    (check-equal? (lookup-variable "result" env) "42")))
+    (check-equal? (lookup-variable "result" env) "42"))
+
+  (test-case "Variable lookup and interpretation"
+    (define env (make-environment))
+    ;; Set a variable
+    (set-variable! "test_var" "Hello World" env)
+
+    ;; Look up the variable through command interpretation
+    (define result (interpret-command (variable "test_var") #f env))
+    (check-equal? result "Hello World")
+
+    ;; Test undefined variable
+    (check-exn exn:fail? (λ () (interpret-command (variable "undefined_var") #f env))))
+
+  (test-case "Assignment command interpretation"
+    (define env (make-environment))
+
+    ;; Test simple assignment
+    (define assign-cmd (assignment (variable "x") '= "test value"))
+    (define result (interpret-command assign-cmd #f env))
+    (check-equal? (lookup-variable "x" env) "test value")
+
+    ;; Test assignment with command result
+    (define shell-result (interpret-command (shell-command #f "echo computed") #t env))
+    (define assign-expr (assignment (variable "y") '= shell-result))
+    (interpret-command assign-expr #t env)
+    (check-equal? (lookup-variable "y" env) "computed"))
+
+  (test-case "Control flow commands"
+    (define env (make-environment))
+
+    ;; Test return statement
+    (define return-cmd (return-statement "return value"))
+    (define result (interpret-command return-cmd #f env))
+    (check-equal? result "return value")
+
+    ;; Test break statement
+    (define break-cmd (break-statement))
+    (define break-result (interpret-command break-cmd #f env))
+    (check-equal? break-result 'break)
+
+    ;; Test continue statement
+    (define continue-cmd (continue-statement))
+    (define continue-result (interpret-command continue-cmd #f env))
+    (check-equal? continue-result 'continue))
+
+  (test-case "Expression interpretation"
+    (define env (make-environment))
+
+    ;; Test simple value interpretation
+    (check-equal? (interpret-expression "hello" env) "hello")
+
+    ;; Test number conversion
+    (check-equal? (convert-to-number "42") 42)
+    (check-equal? (convert-to-number 3.14) 3.14)
+    ;; Test error case for non-number
+    (check-exn exn:fail? (lambda () (convert-to-number "not-a-number"))))
+
+  (test-case "Eval command queueing"
+    (define env (make-environment))
+
+    ;; Test eval command adds to queue
+    (define eval-cmd (eval-command "test command"))
+    (interpret-command eval-cmd #f env)
+
+    ;; Check that command was queued
+    (define queue (lookup-variable/default "__eval_queue" env '()))
+    (check-equal? queue '("test command")))
+
+  (test-case "Hash table variable handling"
+    (define env (make-environment))
+
+    ;; Set a hash table variable
+    (define test-hash (hash "file1" "content1" "file2" "content2"))
+    (set-variable! "folder" test-hash env)
+
+    ;; Interpret the hash table variable
+    (define result (interpret-command (variable "folder") #f env))
+    (check-pred string? result))
+
+  (test-case "Error handling in shell commands"
+    ;; Test error handling for invalid commands
+    (define env (make-environment))
+    (define invalid-cmd (shell-command #f "this-command-does-not-exist-12345"))
+
+    ;; Should not throw, but return error message
+    (define result (interpret-command invalid-cmd #t env))
+    (check-true (string? result))))

@@ -21,8 +21,8 @@
          "client.rkt"
          "config.rkt")
 
-(provide ;; MCP command interpretation
-         (contract-out [interpret-mcp-command (-> string? string? boolean? environment? string?)]
+;; MCP command interpretation
+(provide (contract-out [interpret-mcp-command (-> string? string? boolean? environment? string?)]
                        [is-mcp-command? (-> string? boolean?)]
                        ;; MCP shell command support
                        [handle-mcp-shell-command (-> shell-command? boolean? environment? string?)]
@@ -395,4 +395,58 @@
     (check-equal? (format-mcp-result resources-result) "No resources available")
 
     (define content-result (hash 'content "Hello world"))
-    (check-equal? (format-mcp-result content-result) "Hello world")))
+    (check-equal? (format-mcp-result content-result) "Hello world"))
+
+  ;; Test client management functions
+  (test-case "client-management"
+    (define env (make-environment #f))
+
+    ;; Initially no client
+    (check-false (get-mcp-client env))
+
+    ;; Ensure client creates one (though it may fail due to no config)
+    (check-not-exn (λ () (ensure-mcp-client! env)))
+
+    ;; Shutdown should not throw
+    (check-not-exn (λ () (shutdown-mcp-client! env))))
+
+  ;; Test shell command validation
+  (test-case "shell-command-validation"
+    (define env (make-environment #f))
+    (define mcp-cmd (shell-command "@test-server" "list-resources"))
+    (define regular-cmd (shell-command "bash" "echo hello"))
+
+    ;; MCP command should be detected as MCP
+    (check-true (is-mcp-command? (shell-command-shell mcp-cmd)))
+
+    ;; Regular command should not be MCP
+    (check-false (is-mcp-command? (shell-command-shell regular-cmd))))
+
+  ;; Test command parsing edge cases
+  (test-case "parse-command-edge-cases"
+    ;; Single word command
+    (define-values (op2 args2) (parse-mcp-command "help"))
+    (check-equal? op2 "help")
+    (check-equal? args2 (hash))
+
+    ;; Command with multiple arguments
+    (define-values (op3 args3) (parse-mcp-command "complex command with many args"))
+    (check-equal? op3 "complex")
+    (check-equal? args3 '("command" "with" "many" "args")))
+
+  ;; Test result formatting edge cases
+  (test-case "format-result-edge-cases"
+    ;; Empty hash result
+    (check-equal? (format-mcp-result (hash)) "{}")
+
+    ;; Result with tools (check basic formatting, not specific content)
+    (define tools-result (hash 'tools (list (hash 'name "grep" 'description "Search tool"))))
+    (check-pred string? (format-mcp-result tools-result))
+
+    ;; Result with resources containing items
+    (define resources-with-items
+      (hash 'resources (list (hash 'uri "file:///test.txt" 'name "Test file"))))
+    (check-pred string? (format-mcp-result resources-with-items))
+
+    ;; Result with simple content hash
+    (check-equal? (format-mcp-result (hash 'content "simple string")) "simple string")))

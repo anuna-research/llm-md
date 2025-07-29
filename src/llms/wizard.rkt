@@ -502,10 +502,14 @@ EOF
       [else (loop (add1 i) (cdr lst))])))
 
 (module+ test
-  (require rackunit)
+  (require rackunit
+           racket/file
+           racket/path)
 
   (test-case "escape-string"
-    (check-equal? (escape-string "Hello \"world\"") "Hello \"\"world\"\""))
+    (check-equal? (escape-string "Hello \"world\"") "Hello \"\"world\"\"")
+    (check-equal? (escape-string "simple") "simple")
+    (check-equal? (escape-string "") ""))
 
   (test-case "format-hash-as-toml"
     (define test-hash (make-hash))
@@ -521,4 +525,76 @@ EOF
     (check-true (string? result))
     (check-true (regexp-match? #rx"temperature = 0.7" result))
     (check-true (regexp-match? #rx"thinking = \\{" result))
-    (check-true (regexp-match? #rx"enabled = true" result))))
+    (check-true (regexp-match? #rx"enabled = true" result)))
+
+  (test-case "get-template-defaults"
+    ;; Test basic template
+    (let-values ([(sys user) (get-template-defaults "basic")])
+      (check-equal? sys "You are a helpful assistant.")
+      (check-equal? user "How can you help me today?"))
+
+    ;; Test chat template
+    (let-values ([(sys user) (get-template-defaults "chat")])
+      (check-equal? sys "You are a conversational chat assistant.")
+      (check-equal? user "Hello! Let's have a conversation."))
+
+    ;; Test coding template
+    (let-values ([(sys user) (get-template-defaults "coding")])
+      (check-equal? sys "You are a programming assistant specializing in software development.")
+      (check-equal? user "I need help with the following code problem:"))
+
+    ;; Test creative template
+    (let-values ([(sys user) (get-template-defaults "creative")])
+      (check-equal? sys "You are a creative writing assistant.")
+      (check-equal? user "Help me write a creative story about:"))
+
+    ;; Test unknown template
+    (let-values ([(sys user) (get-template-defaults "unknown")])
+      (check-equal? sys "You are a helpful assistant.")
+      (check-false user))
+
+    ;; Test #f template
+    (let-values ([(sys user) (get-template-defaults #f)])
+      (check-equal? sys "You are a helpful assistant.")
+      (check-false user)))
+
+  (test-case "terminal-port?"
+    ;; Test with standard input (should be true in normal terminal)
+    (check-true (boolean? (terminal-port? (current-input-port))))
+
+    ;; Test with string port
+    (define str-port (open-input-string "test"))
+    (check-false (terminal-port? str-port))
+    (close-input-port str-port))
+
+  (test-case "create-llm-md-file/params"
+    ;; Create a temporary file for testing
+    (define temp-file (make-temporary-file "test-llm-md-~a.md"))
+
+    ;; Test file creation with minimal parameters
+    (create-llm-md-file/params temp-file
+                               #:provider 'anthropic
+                               #:model "claude-3-7-sonnet-20250219"
+                               #:system-message "Test system message"
+                               #:user-message "Test user message")
+
+    ;; Verify file was created and has content
+    (check-true (file-exists? temp-file))
+    (define content (file->string temp-file))
+    (check-true (string-contains? content "Test system message"))
+    (check-true (string-contains? content "Test user message"))
+
+    ;; Clean up
+    (delete-file temp-file))
+
+  (test-case "index-of"
+    ;; Test finding existing items
+    (check-equal? (index-of '("a" "b" "c") "b") 1)
+    (check-equal? (index-of '("a" "b" "c") "a") 0)
+    (check-equal? (index-of '("a" "b" "c") "c") 2)
+
+    ;; Test finding non-existing item
+    (check-false (index-of '("a" "b" "c") "d"))
+
+    ;; Test empty list
+    (check-false (index-of '() "a"))))

@@ -1328,6 +1328,36 @@
     (check-equal? (hash-ref result 'input-file) "input.md")
     (check-equal? (hash-ref result 'output-file) "output.txt"))
 
+  (test-case "play-completion-sound and play-error-sound (no exceptions)"
+    ;; These functions should not throw exceptions even without sound files
+    (check-not-exn (lambda () (play-completion-sound)))
+    (check-not-exn (lambda () (play-error-sound))))
+
+  (test-case "format-assistant-response with simple conversation"
+    (define conv (conversation '() "System message"))
+    (check-pred string? (format-assistant-response conv)))
+
+  (test-case "format-new-assistant-responses with empty conversations"
+    (define conv1 (conversation '() "System message"))
+    (define conv2 (conversation '() "System message"))
+    (check-pred string? (format-new-assistant-responses conv1 conv2)))
+
+  (test-case "process-args with provider and model options"
+    (define result (test-process-args '("run" "file.md" "--provider" "openai" "--model" "gpt-4")))
+    (check-equal? (hash-ref result 'command) 'run)
+    (check-equal? (hash-ref result 'provider) 'openai)
+    (check-equal? (hash-ref result 'model) "gpt-4"))
+
+  (test-case "process-args with template option"
+    (define result (test-process-args '("create" "file.md" "--template" "coding")))
+    (check-equal? (hash-ref result 'command) 'create)
+    (check-equal? (hash-ref result 'template) "coding"))
+
+  (test-case "process-args error handling for missing values"
+    (check-exn exn:fail? (lambda () (test-process-args '("run" "file.md" "-o"))))
+    (check-exn exn:fail? (lambda () (test-process-args '("run" "file.md" "--provider"))))
+    (check-exn exn:fail? (lambda () (test-process-args '("run" "file.md" "--model")))))
+
   (test-case "process-args with multiple options in mixed order"
     (define result
       (test-process-args

@@ -609,7 +609,8 @@
 
 ;; Unit tests
 (module+ test
-  (require rackunit)
+  (require rackunit
+           racket/file)
 
   (test-case "Profiling"
     (parameterize ([enable-profiling? #t])
@@ -626,4 +627,89 @@
   (test-case "Memory Management"
     (define test-state (agent-state "test" (make-hash) '() 0))
     (check-not-exn (λ () (touch-agent-state! test-state)))
-    (check-not-exn (λ () (cleanup-agent-states!)))))
+    (check-not-exn (λ () (cleanup-agent-states!))))
+
+  (test-case "Error Handling"
+    ;; Test format-error-message
+    (define test-error (exn:fail "Test error" (current-continuation-marks)))
+    (check-pred string? (format-error-message test-error #f))
+    (check-pred string? (format-error-message "String error" #f))
+
+    ;; Test with-error-handling success case
+    (define result (with-error-handling (λ () "success") #f))
+    (check-equal? result "success"))
+
+  (test-case "Colored Text"
+    ;; Test various color options
+    (check-pred string? (colored-text "test" 'red))
+    (check-pred string? (colored-text "test" 'green))
+    (check-pred string? (colored-text "test" 'blue))
+    (check-pred string? (colored-text "test" 'yellow))
+    (check-pred string? (colored-text "test" 'unknown)))
+
+  (test-case "Debug Print"
+    ;; Should not throw exceptions
+    (parameterize ([enable-debug-output? #t])
+      (check-not-exn (λ () (debug-print "Test: ~a" "value"))))
+
+    (parameterize ([enable-debug-output? #f])
+      (check-not-exn (λ () (debug-print "Test: ~a" "value")))))
+
+  (test-case "Hash Value Utilities"
+    (define test-hash (hash 'key1 "value1" "key2" "value2"))
+
+    ;; Test symbol key lookup
+    (check-equal? (get-hash-value test-hash 'key1 "default") "value1")
+
+    ;; Test string key lookup
+    (check-equal? (get-hash-value test-hash "key2" "default") "value2")
+
+    ;; Test cross-type lookup (symbol key, string value)
+    (check-equal? (get-hash-value test-hash "key1" "default") "value1")
+
+    ;; Test cross-type lookup (string key, symbol value)
+    (check-equal? (get-hash-value test-hash 'key2 "default") "value2")
+
+    ;; Test missing key
+    (check-equal? (get-hash-value test-hash 'missing "default") "default")
+
+    ;; Test null hash
+    (check-equal? (get-hash-value #f 'key "default") "default"))
+
+  (test-case "Environment Utilities"
+    (define env (make-environment #f))
+    (define scope (make-scope env))
+    (check-pred environment? scope))
+
+  (test-case "Patch Mode Application"
+    (define env (make-environment #f))
+    (define toml-data (hash 'patch #t))
+
+    ;; Test with patch enabled in TOML
+    (define result1 (apply-patch-mode-if-enabled "base message" toml-data env))
+    (check-true (string-contains? result1 "base message"))
+    (check-true (string-contains? result1 patch-mode-directive))
+
+    ;; Test without patch enabled
+    (define result2 (apply-patch-mode-if-enabled "base message" (hash) env))
+    (check-equal? result2 "base message"))
+
+  (test-case "File Path Resolution"
+    ;; Test with non-existent relative file
+    (check-false (resolve-file-path "non-existent-file.txt")))
+
+  (test-case "Image Path to Base64"
+    ;; Test with non-existent file (should handle gracefully)
+    (check-exn exn:fail? (λ () (image-path->base64 "/non/existent/image.png"))))
+
+  (test-case "Context Error Handling"
+    ;; Test raise-context-error
+    (check-exn exn:fail:context? (λ () (raise-context-error "Test context error: ~a" "details"))))
+
+  (test-case "Mixed Content Formatting"
+    ;; Test with simple string list
+    (define content-list (list "Hello" " " "world"))
+    (check-pred string? (format-mixed-content content-list))
+
+    ;; Test with empty list
+    (check-equal? (format-mixed-content '()) "")))
