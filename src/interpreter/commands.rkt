@@ -362,7 +362,7 @@
            (when (and (string? file-content)
                       (not (equal? file-content value))
                       (not (string-prefix? file-content "ERROR: File not found:")))
-             (set! result-parts (cons (format "\n~a\n" file-content) result-parts)))])))
+             (set! result-parts (cons (string-append "\n" file-content "\n") result-parts)))])))
     ;; Join the parts in reverse order (due to cons) to maintain sorted key order
     (string-join (reverse result-parts) "")))
 

@@ -96,7 +96,7 @@
     (define context-content (format-context-as-toml structure dir-name))
 
     ;; Display the generated context
-    (format "### context >>> \n~a\n" context-content)))
+    (string-append "### context >>> \n" context-content "\n")))
 
 ;; @function scan-directory
 ;; @description Recursively scans a directory and builds a nested structure

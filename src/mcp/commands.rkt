@@ -304,10 +304,10 @@
      (if (list? content)
          (string-join (for/list ([item content])
                         (if (hash? item)
-                            (hash-ref item 'text (format "~a" item))
-                            (format "~a" item)))
+                            (hash-ref item 'text (~a item))
+                            (~a item)))
                       "\n")
-         (format "~a" content))]
+         (~a content))]
 
     [else (jsexpr->string result)]))
 

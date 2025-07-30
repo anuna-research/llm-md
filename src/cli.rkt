@@ -505,7 +505,7 @@
                                       (if (and show-cost? (current-cost-metadata))
                                           (format-cost-metadata-comment (current-cost-metadata))
                                           "\n"))
-                                    (format "\n\n### ~a >>>\n~a~a" role cost-comment pretty-text))])
+                                    (string-append (format "\n\n### ~a >>>\n~a" role cost-comment) pretty-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           (define has-agent-loop?
             (ormap (lambda (msg)
@@ -538,7 +538,7 @@
                                       (if (and show-cost? (current-cost-metadata))
                                           (format-cost-metadata-comment (current-cost-metadata))
                                           "\n"))
-                                    (format "\n\n### ~a >>>\n~a~a" role cost-comment pretty-text))])
+                                    (string-append (format "\n\n### ~a >>>\n~a" role cost-comment) pretty-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           ;; by seeing if any role starts with "@" and isn't "assistant"
           (define has-agent-loop?
@@ -564,7 +564,7 @@
                  ;; Handle content which might be a list with images
                  (define content (hash-ref msg 'content))
                  (define formatted-content (format-mixed-content content))
-                 (format "~a" formatted-content))
+                 (~a formatted-content))
                ""))
 
 ;; @function process-llm-md-ast

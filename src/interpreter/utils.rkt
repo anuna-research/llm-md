@@ -156,11 +156,11 @@
            (format "![~a](~a)" alt url)]
 
           ;; Default case
-          [else (format "~a" item)]))
+          [else (~a item)]))
       "\n")]
 
     [(string? content) content]
-    [else (format "~a" content)]))
+    [else (~a content)]))
 
 ;; ANSI color codes
 (define color-codes

@@ -471,7 +471,7 @@
                                       (flatten content-part))
                                  " ")]
                    [(string? content-part) content-part]
-                   [else (format "~a" content-part)]))
+                   [else (~a content-part)]))
 
                ;; Create the message hash
                (hash 'role role 'content processed-content))))

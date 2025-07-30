@@ -823,4 +823,11 @@
   (test-case "Handle multiple backtick sections correctly"
     (define input "### user >>> Assistant\nContent\n```\n### fake1 >>> test\n```\nMore content\n```\n### fake2 >>> test\n```\n### real >>> delimiter\nReal content")
     (define msgs (split-into-messages (open-input-string input)))
-    (check-equal? (length msgs) 2 "Should find only 2 real message headers")))
+    (check-equal? (length msgs) 2 "Should find only 2 real message headers"))
+
+  ;; Test for format string safety - issue #39
+  (test-case "Handle format strings in user content safely"
+    (define input "### user >>> assistant\nText with ~a and ~s format specifiers should not cause errors.")
+    (define result (parse-user-message-content "Text with ~a and ~s format specifiers should not cause errors."))
+    (check-true (list? result) "Should parse without format string errors")
+    (check-true (> (length result) 0) "Should contain parsed content")))

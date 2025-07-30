@@ -175,7 +175,7 @@
                                          'text
                                          (if (string? item)
                                              item
-                                             (format "~a" item))))))]
+                                             (~a item))))))]
                       ;; Regular text content
                       [else (hash 'role role 'content content)])))))
     (λ (response)
@@ -278,7 +278,7 @@
                               'text
                               (if (string? item)
                                   item
-                                  (format "~a" item))))))]
+                                  (~a item))))))]
            ;; Regular text content
            [else (hash 'role role 'content content)]))))
     ;; Response parsing logic with thinking content included
