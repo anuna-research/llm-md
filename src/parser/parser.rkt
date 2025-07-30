@@ -291,13 +291,13 @@
    (tokens value-tokens syntax-tokens)
    ;; Define operator precedence and associativity
    (precs (nonassoc MESSAGE-DELIMITER) ; Give MESSAGE-DELIMITER lowest precedence
-          (right NEWLINE)
-          (left TEXT URI VARIABLE-NAME EQUALS) ; Group these together with left associativity
-          (nonassoc COMMAND-END)
-          (right FAN-IN)
-          (right SEQUENTIAL-FLOW)
-          (right AGENT-LOOP)
-          (right FAN-OUT))
+   (right NEWLINE)
+   (left TEXT URI VARIABLE-NAME EQUALS) ; Group these together with left associativity
+   (nonassoc COMMAND-END)
+   (right FAN-IN)
+   (right SEQUENTIAL-FLOW)
+   (right FAN-OUT)
+   (left AGENT-LOOP EOF)) ;; Highest precedence - prefer shifting over reducing
    (src-pos)
    (error (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
             (define line-number (position-line start-pos))
@@ -352,18 +352,24 @@
    ;; Grammar rules.
    (grammar
     (agent-chain [(chain-elements) (agent-chain $1)]
-                 [() (agent-chain (list (agent-element (agent (agent-id "")) #f #f)))])
+                  [() (agent-chain (list (agent-element (agent (agent-id "")) #f #f)))])
     (chain-elements
-     [(agent-element-list) $1]
-     [(chain-elements flow-operation agent-element-list)
-      (append $1 (map (lambda (elem) (struct-copy agent-element elem [operation $2])) $3))]
-     ;; Rule for loop WITH an explicit body
-     [(agent-element-list AGENT-LOOP agent-element-list)
-      (list (agent-element (agent-loop-chain (car $1) $3 (hash)) #f #f))]
-     ;; NEW RULE for loop WITHOUT an explicit body (self-loop)
-     [(agent-element-list AGENT-LOOP)
-      ;; We represent the implicit self-loop by making the body a copy of the head.
-      (list (agent-element (agent-loop-chain (car $1) $1 (hash)) #f #f))])
+    [(agent-element-list) $1]
+    [(chain-elements flow-operation optional-agent-element-list)
+    (let ([target-list (if (null? $3) 
+                          (list (agent-element (agent (agent-id "unknown")) #f #f))
+                          $3)])
+      (append $1 (map (lambda (elem) (struct-copy agent-element elem [operation $2])) target-list)))]
+
+    ;; Rule for loop WITH an explicit body
+    [(agent-element-list AGENT-LOOP agent-element-list)
+    (list (agent-element (agent-loop-chain (car $1) $3 (hash)) #f #f))]
+    ;; NEW RULE for loop WITHOUT an explicit body (self-loop)
+    [(agent-element-list AGENT-LOOP)
+    ;; We represent the implicit self-loop by making the body a copy of the head.
+    (list (agent-element (agent-loop-chain (car $1) $1 (hash)) #f #f))])
+     (optional-agent-element-list [() '()]
+                                  [(agent-element-list) $1])
     (agent-element-list [(agent-element) $1]
                         [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
     (agent-element [(VARIABLE-NAME) (list (agent-element (node-reference (agent-id $1)) #f #f))]
@@ -375,11 +381,10 @@
                                           (if (cdr a)
                                               (agent-label (cdr a))
                                               #f)))
-                         (extract-agents $1))]
-                   [() (list (agent-element (agent (agent-id "")) #f #f))])
+                         (extract-agents $1))])
     (flow-operation [(SEQUENTIAL-FLOW) (operation 'sequential)]
-                    [(FAN-OUT) (operation 'fan-out)]
-                    [(FAN-IN) (operation 'fan-in)]))))
+                     [(FAN-OUT) (operation 'fan-out)]
+                     [(FAN-IN) (operation 'fan-in)]))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; User Message Content Parser
@@ -539,6 +544,21 @@
     [(VARIABLE-NAME) (text-content (string-append "@" $1))]
     ;; Fallback for special tokens using a separate non-terminal
     [(token-text) $1])
+    (token-text [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
+                [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
+                [(COLON) (token->text-content 'COLON)]
+                [(EQUALS) (token->text-content 'EQUALS)]
+                [(MESSAGE-DELIMITER) (token->text-content 'MESSAGE-DELIMITER)]
+                [(FAN-OUT) (token->text-content 'FAN-OUT)]
+                [(FAN-IN) (token->text-content 'FAN-IN)]
+                [(SEQUENTIAL-FLOW) (token->text-content 'SEQUENTIAL-FLOW)]
+                [(AGENT-LOOP) (token->text-content 'AGENT-LOOP)]
+                [(EVAL-KEYWORD) (token->text-content 'EVAL-KEYWORD)]
+                [(COMMAND-END) (token->text-content 'COMMAND-END)]
+                [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]
+                [(PENDING-RESPONSE) (token->text-content 'PENDING-RESPONSE)]
+                [(TERMINATOR) (token->text-content 'TERMINATOR)]
+                [(SHELL-COMMAND-SEPARATOR) (token->text-content 'SHELL-COMMAND-SEPARATOR)])
     (escaped-content [(escaped-lines) (string-join $1 "\n")])
     (escaped-lines [(escaped-line) (list $1)]
                    [(escaped-lines NEWLINE escaped-line) (append $1 (list $3))])
@@ -629,23 +649,7 @@
                         [(TERMINATOR) "_"]
                         [(SHELL-COMMAND-SEPARATOR) "$"])
     (comment [(COMMENT-START TEXT) (comment $2)]
-             [(COMMENT-START) (comment "")])
-    (token-text [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
-                [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
-                
-                [(COLON) (token->text-content 'COLON)]
-                [(EQUALS) (token->text-content 'EQUALS)]
-                [(MESSAGE-DELIMITER) (token->text-content 'MESSAGE-DELIMITER)]
-                [(FAN-OUT) (token->text-content 'FAN-OUT)]
-                [(FAN-IN) (token->text-content 'FAN-IN)]
-                [(SEQUENTIAL-FLOW) (token->text-content 'SEQUENTIAL-FLOW)]
-                [(AGENT-LOOP) (token->text-content 'AGENT-LOOP)]
-                [(EVAL-KEYWORD) (token->text-content 'EVAL-KEYWORD)]
-                [(COMMAND-END) (token->text-content 'COMMAND-END)]
-                [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]
-                [(PENDING-RESPONSE) (token->text-content 'PENDING-RESPONSE)]
-                [(TERMINATOR) (token->text-content 'TERMINATOR)]
-                [(SHELL-COMMAND-SEPARATOR) (token->text-content 'SHELL-COMMAND-SEPARATOR)]))))
+    [(COMMENT-START) (comment "")]))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Test module
