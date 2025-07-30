@@ -109,20 +109,29 @@
   (when (file-position input-port)
     (file-position input-port 0))
 
+  ;; Helper function to check if a position is inside triple backticks
+  (define (position-in-backticks? pos content)
+    (define before-pos (substring content 0 pos))
+    (define backtick-matches (regexp-match-positions* #rx"```" before-pos))
+    ;; If odd number of ``` before this position, we're inside backticks
+    (odd? (length backtick-matches)))
+
   ;; Define the pattern to match message headers with correct flag syntax
   (define header-pattern #rx"###[^\n]*(>>>|>>=|=>>|!>>)[^\n]*\n")
 
-  ;; Find all positions of headers
+  ;; Find all positions of headers, excluding those inside backticks
   (define header-positions
-    (for/list ([m (in-list (regexp-match-positions* header-pattern content))])
-      (cons (car m) (cdr m))))
+    (filter (lambda (pos) (not (position-in-backticks? (car pos) content)))
+            (for/list ([m (in-list (regexp-match-positions* header-pattern content))])
+              (cons (car m) (cdr m)))))
 
-  ;; Also match "### context >>>" headers
+  ;; Also match "### context >>>" headers, excluding those inside backticks
   (define context-pattern #px"### (?:context|Context|CONTEXT)(>>>)[^\n]*\n")
 
   (define context-positions
-    (for/list ([m (in-list (regexp-match-positions* context-pattern content))])
-      (cons (car m) (cdr m))))
+    (filter (lambda (pos) (not (position-in-backticks? (car pos) content)))
+            (for/list ([m (in-list (regexp-match-positions* context-pattern content))])
+              (cons (car m) (cdr m)))))
 
   ;; Combine and sort all header positions
   (define all-positions (sort (append header-positions context-positions) < #:key car))
@@ -800,4 +809,18 @@
         (check-true (equal? head-agent body-agent) "The body should be an implicit copy of the head")
         (check-equal? (agent-id-name (node-reference-identifier body-agent))
                       "joker"
-                      "The body agent should also be '@joker'")))))
+                      "The body agent should also be '@joker'"))))
+
+  ;; Test for ignoring message delimiters inside triple backticks
+  (test-case "Ignore message delimiters inside triple backticks"
+    (define input "### user >>> Assistant\nSome content before\n```\n### fake >>> delimiter\n```\nContent after\n### real >>> delimiter\nReal message")
+    (define msgs (split-into-messages (open-input-string input)))
+    (check-equal? (length msgs) 2 "Should find only 2 real message headers, ignoring the one inside backticks")
+    ;; Verify the content includes the backtick section in the first message
+    (check-true (regexp-match? #rx"```.*### fake >>> delimiter.*```" (cdr (first msgs))) "First message should contain the backtick section"))
+
+  ;; Test multiple backtick sections
+  (test-case "Handle multiple backtick sections correctly"
+    (define input "### user >>> Assistant\nContent\n```\n### fake1 >>> test\n```\nMore content\n```\n### fake2 >>> test\n```\n### real >>> delimiter\nReal content")
+    (define msgs (split-into-messages (open-input-string input)))
+    (check-equal? (length msgs) 2 "Should find only 2 real message headers")))
