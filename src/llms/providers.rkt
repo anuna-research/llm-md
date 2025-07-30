@@ -12,7 +12,8 @@
          racket/pretty
          racket/contract)
 
-(provide (contract-out [get-provider-config (-> (or/c llm-urn? symbol?) provider-config?)]
+(provide (contract-out [get-provider-config
+                        (->* ((or/c llm-urn? symbol?)) ((or/c string? #f)) provider-config?)]
                        [get-provider-rate-limits (-> symbol? provider-rate-limits?)]
                        [get-provider-features (-> symbol? (listof symbol?))]
                        [get-available-models (-> symbol? (listof string?))]
@@ -113,14 +114,18 @@
 ;; @return List of supported feature symbols
 (define/contract (get-provider-features provider)
   (-> symbol? (listof symbol?))
-  (hash-ref provider-features-table provider '()))
+  (hash-ref provider-features-table
+            provider
+            (lambda () (error 'get-provider-features "Unknown provider: ~a" provider))))
 
 ;; @brief Get available models for a provider
 ;; @param provider Provider symbol
 ;; @return List of model strings
 (define/contract (get-available-models provider)
   (-> symbol? (listof string?))
-  (hash-ref provider-models provider '()))
+  (hash-ref provider-models
+            provider
+            (lambda () (error 'get-available-models "Unknown provider: ~a" provider))))
 
 ;; @brief Check if a model is valid for a provider
 ;; @param provider Provider symbol
@@ -128,7 +133,8 @@
 ;; @return Boolean indicating validity
 (define/contract (valid-model? provider model)
   (-> symbol? string? boolean?)
-  (if (member model (get-available-models provider)) #t #f))
+  (with-handlers ([exn:fail? (λ (e) #f)])
+    (if (member model (get-available-models provider)) #t #f)))
 
 ;; @section Provider Configurations
 ;; Defines API configurations and handlers for each provider

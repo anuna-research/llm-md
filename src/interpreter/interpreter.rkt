@@ -319,6 +319,13 @@
     [(escaped-text text) text]
     [(newline-content) "\n"]
 
+    [(variable var-id)
+     (with-error-context (format "variable:~a" var-id)
+                         (with-error-handling (lookup-variable var-id env)
+                                              (begin
+                                                (log-warning/ctx "Variable lookup failed: ~a" var-id)
+                                                "unknown-variable")))]
+
     [(? pair?)
      (for/list ([x item])
        (with-error-handling (interpret-content-item x env)
@@ -460,11 +467,8 @@
 (define (process-link text url title env)
   (with-error-context
    (format "process-link:~a" url)
-   (define fetch-urls-value
-     (with-error-handling (lookup-variable/default "fetch-urls" env #t)
-                          (begin
-                            (log-warning/ctx "Error looking up fetch-urls setting - using default #t")
-                            #t)))
+   ;; Simplify the fetch-urls lookup to avoid potential error handling loops
+   (define fetch-urls-value (lookup-variable/default "fetch-urls" env #f))
    (log-debug/ctx "fetch-urls value: ~a" fetch-urls-value)
    ;; Only include URL content if fetching is explicitly enabled
    (if (and fetch-urls-value
@@ -667,9 +671,9 @@
     (check-equal? (car link-result) 'link)
 
     ;; Test that result contains expected attributes
-    (define attrs (cadr link-result))
-    (check-true (assoc 'text attrs))
-    (check-true (assoc 'url attrs)))
+    (define attrs (cdr (cadr link-result))) ; Skip the '@ symbol
+    (check-true (if (assoc 'text attrs) #t #f))
+    (check-true (if (assoc 'url attrs) #t #f)))
 
   (test-case "String Interpretation - Error Cases"
     ;; Test invalid input types

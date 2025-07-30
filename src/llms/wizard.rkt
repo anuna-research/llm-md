@@ -591,6 +591,8 @@ EOF
 
     ;; Test with file port
     (define temp-file (make-temporary-file "terminal-test-~a"))
+    (when (file-exists? temp-file)
+      (delete-file temp-file))
     (call-with-output-file temp-file (λ (out) (display "test" out)))
     (define file-port (open-input-file temp-file))
     (check-false (terminal-port? file-port))

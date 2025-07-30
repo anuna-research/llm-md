@@ -488,7 +488,8 @@
   (test-case "Error handling in shell commands"
     ;; Test error handling for invalid commands
     (define env (make-environment))
-    (define invalid-cmd (shell-command #f "this-command-does-not-exist-12345"))
+    (define invalid-cmd
+      (shell-command #f "false")) ;; Use 'false' command which exists but returns non-zero exit code
 
     ;; Should not throw, but return error message
     (define result (interpret-command invalid-cmd #t env))
