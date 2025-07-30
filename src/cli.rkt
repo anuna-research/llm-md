@@ -18,7 +18,7 @@
          racket/system
 
          "./logging.rkt"
-         "./interpreter/sandbox.rkt"
+         "./tools/sandbox.rkt"
          "./parser/parser.rkt"
          "./parser/ast.rkt"
          "./llms/api.rkt"
@@ -33,7 +33,7 @@
          "./interpreter/interpreter.rkt"
          "./interpreter/context.rkt"
          "./interpreter/environment.rkt"
-         "./interpreter/patch.rkt"
+         "./tools/patch.rkt"
          "./interpreter/agent-chain.rkt")
 
 (provide (contract-out

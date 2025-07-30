@@ -5,7 +5,7 @@
          racket/file
          racket/path
          racket/string
-         "../src/interpreter/patch.rkt")
+         "../src/tools/patch.rkt")
 
 ;; Test utilities
 (define test-dir "/tmp/llm-md-patch-integration-tests")

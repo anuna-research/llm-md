@@ -13,8 +13,8 @@
          "utils.rkt"
          "../parser/ast.rkt"
          "../mcp/mcp.rkt"
-         "sandbox.rkt"
-         "shell-session.rkt")
+         "../tools/sandbox.rkt"
+         "../tools/shell-session.rkt")
 
 (provide (contract-out [interpret-command (-> any/c boolean? environment? any/c)]
                        [interpret-expression (-> any/c environment? any/c)]

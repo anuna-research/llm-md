@@ -15,11 +15,11 @@
          "../llms/api.rkt"
          "../parser/ast.rkt"
          "../parser/parser.rkt"
-         "interpreter.rkt"
-         "evaluation.rkt"
-         "constants.rkt"
+         "../interpreter/interpreter.rkt"
+         "../interpreter/evaluation.rkt"
+         "../interpreter/constants.rkt"
          "sandbox.rkt"
-         "environment.rkt"
+         "../interpreter/environment.rkt"
          "fix-diff.rkt"
          "fuzzy-match.rkt")
 

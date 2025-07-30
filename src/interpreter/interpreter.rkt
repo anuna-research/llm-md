@@ -11,7 +11,7 @@
          "commands.rkt"
          "utils.rkt"
          "../logging.rkt"
-         "sandbox.rkt"
+         "../tools/sandbox.rkt"
          "../parser/ast.rkt"
          "../parser/parser.rkt"
          racket/contract

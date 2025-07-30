@@ -10,8 +10,8 @@
          racket/match
          racket/string
          "../logging.rkt"
-         "types.rkt"
-         "environment.rkt"
+         "../interpreter/types.rkt"
+         "../interpreter/environment.rkt"
          "sandbox.rkt")
 
 (provide (contract-out
