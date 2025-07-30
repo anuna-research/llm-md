@@ -13,7 +13,8 @@
          "utils.rkt"
          "../parser/ast.rkt"
          "../mcp/mcp.rkt"
-         "sandbox.rkt")
+         "sandbox.rkt"
+         "shell-session.rkt")
 
 (provide (contract-out [interpret-command (-> any/c boolean? environment? any/c)]
                        [interpret-expression (-> any/c environment? any/c)]
@@ -83,6 +84,19 @@
         file-content]
 
        [else (error 'interpret-command "Undefined variable: ~a" var-id)])]
+
+    [(? session-command? sc)
+     ;; Handle session command
+     (let* ([session-name (session-command-session-name sc)]
+            [command-text (session-command-command sc)])
+       (with-handlers ([exn:fail? (λ (e)
+                                    (log-error "Session command error: ~a" (exn-message e))
+                                    (format "Session Error: ~a" (exn-message e)))])
+         (if session-name
+             ;; @session:<name> <command>
+             (handle-session-command (format "@session:~a ~a" session-name command-text) env)
+             ;; @shell:<operation>
+             (handle-session-command (format "@shell:~a" command-text) env))))]
 
     [(? shell-command? sc)
      ;; Check if this is an MCP command and handle accordingly

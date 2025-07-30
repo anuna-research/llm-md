@@ -226,6 +226,18 @@
             (values shell command))
   #:transparent)
 
+;; Session Command
+;; Represents a shell session command (@session:<name> <command> or @shell:<op>).
+
+(struct session-command ([session-name] [command])
+  #:guard (lambda (session-name command name)
+            (unless (or (string? session-name) (not session-name))
+              (error 'session-command "session-name must be a string or #f"))
+            (unless (string? command)
+              (error 'session-command "command must be a string"))
+            (values session-name command))
+  #:transparent)
+
 ;; Variable Operation
 ;; Represents a variable operation.
 
@@ -343,6 +355,7 @@
 (define (command-content? x)
   "Checks if x is a valid command content."
   (or (shell-command? x)
+      (session-command? x)
       (variable-operation? x)
       (assignment? x)
       (return-statement? x)

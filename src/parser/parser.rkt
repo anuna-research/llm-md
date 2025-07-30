@@ -232,6 +232,44 @@
                     stack)
                " "))
 
+;; Helper function to parse session or shell commands 
+;; This handles syntax like: @session:name $ command or @shell:operation $ args
+(define (parse-session-or-shell prefix command-text)
+  (log-debug "parse-session-or-shell: prefix=~s, command-text=~s" prefix command-text)
+  (cond
+    ;; @session-<name> - extract session name and create session command (dash syntax)
+    [(and prefix (regexp-match #rx"^session-([a-zA-Z0-9_-]+)$" prefix))
+     => (lambda (matches)
+          (define session-name (cadr matches))
+          (log-debug "Matched session command: name=~s, cmd=~s" session-name command-text)
+          (session-command session-name command-text))]
+    ;; @session:<name> - extract session name and create session command (colon syntax, if reconstructed)
+    [(and prefix (regexp-match #rx"^@session:([a-zA-Z0-9_-]+)$" prefix))
+     => (lambda (matches)
+          (define session-name (cadr matches))
+          (log-debug "Matched session command: name=~s, cmd=~s" session-name command-text)
+          (session-command session-name command-text))]
+    ;; @shell-<operation> - create shell session command (dash syntax)
+    [(and prefix (regexp-match #rx"^shell-(.*)$" prefix))
+     => (lambda (matches)
+          (define operation (cadr matches))
+          (log-debug "Matched shell operation: op=~s" operation)
+          (session-command #f (if (string=? (string-trim command-text) "")
+                                 operation
+                                 (string-append operation " " command-text))))]
+    ;; @shell:<operation> - create shell session command (colon syntax, if reconstructed)
+    [(and prefix (regexp-match #rx"^@shell:(.*)$" prefix))
+     => (lambda (matches)
+          (define operation (cadr matches))
+          (log-debug "Matched shell operation: op=~s" operation)
+          (session-command #f (if (string=? (string-trim command-text) "")
+                                 operation
+                                 (string-append operation " " command-text))))]
+    ;; Default case - treat as regular shell command with specified shell
+    [else 
+     (log-debug "Defaulting to shell command with shell=~s" prefix)
+     (shell-command prefix command-text)]))
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Agent Chain Parser
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -623,8 +661,13 @@
                 [(VARIABLE-NAME) (variable $1)]
                 [(llm-md-command) $1])
     (shell-command [(SHELL-COMMAND-SEPARATOR remaining-text) (shell-command #f $2)]
-                   [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)]
-                   [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)])
+                   [(SHELL-COMMAND-SEPARATOR) (shell-command #f "")]
+                   [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR remaining-text) (parse-session-or-shell $1 $3)]
+                   [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR) (parse-session-or-shell $1 "")]
+                   [(VARIABLE-NAME TEXT SHELL-COMMAND-SEPARATOR remaining-text) (parse-session-or-shell (string-append "@" $1 $2) $4)]
+                   [(VARIABLE-NAME TEXT SHELL-COMMAND-SEPARATOR) (parse-session-or-shell (string-append "@" $1 $2) "")]
+                   [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (parse-session-or-shell $1 $3)]
+                   [(TEXT SHELL-COMMAND-SEPARATOR) (parse-session-or-shell $1 "")])
     (remaining-text [(escaped-text-token) $1] [(remaining-text escaped-text-token) (string-append $1 $2)])
     (escaped-text-token [(TEXT) $1]
                         [(NEWLINE) "\n"]
