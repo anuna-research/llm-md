@@ -18,6 +18,7 @@
          racket/system
 
          "./logging.rkt"
+         "./interpreter/sandbox.rkt"
          "./parser/parser.rkt"
          "./parser/ast.rkt"
          "./llms/api.rkt"
@@ -813,11 +814,13 @@
   (displayln "  -i, --input FILE       Input LLM-MD file to process")
   (displayln "  -o, --output FILE      Save output to specified file or '-' to pipe to STDOUT")
   (displayln "  --no-append            Don't append response to input file")
-  (displayln "  --batch                Use provider's batch API for cheaper, non-urgent processing")
-  (displayln "  -d, --verbose            Show detailed error information")
-  (displayln "  --provider PROVIDER    LLM provider to use (anthropic, openai)")
-  (displayln "  --model MODEL          Model to use (defaults to provider's default)")
-  (displayln "  --show-cost            Include token usage, cost, and latency info in responses")
+  (displayln "  --batch                Use batch processing for lower costs (slower response)")
+  (displayln "  -d, --verbose          Show detailed information and debugging output")
+  (displayln "  --provider NAME        Choose AI provider (anthropic, openai)")
+  (displayln "  --model NAME           Specify AI model (uses provider default if not set)")
+  (displayln "  --show-cost            Show token usage and costs in output")
+  (displayln "  --safe-mode            Run in safe mode to protect your filesystem")
+  (displayln "  --chdir PATH           Work in a specific directory (enables safe mode)")
   (displayln "  -v, --version          Display the current version")
   (displayln "  --check-update         Check if a new version is available")
   (displayln "")
@@ -872,6 +875,8 @@
   (define last-messages #f)
   (define show-cost? #f)
   (define batch-mode? #f)
+  (define safe-mode? #f)
+  (define chdir-path #f)
 
   ;; Pre-process arguments to check for help requests
   (when (and (pair? all-args)
@@ -947,6 +952,17 @@
                (set! batch-mode? #t)
                (loop rest)]
 
+              [(equal? arg "--safe-mode")
+               (set! safe-mode? #t)
+               (loop rest)]
+
+              [(equal? arg "--chdir")
+               (when (null? rest)
+                 (error 'llm-md "Missing value for --chdir option"))
+               (set! chdir-path (car rest))
+               (set! safe-mode? #t) ; Enable safe mode when chdir is specified
+               (loop (cdr rest))]
+
               [(or (equal? arg "-d") (equal? arg "--verbose"))
                (set! debug-mode? #t)
                (setup-logging! #:verbose #t)
@@ -1001,6 +1017,22 @@
                    (set! command 'parse)
                    (set! command 'evaluate))
                (loop rest)]
+
+              ;; Handle --safe-mode=/path format
+              [(regexp-match #rx"^--safe-mode=(.+)$" arg)
+               =>
+               (lambda (m)
+                 (set! chdir-path (cadr m))
+                 (set! safe-mode? #t)
+                 (loop rest))]
+
+              ;; Handle --chdir=/path format
+              [(regexp-match #rx"^--chdir=(.+)$" arg)
+               =>
+               (lambda (m)
+                 (set! chdir-path (cadr m))
+                 (set! safe-mode? #t)
+                 (loop rest))]
 
               ;; Handle --last-messages=N format
               [(regexp-match #rx"^--last-messages=(.+)$" arg)
@@ -1084,6 +1116,14 @@
   ;; Set default command if not specified
   (unless command
     (set! command (if parse-only? 'parse 'evaluate)))
+
+  ;; Initialize safe mode if enabled
+  (when safe-mode?
+    (if chdir-path
+        (init-sandbox! chdir-path)
+        (init-sandbox! (current-directory)))
+    (log-info "Safe mode enabled with working directory: ~a" 
+              (or chdir-path (current-directory))))
 
   ;; Process the command
   (with-error-handling

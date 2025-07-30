@@ -12,18 +12,19 @@
          "context.rkt"
          "utils.rkt"
          "../parser/ast.rkt"
-         "../mcp/mcp.rkt")
+         "../mcp/mcp.rkt"
+         "sandbox.rkt")
 
 (provide (contract-out [interpret-command (-> any/c boolean? environment? any/c)]
                        [interpret-expression (-> any/c environment? any/c)]
                        [convert-to-number (-> any/c number?)]))
 
 ;; @function exec-shell
-;; @description Simple shell command execution
+;; @description Simple shell command execution with sandbox support
 ;; @param cmd The command to execute
 ;; @return The output of the command
 (define (exec-shell cmd)
-  (with-output-to-string (λ () (system cmd))))
+  (sandboxed-exec-shell cmd))
 
 ;; @function interpret-command
 ;; @description Interprets an LLM-MD command
@@ -280,9 +281,10 @@
        (define resolved (resolve-file-path value)) ; may return #f
        (cond
          [(and resolved
-               (file-exists? resolved) ; true file?
-               (not (directory-exists? resolved))) ; … but not a dir
-          (define content (file->string resolved))
+               (sandboxed-file-exists? resolved) ; true file?
+               (not (sandboxed-directory-exists? resolved))) ; … but not a dir
+          (define content (sandboxed-call-with-input-file resolved
+                                                          (λ (port) (port->string port))))
           (log-debug "read-file-content: loaded ~a (~a chars)" resolved (string-length content))
           (string-append (format "From ~a:\n" resolved)
                          (if add-line-numbers?

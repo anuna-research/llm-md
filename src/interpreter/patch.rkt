@@ -18,6 +18,7 @@
          "interpreter.rkt"
          "evaluation.rkt"
          "constants.rkt"
+         "sandbox.rkt"
          "environment.rkt"
          "fix-diff.rkt"
          "fuzzy-match.rkt")
@@ -193,9 +194,8 @@
 
       ;; Write back to file if changed
       (unless (string=? content modified-content)
-        (with-output-to-file conversation-file
-                             (lambda () (display modified-content))
-                             #:exists 'replace)
+        (sandboxed-with-output-to-file conversation-file
+                                       (lambda () (display modified-content)))
         (log-info "Added patch identifiers to conversation file: ~a" conversation-file)))))
 
 ;; @function get-applied-patches-for-conversation
@@ -666,17 +666,28 @@
             (begin
               (log-debug "Successfully applied diff, writing ~a lines to file" (length updated-lines))
               ;; Write the file with proper line endings
-              (with-output-to-file target-file
-                                   (lambda ()
-                                     (for ([line (in-list updated-lines)]
-                                           [idx (in-naturals)])
-                                       (when (> idx 0)
-                                         (newline))
-                                       (display line))
-                                     ;; Add final newline if file is not empty
-                                     (unless (null? updated-lines)
-                                       (newline)))
-                                   #:exists 'replace)
+              (if (sandbox-enabled?)
+                  (sandboxed-with-output-to-file target-file
+                                                 (lambda ()
+                                                   (for ([line (in-list updated-lines)]
+                                                         [idx (in-naturals)])
+                                                     (when (> idx 0)
+                                                       (newline))
+                                                     (display line))
+                                                   ;; Add final newline if file is not empty
+                                                   (unless (null? updated-lines)
+                                                     (newline))))
+                  (with-output-to-file target-file
+                                       (lambda ()
+                                         (for ([line (in-list updated-lines)]
+                                               [idx (in-naturals)])
+                                           (when (> idx 0)
+                                             (newline))
+                                           (display line))
+                                         ;; Add final newline if file is not empty
+                                         (unless (null? updated-lines)
+                                           (newline)))
+                                       #:exists 'replace))
               #t)
             (begin
               (log-error "Failed to apply diff operations to ~a" target-file)
@@ -788,7 +799,7 @@
                  (begin
                    (log-debug "Patch ~a: Using git apply for unified diff" patch-id)
                    (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
-                     (with-output-to-file patch-file (lambda () (display diff)) #:exists 'replace)
+                     (sandboxed-with-output-to-file patch-file (lambda () (display diff)))
                      (let* ([options-list (list '("--whitespace=fix")
                                                 '("--ignore-whitespace")
                                                 '("--ignore-whitespace" "--ignore-space-change"))]
@@ -820,7 +831,7 @@
       (begin
         (log-debug "Patch ~a: Using git apply for unified diff" patch-id)
         (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
-          (with-output-to-file patch-file (lambda () (display diff)) #:exists 'replace)
+          (sandboxed-with-output-to-file patch-file (lambda () (display diff)))
 
           (let* ([options-list (list '("--whitespace=fix")
                                      '("--ignore-whitespace")
@@ -880,7 +891,7 @@
         (apply-simplified-diff target-file reversed-diff))
 
       (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
-        (with-output-to-file patch-file (lambda () (display diff)) #:exists 'replace)
+        (sandboxed-with-output-to-file patch-file (lambda () (display diff)))
 
         (let ([result (system*/exit-code (find-executable-path "git")
                                          "apply"
@@ -955,7 +966,7 @@
                       'targets
                       (for/list ([(target-file diff) (in-hash targets-hash)])
                         (hasheq 'file target-file 'diff diff)))))])
-      (with-output-to-file PATCHES_CACHE_FILE (lambda () (write-json json-data)) #:exists 'replace))))
+      (sandboxed-with-output-to-file PATCHES_CACHE_FILE (lambda () (write-json json-data))))))
 
 ;; @function save-applied-patch-improved
 ;; @description Saves an applied patch with improved metadata including backup info
@@ -1421,6 +1432,8 @@
   (define test-patches-cache-file (make-parameter #f))
 
   (define (setup-test-environment)
+    ;; Disable sandbox during tests to allow access to test files
+    (set-sandbox-enabled! #f)
     (clear-patches-cache!)
     (when (directory-exists? test-root-dir)
       (delete-directory/files test-root-dir))
@@ -1439,7 +1452,7 @@
   (define (make-test-file path-str content)
     (let ([p (build-path test-root-dir path-str)])
       (make-directory* (path-only p))
-      (with-output-to-file p #:exists 'replace (lambda () (display content)))
+      (with-output-to-file p (lambda () (display content)) #:exists 'replace)
       p))
 
   (define (read-test-file path-str)
@@ -1754,7 +1767,7 @@
       (test-case "backup-file-before-modification creates backup"
         (let* ([test-file (build-path test-root-dir "test-backup.txt")]
                [test-content "original content"])
-          (with-output-to-file test-file (lambda () (display test-content)) #:exists 'replace)
+          (sandboxed-with-output-to-file test-file (lambda () (display test-content)))
           (let ([backup-path (backup-file-before-modification test-file)])
             (check-true (file-exists? backup-path))
             (check-equal? (file->string backup-path) test-content)

@@ -11,6 +11,7 @@
          "commands.rkt"
          "utils.rkt"
          "../logging.rkt"
+         "sandbox.rkt"
          "../parser/ast.rkt"
          "../parser/parser.rkt"
          racket/contract
@@ -346,7 +347,7 @@
    (format "file:~a" path)
    (unless (path-string? path)
      (raise-io-error (format "Invalid path: ~a" path)))
-   (unless (file-exists? path)
+   (unless (sandboxed-file-exists? path)
      (raise-io-error (format "File does not exist: ~a" path)))
    (parameterize ([enable-debug-output? debug?]
                   [enable-profiling? profile?])
