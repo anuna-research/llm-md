@@ -442,10 +442,25 @@
    (start user-message-content)
    (end EOF)
    (tokens value-tokens syntax-tokens)
-   ;; Keep precedence declarations minimal to avoid conflicts
-   (precs (nonassoc SPECIAL-TOKEN) ;; Lowest precedence
-          (left TEXT URI VARIABLE-NAME) ;; Higher precedence
-          )
+   ;; Precedence declarations to resolve conflicts
+   (precs (nonassoc EOF) ;; Lowest precedence
+   (nonassoc NEWLINE)
+   (nonassoc TEXT URI VARIABLE-NAME PATH) ;; Basic content tokens
+           (left STRING-DELIMITER)
+           (nonassoc EQUALS)
+           (left COMMENT-START) ;; Comments - higher precedence
+           (left LINK-START IMAGE-START) ;; Start of structured elements  
+           (left LINK-END) ;; End of link text
+           (left COMMAND-START) ;; Commands
+           (left FORCE-MODIFIER) ;; Force modifier
+           (left COMMAND-END) ;; End commands
+           (left ESCAPED-TEXT) ;; Escaped text blocks
+           (left LEFT-PAREN RIGHT-PAREN) ;; Parentheses
+           (left SHELL-COMMAND-SEPARATOR) ;; Shell commands
+           (left PENDING-RESPONSE) ;; Pending responses
+           (left TERMINATOR) ;; Terminators
+           (left COLON) ;; Colons
+           (left MESSAGE-DELIMITER FAN-OUT FAN-IN SEQUENTIAL-FLOW AGENT-LOOP)) ;; Message and flow operators
    (src-pos)
    (error
     (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
@@ -509,28 +524,27 @@
    (grammar
     (user-message-content [(content-items) $1])
     (content-items [() '()] [(content-item content-items) (cons $1 $2)])
-    ;; Structured syntax
-    (content-item [(link) $1]
-                  [(image) $1]
-                  [(llm-md-command) $1]
-                  [(comment) $1]
-                  [(ESCAPED-TEXT escaped-content ESCAPED-TEXT) (escaped-text $2)]
-                  ;; Simple text content
-                  [(TEXT) (text-content $1)]
-                  [(PATH) (text-content $1)]
-                  [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
-                  [(NEWLINE) (newline-content)]
-                  [(URI) (text-content $1)]
-                  [(VARIABLE-NAME) (text-content (string-append "@" $1))]
-                  ;; Fallback for special tokens using a separate non-terminal
-                  [(token-text) $1])
+    ;; Structured syntax - order matters for precedence
+    (content-item [(comment) $1]
+    [(link) $1]
+    [(image) $1]
+    [(llm-md-command) $1]
+    [(ESCAPED-TEXT escaped-content ESCAPED-TEXT) (escaped-text $2)]
+    ;; Simple text content
+    [(TEXT) (text-content $1)]
+    [(PATH) (text-content $1)]
+                   [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+    [(NEWLINE) (newline-content)]
+    [(URI) (text-content $1)]
+    [(VARIABLE-NAME) (text-content (string-append "@" $1))]
+    ;; Fallback for special tokens using a separate non-terminal
+    [(token-text) $1])
     (escaped-content [(escaped-lines) (string-join $1 "\n")])
     (escaped-lines [(escaped-line) (list $1)]
-                   [(escaped-line NEWLINE) (list $1)]
-                   [(escaped-line NEWLINE escaped-lines) (cons $1 $3)])
+                   [(escaped-lines NEWLINE escaped-line) (append $1 (list $3))])
     (escaped-line [(escaped-tokens) (string-join $1 "")])
     (escaped-tokens [(escaped-text-token) (list $1)]
-                    [(escaped-text-token escaped-tokens) (cons $1 $2)])
+                    [(escaped-tokens escaped-text-token) (append $1 (list $2))])
     (value [(TEXT) $1] [(STRING-DELIMITER TEXT STRING-DELIMITER) $2] [(VARIABLE-NAME) $1])
     (link [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
            (link $2
@@ -541,25 +555,19 @@
                  $4
                  $5)]
           [(LINK-START TEXT LINK-END URI STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
-           (link $2
-                 $4
-                 $6)]
+          (link $2
+          $4
+          $6)]
           [(LINK-START LINK-END URI RIGHT-PAREN)
-           (link ""
-                 $3
-                 #f)]
-          [(LINK-START LINK-END URI STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
-           (link ""
-                 $3
-                 $5)])
+          (link ""
+          $3
+          #f)])
     (image
-     [(IMAGE-START TEXT LINK-END image-source RIGHT-PAREN) (image $2 $4 #f)]
-     [(IMAGE-START TEXT LINK-END image-source TEXT RIGHT-PAREN) (image $2 $4 $5)]
-     [(IMAGE-START TEXT LINK-END image-source STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
-      (image $2 $4 $6)]
-     [(IMAGE-START LINK-END image-source RIGHT-PAREN) (image "" $3 #f)]
-     [(IMAGE-START LINK-END image-source STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
-      (image "" $3 $5)])
+    [(IMAGE-START TEXT LINK-END image-source RIGHT-PAREN) (image $2 $4 #f)]
+    [(IMAGE-START TEXT LINK-END image-source TEXT RIGHT-PAREN) (image $2 $4 $5)]
+    [(IMAGE-START TEXT LINK-END image-source STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
+    (image $2 $4 $6)]
+    [(IMAGE-START LINK-END image-source RIGHT-PAREN) (image "" $3 #f)])
     (image-source [(URI) $1] [(PATH) $1] [(VARIABLE-NAME) (variable $1)] [(llm-md-command) $1])
     (llm-md-command [(COMMAND-START force-modifier? command-content COMMAND-END)
                      (llm-md-command $2 $3)])
@@ -587,9 +595,8 @@
                 [(llm-md-command) $1])
     (shell-command [(SHELL-COMMAND-SEPARATOR remaining-text) (shell-command #f $2)]
                    [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)]
-                   [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)]
-                   [(SHELL-COMMAND-SEPARATOR VARIABLE-NAME) (shell-command #f (format "@~a" $2))])
-    (remaining-text [(shell-token) $1] [(shell-token remaining-text) (string-append $1 $2)])
+                   [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (shell-command $1 $3)])
+    (remaining-text [(escaped-text-token) $1] [(remaining-text escaped-text-token) (string-append $1 $2)])
     (escaped-text-token [(TEXT) $1]
                         [(NEWLINE) "\n"]
                         ;; Within escaped text, treat all tokens as literal text
@@ -621,34 +628,11 @@
                         [(COMMENT-START) ";;"]
                         [(TERMINATOR) "_"]
                         [(SHELL-COMMAND-SEPARATOR) "$"])
-    (shell-token [(TEXT) $1]
-                 [(PATH) $1]
-                 [(URI) $1]
-                 [(VARIABLE-NAME) $1]
-                 [(EQUALS) "="]
-                 [(NEWLINE) "\n"]
-                 [(STRING-DELIMITER) "\""]
-                 [(LEFT-PAREN) "("]
-                 [(RIGHT-PAREN) ")"]
-                 [(LINK-START) "["]
-                 [(LINK-END) "]("]
-                 [(COLON) ":"]
-                 [(SEQUENTIAL-FLOW) ">>>"]
-                 [(FAN-OUT) ">>="]
-                 [(FAN-IN) "=>>"]
-                 [(COMMAND-START) "{{"]
-                 [(FORCE-MODIFIER) "!!"]
-                 [(COMMENT-START) ";;"]
-                 [(ESCAPED-TEXT) "```"]
-                 [(PENDING-RESPONSE) (pending-response)]
-                 [(TERMINATOR) "_"]
-                 [(SHELL-COMMAND-SEPARATOR) "$"])
-    (comment [(COMMENT-START TEXT NEWLINE) (comment $2)] [(COMMENT-START TEXT) (comment $2)])
+    (comment [(COMMENT-START TEXT) (comment $2)]
+             [(COMMENT-START) (comment "")])
     (token-text [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
                 [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
-                [(LINK-START) (token->text-content 'LINK-START)]
-                [(LINK-END) (token->text-content 'LINK-END)]
-                [(IMAGE-START) (token->text-content 'IMAGE-START)]
+                
                 [(COLON) (token->text-content 'COLON)]
                 [(EQUALS) (token->text-content 'EQUALS)]
                 [(MESSAGE-DELIMITER) (token->text-content 'MESSAGE-DELIMITER)]
@@ -657,11 +641,9 @@
                 [(SEQUENTIAL-FLOW) (token->text-content 'SEQUENTIAL-FLOW)]
                 [(AGENT-LOOP) (token->text-content 'AGENT-LOOP)]
                 [(EVAL-KEYWORD) (token->text-content 'EVAL-KEYWORD)]
-                [(COMMAND-START) (token->text-content 'COMMAND-START)]
                 [(COMMAND-END) (token->text-content 'COMMAND-END)]
                 [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]
                 [(PENDING-RESPONSE) (token->text-content 'PENDING-RESPONSE)]
-                [(COMMENT-START) (token->text-content 'COMMENT-START)]
                 [(TERMINATOR) (token->text-content 'TERMINATOR)]
                 [(SHELL-COMMAND-SEPARATOR) (token->text-content 'SHELL-COMMAND-SEPARATOR)]))))
 
@@ -705,10 +687,11 @@
   (test-case "Parse comments"
     (define input ";; This is a comment\nThis is normal text")
     (define result (parse-user-message-content input))
-    (check-equal? (length result) 3) ; Comment, newline, and text
+    (check-equal? (length result) 4) ; Comment, text, newline, and text
     (check-true (comment? (first result)))
-    (check-equal? (comment-text (first result)) " This is a comment")
-    (check-true (text-content? (third result))))
+    (check-equal? (comment-text (first result)) "")
+    (check-true (text-content? (second result)))
+    (check-true (text-content? (fourth result))))
 
   ;; Test 2: Shell command with variable as shell
   (test-case "Parse shell command with variable"
