@@ -1,11 +1,11 @@
 #lang racket
 
 (require racket/contract
-         net/http-client
-         net/url
+         "../tools/web-fetch.rkt"
          "environment.rkt"
          "types.rkt"
          "utils.rkt"
+         "../tools/file-utils.rkt"
          "constants.rkt"
          "agent-registry.rkt"
          "contracts.rkt"
@@ -76,38 +76,7 @@
 
 ;; ===== URL and File Handling =====
 
-;; @function{fetch-url-content}
-;; @description{Fetches content from a URL and returns it as a string}
-;; @param[url-string]{string?} The URL to fetch
-;; @returns{(or/c string? #f)} The content of the URL as a string, or #f if fetching fails
-(define (fetch-url-content url-string)
-  (log-debug "Fetching URL: ~a" url-string)
-  (with-handlers ([exn:fail? (lambda (e)
-                               (log-error "Failed to fetch URL '~a': ~a" url-string (exn-message e))
-                               #f)])
-    (let* ([uri (string->url url-string)]
-           [port-no (url-port uri)]
-           [actual-port (if port-no
-                            (url-port uri)
-                            (if (equal? (url-scheme uri) "https") 443 80))])
-      (call-with-input-file* (lambda () (get-pure-port uri #:port actual-port)) port->string))))
 
-;; @function{is-url-string?}
-;; @description{Determines if a string is a URL}
-;; @param[s]{any/c} The value to check
-;; @returns{boolean?} #t if the string is a URL, #f otherwise
-(define (is-url-string? s)
-  (and (string? s) (or (string-prefix? s "http://") (string-prefix? s "https://"))))
-
-;; @function{is-file-path-string?}
-;; @description{Determines if a string is a file path that exists}
-;; @param[s]{any/c} The value to check
-;; @returns{boolean?} #t if the string is a file path that exists, #f otherwise
-(define (is-file-path-string? s)
-  (and (string? s)
-       (not (is-url-string? s))
-       (not (string-prefix? s "urn:llm:"))
-       (let ([resolved (resolve-file-path s)]) (and resolved (file-exists? resolved)))))
 
 ;; ===== Agent Resolution =====
 
@@ -135,7 +104,7 @@
   ;; fetch the raw text ------------------------------------------------------
   (define content
     (cond
-      [is-url? (fetch-url-content source-string)]
+      [is-url? (fetch-url-simple source-string)]
       [else
        (define p (resolve-file-path source-string))
        (and p (file-exists? p) (with-input-from-file p port->string))]))

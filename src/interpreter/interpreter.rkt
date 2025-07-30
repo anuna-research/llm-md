@@ -19,9 +19,7 @@
          racket/string
          racket/pretty
          racket/exn
-         net/url
-         html-parsing
-         sxml)
+         "../tools/web-fetch.rkt")
 
 ;; Custom exception types for better error handling
 (struct exn:llm-md exn:fail () #:transparent)
@@ -413,50 +411,6 @@
          (log-error/ctx "Fatal error during string interpretation")
          #f))))))
 
-;; @function fetch-url-content
-;; @description Fetches HTML content from URL and extracts readable text
-;; @param url-string The URL to fetch content from
-;; @return Text content extracted from the URL
-(define (fetch-url-content url-string)
-  (with-error-context
-   (format "fetch-url:~a" url-string)
-   (with-handlers ([exn:fail:network? (lambda (e)
-                                        (log-warning/ctx "Network error fetching URL: ~a"
-                                                         (exn-message e))
-                                        (format "Error fetching URL: ~a" (exn-message e)))]
-                   [exn:fail? (lambda (e)
-                                (log-warning/ctx "Error fetching URL: ~a" (exn-message e))
-                                (format "Error fetching URL: ~a" (exn-message e)))])
-     (let* ([url (string->url url-string)]
-            [port #f])
-       (log-debug/ctx "Attempting to connect to URL")
-       (with-handlers ([exn:fail? (lambda (e)
-                                    (when port
-                                      (close-input-port port))
-                                    (raise e))])
-         (set! port (get-pure-port url))
-         (log-debug/ctx "Successfully connected to URL")
-         (let ([html (port->string port)])
-           (close-input-port port)
-           (log-debug/ctx "Successfully fetched HTML content (~a bytes)" (string-length html))
-           (let* ([sxml (with-handlers ([exn:fail? (lambda (e)
-                                                     (log-warning/ctx "Failed to parse HTML: ~a"
-                                                                      (exn-message e))
-                                                     '())])
-                          (html->xexp html))]
-                  [text
-                   (string-join
-                    (with-handlers ([exn:fail?
-                                     (lambda (e)
-                                       (log-warning/ctx "Failed to extract text from HTML: ~a"
-                                                        (exn-message e))
-                                       '("Error extracting readable text"))])
-                      ((sxpath
-                        "//body//text()[not(ancestor::script) and not(ancestor::style) and normalize-space(.) != '']")
-                       sxml))
-                    " ")])
-             (log-debug/ctx "Extracted ~a bytes of readable text" (string-length text))
-             text)))))))
 
 ;; @function process-link
 ;; @description Processes a link and optionally fetches its content

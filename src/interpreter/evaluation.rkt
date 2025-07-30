@@ -32,6 +32,7 @@
          "../llms/types.rkt"
          "constants.rkt"
          "environment.rkt" ; Provides environment? and make-environment
+         "../tools/file-utils.rkt"
          "types.rkt" ; Provides type predicates
          "utils.rkt"
          "agent-registry.rkt" ; Provide register-models-from-context

@@ -4,8 +4,8 @@
          racket/match
          racket/exn
          racket/string
-         net/base64
          uri-old
+         "../tools/file-utils.rkt"
          racket/system
 
          "../llms/types.rkt"
@@ -28,8 +28,6 @@
 ;; Provide utilities with proper contracts
 (provide with-profiling
          format-mixed-content
-         current-root-directory
-         resolve-file-path
          apply-patch-mode-if-enabled
          get-hash-value
          ;; Critical context errors
@@ -53,10 +51,8 @@
                        [touch-agent-state! (-> agent-state? void?)]
                        ;; Environment utilities
                        [make-scope (-> environment? environment?)]
-                       [image-path->base64 (-> string? string?)]))
+))
 
-;; Parameter for current root directory (defaults to current directory)
-(define current-root-directory (make-parameter (current-directory)))
 
 ;; ===== Helper Functions =====
 
@@ -84,42 +80,6 @@
      (hash-ref hash (symbol->string key))]
     [else default]))
 
-;; @function resolve-file-path
-;; @description Resolves a file path considering both root directory and current directory
-;; @param path [path-string?] Path to resolve
-;; @return [or/c path-string? #f] Resolved path or #f if not found
-(define (resolve-file-path path)
-  ;; Handle empty or invalid paths early
-  (if (or (not (string? path)) (string=? path ""))
-      #f
-      (let ([cwd (current-directory)]
-            [root-dir (current-root-directory)])
-        ;; Calculate paths to try
-        (define paths-to-try
-          (if (absolute-path? path)
-              ;; If it's already an absolute path, just try it as-is
-              (list path)
-              ;; Otherwise try relative path combinations
-              (list path
-                    ;; Try paths relative to root directory
-                    (if (string-prefix? path "./")
-                        (path->string (build-path root-dir (substring path 2)))
-                        (path->string (build-path root-dir path)))
-                    ;; Try relative path based on current directory
-                    (if (string-prefix? path "./")
-                        (path->string (build-path cwd (substring path 2)))
-                        (path->string (build-path cwd path)))
-                    ;; Try path in examples directory
-                    (path->string (build-path cwd
-                                              "examples"
-                                              (if (string-prefix? path "./")
-                                                  (substring path 2)
-                                                  path))))))
-
-        ;; Try each path and return the first that exists
-        (for/first ([p (in-list paths-to-try)]
-                    #:when (file-exists? p))
-          p))))
 
 ;; @function format-mixed-content
 ;; @description Formats mixed content (text and images) for display
@@ -560,57 +520,6 @@
 (define (make-scope parent-env)
   (make-environment parent-env))
 
-;; @function image-path->base64
-;; @description Converts an image path to base64 encoding if it's a local file
-;; @param url The image URL or file path
-;; @return Either the original URL or a base64 data URL with MIME type
-(define (image-path->base64 url)
-  (cond
-    ;; If it's already a data URL, return as is
-    [(string-prefix? url "data:image/") url]
-
-    ;; If it's an HTTP(S) URL, return as is
-    [(or (string-prefix? url "http://") (string-prefix? url "https://")) url]
-
-    ;; Check if it's a local file path
-    [else
-     ;; Use our resolve-file-path function to try different paths
-     (define path-str (resolve-file-path url))
-
-     (if path-str
-         (with-handlers ([exn:fail? (λ (e)
-                                      (log-error "Error reading image file: ~a" (exn-message e))
-                                      url)])
-           ;; Convert path string to path object
-           (define path (string->path path-str))
-
-           ;; Read the file and convert directly to base64 (no streaming)
-           (define file-bytes (file->bytes path))
-           (define base64-str (bytes->string/utf-8 (base64-encode file-bytes #"")))
-
-           ;; Properly handle file extension which could be a byte string or string
-           (define extension (path-get-extension path))
-           (define extension-str
-             (if (bytes? extension)
-                 (bytes->string/utf-8 extension)
-                 extension))
-
-           ;; Determine MIME type from file extension string
-           (define mime-type
-             (case (string->symbol (substring extension-str 1))
-               [(png) "image/png"]
-               [(jpg jpeg) "image/jpeg"]
-               [(gif) "image/gif"]
-               [(webp) "image/webp"]
-               [else "application/octet-stream"]))
-
-           ;; Return data URL
-           (format "data:~a;base64,~a" mime-type base64-str))
-
-         ;; If file doesn't exist, return the original URL
-         (begin
-           (log-warning "Image file not found: ~a" url)
-           url))]))
 
 ;; Unit tests
 (module+ test
@@ -702,13 +611,6 @@
     (define result2 (apply-patch-mode-if-enabled "base message" (hash) env))
     (check-equal? result2 "base message"))
 
-  (test-case "File Path Resolution"
-    ;; Test with non-existent relative file
-    (check-false (resolve-file-path "non-existent-file.txt")))
-
-  (test-case "Image Path to Base64"
-    ;; Test with non-existent file (should handle gracefully)
-    (check-equal? (image-path->base64 "/non/existent/image.png") "/non/existent/image.png"))
 
   (test-case "Context Error Handling"
     ;; Test raise-context-error
@@ -843,14 +745,6 @@
     ;; Ensure original is restored
     (check-equal? (current-root-directory) original-dir))
 
-  (test-case "File Path Resolution - Extended"
-    ;; Test with non-existent absolute path (should return #f)
-    (define abs-path "/non/existent/path.txt")
-    (check-false (resolve-file-path abs-path))
-
-    ;; Test with non-existent relative path (should return #f)
-    (define rel-path "non-existent-file.txt")
-    (check-false (resolve-file-path rel-path)))
 
   (test-case "Hash Value Utilities - Extended"
     ;; Test with nested hash access
@@ -884,10 +778,6 @@
     (define result3 (apply-patch-mode-if-enabled "base" (hash) env))
     (check-true (string-contains? result3 patch-mode-directive)))
 
-  (test-case "Base64 Image Conversion - Error Cases"
-    ;; Test with invalid file paths (should return original URL, not throw)
-    (check-equal? (image-path->base64 "") "")
-    (check-equal? (image-path->base64 "/invalid/path/image.png") "/invalid/path/image.png"))
 
   (test-case "Context Error with Multiple Arguments"
     ;; Test raise-context-error with format args
