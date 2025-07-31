@@ -6,7 +6,8 @@
 src/
 ├── interpreter/     # Core interpreter implementation
 ├── parser/         # Parser and lexer for LLM-MD syntax
-└── llms/           # LLM provider integrations
+├── llms/           # LLM provider integrations
+└── tools/          # Tools system for command execution and composition
 ```
 
 ## Interpreter Modules
@@ -135,6 +136,51 @@ LLM-related utilities:
 - Capability checking
 - Type validation
 
+## Tools Modules
+
+### init.rkt
+Tools system initialization and coordination:
+- System initialization and setup
+- Tool execution interface
+- Component coordination
+- System readiness checking
+
+### registry.rkt
+Tool registry with versioning support:
+- Tool registration and lookup
+- Version resolution and compatibility
+- Metadata management
+- Tool discovery and introspection
+
+### variables.rkt
+Hierarchical variable scoping system:
+- Multi-level scopes (local, agent, session, global)
+- Variable substitution in tool arguments
+- Scope lifecycle management
+- Variable reference resolution
+
+### pipe-engine.rkt
+Pipe execution engine for tool composition:
+- Tool command execution
+- Data flow between tools
+- Type validation and compatibility
+- Input positioning and serialization
+
+### builtin.rkt
+Built-in tools for common operations:
+- File operations (read, write, list, copy, delete)
+- Search functionality (text search, function search)
+- Shell command execution
+- Data extraction and manipulation
+- System diagnostics
+
+### introspection.rkt
+Tool introspection and help system:
+- Tool listing and categorization
+- Tool metadata and documentation
+- Usage examples and help text
+- Compatibility checking
+
 ## Usage
 
 The interpreter can be used both as a library and as a command-line tool:
@@ -147,6 +193,68 @@ The interpreter can be used both as a library and as a command-line tool:
 
 ;; Command line
 racket src/interpreter/interpreter.rkt path/to/file.llm-md
+```
+
+## Tools System
+
+LLM-MD includes a comprehensive tools system that allows executing commands and composing tool chains within LLM-MD files. The tools system supports:
+
+### Tool Command Syntax
+
+Basic tool command:
+```
+{{@tool:operation $ arguments --flags}}
+```
+
+Examples:
+```
+{{@file:read $ "config.json"}}
+{{@search:text $ "TODO" --type=racket}}
+{{@shell:exec $ "ls -la"}}
+```
+
+### Pipe Operations
+
+Chain tools together with pipes:
+```
+{{@search:text $ "TODO" |> @extract:field $ "file" |> @file:read $}}
+{{@file:list $ "src/" |> @extract:item $ 0}}
+```
+
+### Variable System
+
+Assign tool results to variables:
+```
+{{files = @file:list $ "src/"}}
+{{content = @file:read $ "@{first_file}"}}
+{{@content}}
+```
+
+Variables support multiple scopes:
+- `local` (default): Function/block scope
+- `agent`: Agent execution scope  
+- `session`: Session-wide scope
+- `global`: Global scope
+
+### Built-in Tools
+
+The system includes several built-in tools:
+
+- **file**: File operations (read, write, list, exists, copy, delete)
+- **search**: Text and function search capabilities
+- **shell**: Shell command execution
+- **extract**: Data extraction and manipulation
+- **diagnostics**: System information and diagnostics
+- **tools**: Tool introspection and help system
+
+### Tool Introspection
+
+Get help and information about available tools:
+```
+{{@tools:list $}}                    # List all tools
+{{@tools:describe $ "file"}}         # Describe a specific tool
+{{@tools:help $ "syntax"}}           # Get help on syntax
+{{@tools:compatible $ "file:read" "extract:field"}} # Check compatibility
 ```
 
 ## Agent Contract System
