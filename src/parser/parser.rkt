@@ -344,14 +344,15 @@
    (end EOF)
    (tokens value-tokens syntax-tokens)
    ;; Define operator precedence and associativity
-   (precs (nonassoc MESSAGE-DELIMITER) ; Give MESSAGE-DELIMITER lowest precedence
-          (right NEWLINE)
+   (precs (nonassoc EOF)
+          (nonassoc MESSAGE-DELIMITER) ; Give MESSAGE-DELIMITER lowest precedence
+          (left NEWLINE)
           (left TEXT URI VARIABLE-NAME EQUALS) ; Group these together with left associativity
-          (nonassoc COMMAND-END)
+          (left COMMAND-END)
           (right FAN-IN)
           (right SEQUENTIAL-FLOW)
           (right FAN-OUT)
-          (left AGENT-LOOP EOF)) ;; Highest precedence - prefer shifting over reducing
+          (right AGENT-LOOP)) ;; Highest precedence
    (src-pos)
    (error (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
             (define line-number (position-line start-pos))
@@ -417,10 +418,11 @@
                                     target-list)))]
                     ;; Rule for loop WITH an explicit body
                     [(agent-element-list AGENT-LOOP agent-element-list)
+                     (prec AGENT-LOOP)
                      (list (agent-element (agent-loop-chain (car $1) $3 (hash)) #f #f))]
-                    ;; NEW RULE for loop WITHOUT an explicit body (self-loop)
+                    ;; Rule for implicit self-loop
                     [(agent-element-list AGENT-LOOP)
-                     ;; We represent the implicit self-loop by making the body a copy of the head.
+                     (prec EOF)
                      (list (agent-element (agent-loop-chain (car $1) $1 (hash)) #f #f))])
     (optional-agent-element-list [() '()] [(agent-element-list) $1])
     (agent-element-list [(agent-element) $1]
@@ -501,25 +503,29 @@
    (end EOF)
    (tokens value-tokens syntax-tokens)
    ;; Precedence declarations to resolve conflicts
-   (precs
-    (nonassoc EOF) ;; Lowest precedence
-    (nonassoc NEWLINE)
-    (nonassoc TEXT URI VARIABLE-NAME PATH) ;; Basic content tokens
-    (left STRING-DELIMITER)
-    (nonassoc EQUALS)
-    (left COMMENT-START) ;; Comments - higher precedence
-    (left LINK-START IMAGE-START) ;; Start of structured elements
-    (left LINK-END) ;; End of link text
-    (left COMMAND-START) ;; Commands
-    (left FORCE-MODIFIER) ;; Force modifier
-    (left COMMAND-END) ;; End commands
-    (left ESCAPED-TEXT) ;; Escaped text blocks
-    (left LEFT-PAREN RIGHT-PAREN) ;; Parentheses
-    (left DOLLAR) ;; Shell commands
-    (left PENDING-RESPONSE) ;; Pending responses
-    (left TERMINATOR) ;; Terminators
-    (left COLON) ;; Colons
-    (left MESSAGE-DELIMITER FAN-OUT FAN-IN SEQUENTIAL-FLOW AGENT-LOOP)) ;; Message and flow operators
+   (precs (nonassoc EOF) ;; Lowest precedence
+          (nonassoc NEWLINE)
+          (left TEXT URI VARIABLE-NAME PATH) ;; Basic content tokens
+          (left STRING-DELIMITER)
+          (left COMMENT-START) ;; Comments
+          (left LINK-START IMAGE-START) ;; Start of structured elements
+          (left LINK-END) ;; End of link text
+          (left LEFT-PAREN RIGHT-PAREN) ;; Parentheses
+          (left ESCAPED-TEXT) ;; Escaped text blocks
+          (left COMMAND-START) ;; Commands
+          (left FORCE-MODIFIER) ;; Force modifier
+          (left COMMAND-END) ;; End commands
+          (left PENDING-RESPONSE) ;; Pending responses
+          (left TERMINATOR) ;; Terminators
+          (left COLON) ;; Colons
+          (right EQUALS) ;; Assignment has higher precedence and right associativity
+          (left PIPE-OP SOFT-PIPE-OP) ;; Pipe operators
+          (right DOLLAR) ;; Shell commands and tools - right associative
+          (left MESSAGE-DELIMITER
+                FAN-OUT
+                FAN-IN
+                SEQUENTIAL-FLOW
+                AGENT-LOOP)) ;; Message and flow operators - highest
    (src-pos)
    (error
     (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
@@ -712,8 +718,431 @@
     (comment [(COMMENT-START TEXT) (comment $2)] [(COMMENT-START) (comment "")]))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; Tool Command Parsing Helpers
+;; Enhanced Tool Command Parsing Helpers
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; @function{parse-enhanced-tool-command}
+;; @description{Parse enhanced tool commands with assignment}
+;; @param[left-text]{string?} Left side text (may be assignment)
+;; @param[tool-text]{string?} Tool specification text
+;; @param[args-text]{string?} Arguments text
+;; @returns{(or/c tool-command? pipe-expression? variable-reference?)} Parsed command
+(define (parse-enhanced-tool-command left-text tool-text args-text)
+  ;; Check for scoped assignment: "global var" = @tool:op
+  (define scoped-match
+    (regexp-match #rx"^(global|session|agent|local)\\s+([a-zA-Z][a-zA-Z0-9_.-]*)$" left-text))
+  ;; Check for simple assignment: "var" = @tool:op
+  (define simple-match (regexp-match #rx"^([a-zA-Z][a-zA-Z0-9_.-]*)$" left-text))
+
+  (cond
+    [scoped-match
+     (let ([scope (string->symbol (second scoped-match))]
+           [var-name (third scoped-match)])
+       (define cmd (parse-single-enhanced-tool-command tool-text args-text))
+       (set-tool-command-assignment! cmd var-name scope))]
+    [simple-match
+     (let ([var-name (second simple-match)])
+       (define cmd (parse-single-enhanced-tool-command tool-text args-text))
+       (set-tool-command-assignment! cmd var-name 'local))]
+    [else (error 'parse-enhanced-tool-command "Invalid assignment syntax: ~a" left-text)]))
+
+;; @function{parse-tool-or-pipe}
+;; @description{Parse tool command or pipe expression}
+;; @param[tool-text]{string?} Tool specification or pipe expression
+;; @param[args-text]{string?} Arguments text
+;; @returns{(or/c tool-command? pipe-expression? variable-reference?)} Parsed command
+(define (parse-tool-or-pipe tool-text args-text)
+  (cond
+    ;; Check for variable reference: @{variable}
+    [(regexp-match #rx"^@\\{([a-zA-Z][a-zA-Z0-9_.-]+)\\}$" tool-text)
+     =>
+     (lambda (match) (variable-reference (second match) 'local))]
+
+    ;; Check for pipe expression: contains |> or ||>
+    [(or (string-contains? tool-text "|>") (string-contains? tool-text "||>"))
+     (parse-pipe-expression-text (string-append tool-text " " args-text))]
+
+    ;; Regular tool command
+    [else (parse-single-enhanced-tool-command tool-text args-text)]))
+
+;; @function{parse-single-enhanced-tool-command}
+;; @description{Parse a single tool command with enhanced features}
+;; @param[tool-text]{string?} Tool specification text
+;; @param[args-text]{string?} Arguments text
+;; @returns{tool-command?} Parsed tool command
+(define (parse-single-enhanced-tool-command tool-text args-text)
+  ;; Check for versioned tool: @tool:operation@1.2.3
+  (define versioned-match
+    (regexp-match
+     #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)@([0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9-]+)?)$"
+     tool-text))
+  ;; Check for regular tool: @tool:operation
+  (define tool-match
+    (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" tool-text))
+
+  (cond
+    [versioned-match
+     (let ([tool-name (second versioned-match)]
+           [operation (third versioned-match)]
+           [version (fourth versioned-match)])
+       (define parsed-args (parse-enhanced-args args-text))
+       (tool-command tool-name
+                     operation
+                     (first parsed-args)
+                     (hash-set (second parsed-args) 'version version)
+                     #f
+                     #f
+                     #f))]
+    [tool-match
+     (let ([tool-name (second tool-match)]
+           [operation (third tool-match)])
+       (define parsed-args (parse-enhanced-args args-text))
+       (tool-command tool-name operation (first parsed-args) (second parsed-args) #f #f #f))]
+    [else (error 'parse-single-enhanced-tool-command "Invalid tool specification: ~a" tool-text)]))
+
+;; @function{parse-enhanced-args}
+;; @description{Parse arguments with enhanced variable substitution}
+;; @param[args-text]{string?} Arguments text string
+;; @returns{(list list? hash?)} List containing args and flags
+(define (parse-enhanced-args args-text)
+  (if (string=? args-text "")
+      (list '() (hash))
+      (let ([tokens (string-split args-text)]) (separate-enhanced-args-and-flags tokens))))
+
+;; @function{separate-enhanced-args-and-flags}
+;; @description{Separate arguments and flags with variable substitution support}
+;; @param[tokens]{list?} List of token strings
+;; @returns{(list list? hash?)} List containing args and flags
+(define (separate-enhanced-args-and-flags tokens)
+  (define args '())
+  (define flags (make-hash))
+
+  (for ([token tokens])
+    (cond
+      [(string-starts-with? token "--")
+       (define flag-match (regexp-match #rx"^--([^=]+)(?:=(.+))?$" token))
+       (if flag-match
+           (let ([key (string->symbol (second flag-match))]
+                 [value (or (third flag-match) #t)])
+             ;; Process variable substitution in flag values
+             (define processed-value
+               (if (string? value)
+                   (process-variable-substitution value)
+                   value))
+             (hash-set! flags key processed-value))
+           (hash-set! flags 'unknown token))]
+      [else
+       ;; Process variable substitution in arguments
+       (define processed-arg (process-variable-substitution token))
+       (set! args (append args (list processed-arg)))]))
+
+  (list args flags))
+
+;; @function{process-variable-substitution}
+;; @description{Process @{variable} substitution markers}
+;; @param[text]{string?} Text that may contain variable substitutions
+;; @returns{string?} Text with substitution markers
+(define (process-variable-substitution text)
+  ;; Mark @{variable} patterns for later substitution by the interpreter
+  (regexp-replace* #rx"@\\{([a-zA-Z][a-zA-Z0-9_.-]+)\\}" text "VAR_SUBST:\\1"))
+
+;; @function{parse-pipe-expression-text}
+;; @description{Parse pipe expression from text}
+;; @param[pipe-text]{string?} Full pipe expression text
+;; @returns{pipe-expression?} Parsed pipe expression
+(define (parse-pipe-expression-text pipe-text)
+  ;; Split on pipe operators, preserving operator type
+  (define pipe-parts (split-pipe-expression pipe-text))
+  (define commands (map parse-pipe-part pipe-parts))
+  (pipe-expression commands #f #f))
+
+;; @function{split-pipe-expression}
+;; @description{Split pipe expression text into components}
+;; @param[text]{string?} Pipe expression text
+;; @returns{list?} List of pipe components
+(define (split-pipe-expression text)
+  ;; For now, simple split on |> (can be enhanced for ||> later)
+  (string-split text "|>"))
+
+;; @function{parse-pipe-part}
+;; @description{Parse individual part of pipe expression}
+;; @param[part-text]{string?} Individual pipe part text
+;; @returns{tool-command?} Parsed tool command
+(define (parse-pipe-part part-text)
+  (define trimmed (string-trim part-text))
+  ;; Split on $ to separate tool from args
+  (define dollar-match (regexp-match-positions #rx"\\$" trimmed))
+  (if dollar-match
+      (let* ([dollar-pos (caar dollar-match)]
+             [tool-part (string-trim (substring trimmed 0 dollar-pos))]
+             [args-part (string-trim (substring trimmed (+ dollar-pos 1)))])
+        (parse-single-enhanced-tool-command tool-part args-part))
+      (parse-single-enhanced-tool-command trimmed "")))
+
+;; @function{set-tool-command-assignment!}
+;; @description{Set assignment information on a tool command}
+;; @param[cmd]{tool-command?} Tool command to modify
+;; @param[var-name]{string?} Variable name
+;; @param[scope]{symbol?} Variable scope
+;; @returns{tool-command?} Modified tool command
+(define (set-tool-command-assignment! cmd var-name scope)
+  (tool-command (tool-command-tool-name cmd)
+                (tool-command-operation cmd)
+                (tool-command-arguments cmd)
+                (tool-command-flags cmd)
+                var-name
+                scope
+                (tool-command-pipe-input-type cmd)))
+
+;; Helper function to check if string contains substring
+(define (string-contains? str substr)
+  (and (regexp-match (regexp-quote substr) str) #t))
+
+;; @function{is-tool-command?}
+;; @description{Check if text looks like a tool command}
+;; @param[text]{string?} Text to check
+;; @returns{boolean?} True if it matches tool command pattern
+(define (is-tool-command? text)
+  (regexp-match #rx"^@[a-zA-Z][a-zA-Z0-9_-]*:[a-zA-Z][a-zA-Z0-9_-]*(?:@[0-9]+\\.[0-9]+\\.[0-9]+)?$"
+                text))
+
+;; @function{is-variable-name?}
+;; @description{Check if text looks like a variable name}
+;; @param[text]{string?} Text to check
+;; @returns{boolean?} True if it matches variable name pattern
+(define (is-variable-name? text)
+  (regexp-match #rx"^[a-zA-Z][a-zA-Z0-9_.-]*$" text))
+
+;; @function{parse-enhanced-tool-or-shell}
+;; @description{Parse enhanced tool command or fall back to shell parsing}
+;; @param[text]{string?} The command text
+;; @param[args-text]{string?} Arguments text
+;; @returns{(or/c tool-command? pipe-expression? variable-reference? shell-command?)} Parsed command
+(define (parse-enhanced-tool-or-shell text args-text)
+  (cond
+    ;; Check for tool assignment: "var = @tool:op"
+    [(regexp-match
+      #rx"^([a-zA-Z][a-zA-Z0-9_.-]*)\\s*=\\s*(@[a-zA-Z][a-zA-Z0-9_-]*:[a-zA-Z][a-zA-Z0-9_-]*(?:@[0-9]+\\.[0-9]+\\.[0-9]+)?)$"
+      text)
+     =>
+     (lambda (match)
+       (define var-name (second match))
+       (define tool-text (third match))
+       (define cmd (parse-single-enhanced-tool-command tool-text args-text))
+       (set-tool-command-assignment! cmd var-name 'local))]
+
+    ;; Check for scoped assignment: "scope var = @tool:op"
+    [(regexp-match
+      #rx"^(global|session|agent|local)\\s+([a-zA-Z][a-zA-Z0-9_.-]*)\\s*=\\s*(@[a-zA-Z][a-zA-Z0-9_-]*:[a-zA-Z][a-zA-Z0-9_-]*(?:@[0-9]+\\.[0-9]+\\.[0-9]+)?)$"
+      text)
+     =>
+     (lambda (match)
+       (define scope (string->symbol (second match)))
+       (define var-name (third match))
+       (define tool-text (fourth match))
+       (define cmd (parse-single-enhanced-tool-command tool-text args-text))
+       (set-tool-command-assignment! cmd var-name scope))]
+
+    ;; Check for tool command or pipe
+    [(is-tool-command? text) (parse-tool-or-pipe text args-text)]
+
+    ;; Fall back to shell command
+    [else (shell-command #f (string-append text " " args-text))]))
+
+;; @function{parse-tool-command-from-tokens}
+;; @description{Parse a tool command from lexer tokens}
+;; @param[tool-call-token]{string?} The TOOL-CALL token content
+;; @param[args]{list?} List of argument tokens
+;; @returns{tool-command?} Parsed tool command
+(define (parse-tool-command-from-tokens tool-call-token args)
+  (define match
+    (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" tool-call-token))
+  (if match
+      (let ([tool-name (second match)]
+            [operation (third match)])
+        (define parsed-args (separate-args-and-flags args))
+        (tool-command tool-name operation (first parsed-args) (second parsed-args) #f #f #f))
+      (error 'parse-tool-command-from-tokens "Invalid tool call: ~a" tool-call-token)))
+
+;; @function{parse-versioned-tool-command-from-tokens}
+;; @description{Parse a versioned tool command from lexer tokens}
+;; @param[versioned-tool-token]{string?} The VERSIONED-TOOL-CALL token content
+;; @param[args]{list?} List of argument tokens
+;; @returns{tool-command?} Parsed versioned tool command
+(define (parse-versioned-tool-command-from-tokens versioned-tool-token args)
+  (define match
+    (regexp-match
+     #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)@([0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9-]+)?)$"
+     versioned-tool-token))
+  (if match
+      (let ([tool-name (second match)]
+            [operation (third match)]
+            [version (fourth match)])
+        (define parsed-args (separate-args-and-flags args))
+        (tool-command tool-name
+                      operation
+                      (first parsed-args)
+                      (hash-set (second parsed-args) 'version version)
+                      #f
+                      #f
+                      #f))
+      (error 'parse-versioned-tool-command-from-tokens
+             "Invalid versioned tool call: ~a"
+             versioned-tool-token)))
+
+;; @function{parse-simple-assignment-from-tokens}
+;; @description{Parse simple variable assignment from tokens}
+;; @param[assignment-token]{string?} The SIMPLE-ASSIGNMENT token
+;; @param[tool-call-token]{string?} The TOOL-CALL token
+;; @param[args]{list?} List of argument tokens
+;; @returns{tool-command?} Tool command with assignment
+(define (parse-simple-assignment-from-tokens assignment-token tool-call-token args)
+  (define assign-match (regexp-match #rx"^([a-zA-Z][a-zA-Z0-9_.-]*)\\s*=\\s*@$" assignment-token))
+  (define tool-match
+    (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" tool-call-token))
+  (if (and assign-match tool-match)
+      (let ([var-name (second assign-match)]
+            [tool-name (second tool-match)]
+            [operation (third tool-match)])
+        (define parsed-args (separate-args-and-flags args))
+        (tool-command tool-name
+                      operation
+                      (first parsed-args)
+                      (second parsed-args)
+                      var-name
+                      'local
+                      #f))
+      (error 'parse-simple-assignment-from-tokens
+             "Invalid assignment: ~a ~a"
+             assignment-token
+             tool-call-token)))
+
+;; @function{parse-scoped-assignment-from-tokens}
+;; @description{Parse scoped variable assignment from tokens}
+;; @param[scoped-assignment-token]{string?} The SCOPED-ASSIGNMENT token
+;; @param[tool-call-token]{string?} The TOOL-CALL token
+;; @param[args]{list?} List of argument tokens
+;; @returns{tool-command?} Tool command with scoped assignment
+(define (parse-scoped-assignment-from-tokens scoped-assignment-token tool-call-token args)
+  (define assign-match
+    (regexp-match #rx"^(global|session|agent|local)\\s+([a-zA-Z][a-zA-Z0-9_.-]*)\\s*=\\s*@$"
+                  scoped-assignment-token))
+  (define tool-match
+    (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" tool-call-token))
+  (if (and assign-match tool-match)
+      (let ([scope (string->symbol (second assign-match))]
+            [var-name (third assign-match)]
+            [tool-name (second tool-match)]
+            [operation (third tool-match)])
+        (define parsed-args (separate-args-and-flags args))
+        (tool-command tool-name operation (first parsed-args) (second parsed-args) var-name scope #f))
+      (error 'parse-scoped-assignment-from-tokens
+             "Invalid scoped assignment: ~a ~a"
+             scoped-assignment-token
+             tool-call-token)))
+
+;; @function{parse-variable-reference-from-token}
+;; @description{Parse variable reference from token}
+;; @param[var-subst-token]{string?} The VAR-SUBSTITUTION token
+;; @returns{variable-reference?} Parsed variable reference
+(define (parse-variable-reference-from-token var-subst-token)
+  (define match (regexp-match #rx"^@\\{([a-zA-Z][a-zA-Z0-9_.-]+)\\}$" var-subst-token))
+  (if match
+      (variable-reference (second match) 'local)
+      (error 'parse-variable-reference-from-token "Invalid variable reference: ~a" var-subst-token)))
+
+;; @function{parse-pipe-expression-from-tokens}
+;; @description{Parse pipe expression from tokens}
+;; @param[left-cmd]{tool-command?} Left side tool command
+;; @param[pipe-op]{symbol?} Pipe operator type (regular or soft)
+;; @param[right-cmd]{tool-command?} Right side tool command
+;; @returns{pipe-expression?} Parsed pipe expression
+(define (parse-pipe-expression-from-tokens left-cmd pipe-op right-cmd)
+  (pipe-expression (list left-cmd right-cmd) #f #f))
+
+;; @function{parse-extended-pipe-expression}
+;; @description{Parse extended pipe expression (chaining)}{pipe-expr}{pipe-expression?} Existing pipe expression
+;; @param[pipe-op]{symbol?} Pipe operator type
+;; @param[right-cmd]{tool-command?} Right side tool command to add
+;; @returns{pipe-expression?} Extended pipe expression
+(define (parse-extended-pipe-expression pipe-expr pipe-op right-cmd)
+  (define existing-commands (pipe-expression-commands pipe-expr))
+  (pipe-expression (append existing-commands (list right-cmd)) #f #f))
+
+;; @function{separate-args-and-flags}
+;; @description{Separate arguments and flags from token list}
+;; @param[tokens]{list?} List of argument/flag tokens
+;; @returns{(list list? hash?)} List containing args list and flags hash
+(define (separate-args-and-flags tokens)
+  (define args '())
+  (define flags (make-hash))
+
+  (for ([token tokens])
+    (cond
+      [(string-starts-with? token "--")
+       (define flag-match (regexp-match #rx"^--([^=]+)(?:=(.+))?$" token))
+       (if flag-match
+           (let ([key (string->symbol (second flag-match))]
+                 [value (or (third flag-match) #t)])
+             (hash-set! flags key value))
+           (hash-set! flags 'unknown token))]
+      [else (set! args (append args (list token)))]))
+
+  (list args flags))
+
+;; Helper functions for versioned assignments (similar patterns)
+(define (parse-simple-assignment-versioned-from-tokens assignment-token versioned-tool-token args)
+  (define assign-match (regexp-match #rx"^([a-zA-Z][a-zA-Z0-9_.-]*)\\s*=\\s*@$" assignment-token))
+  (define tool-match
+    (regexp-match
+     #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)@([0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9-]+)?)$"
+     versioned-tool-token))
+  (if (and assign-match tool-match)
+      (let ([var-name (second assign-match)]
+            [tool-name (second tool-match)]
+            [operation (third tool-match)]
+            [version (fourth tool-match)])
+        (define parsed-args (separate-args-and-flags args))
+        (tool-command tool-name
+                      operation
+                      (first parsed-args)
+                      (hash-set (second parsed-args) 'version version)
+                      var-name
+                      'local
+                      #f))
+      (error 'parse-simple-assignment-versioned-from-tokens
+             "Invalid versioned assignment: ~a ~a"
+             assignment-token
+             versioned-tool-token)))
+
+(define (parse-scoped-assignment-versioned-from-tokens scoped-assignment-token
+                                                       versioned-tool-token
+                                                       args)
+  (define assign-match
+    (regexp-match #rx"^(global|session|agent|local)\\s+([a-zA-Z][a-zA-Z0-9_.-]*)\\s*=\\s*@$"
+                  scoped-assignment-token))
+  (define tool-match
+    (regexp-match
+     #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)@([0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9-]+)?)$"
+     versioned-tool-token))
+  (if (and assign-match tool-match)
+      (let ([scope (string->symbol (second assign-match))]
+            [var-name (third assign-match)]
+            [tool-name (second tool-match)]
+            [operation (third tool-match)]
+            [version (fourth tool-match)])
+        (define parsed-args (separate-args-and-flags args))
+        (tool-command tool-name
+                      operation
+                      (first parsed-args)
+                      (hash-set (second parsed-args) 'version version)
+                      var-name
+                      scope
+                      #f))
+      (error 'parse-scoped-assignment-versioned-from-tokens
+             "Invalid scoped versioned assignment: ~a ~a"
+             scoped-assignment-token
+             versioned-tool-token)))
 
 ;; Helper function for string prefix checking
 (define (string-starts-with? str prefix)

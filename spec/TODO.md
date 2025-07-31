@@ -176,6 +176,14 @@
 - [ ] Context window optimization reducing token usage by 30%
 - [ ] Real-time streaming for all operations
 
+## 📋 Minor Gaps for Future Iterations
+
+1. **Resource monitoring** - memory/CPU usage tracking during execution
+2. **Tool metrics** - execution time, success rates, performance data  
+3. **Interactive wizards** - step-by-step tool configuration
+4. **Tool marketplace** - sharing and discovery of custom tools
+5. **Hot reloading** - updating tools without restart
+
 ## Notes
 
 - **Existing Strengths**: The `$` + `eval!` system is already more flexible than most AI agent tools

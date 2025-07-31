@@ -163,10 +163,10 @@
                  [(:: "@{" (:+ identifier-char) "}") (token-TEXT lexeme)]
                  ;; Regular flags: --key=value or --flag
                  [(:: "--" (:+ identifier-char) (:? (:: "=" (:* (:~ whitespace-char)))))
-                 (token-TEXT lexeme)]
+                  (token-TEXT lexeme)]
                  ;; --- Value Tokens ---
                  ;; Variable name (must come AFTER tool command pattern)
-                  [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
+                 [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
                  [uri (token-URI lexeme)]
                  [relative-path-with-prefix (token-PATH lexeme)]
                  [absolute-path (token-PATH lexeme)]
@@ -209,11 +209,6 @@
     [(DOLLAR) "$"]
     [(PIPE-OP) "|>"]
     [(SOFT-PIPE-OP) "||>"]
-    [(TOOL-COMMAND) (format "@~a:~a" (car token-data) (cdr token-data))]
-    [(VERSIONED-TOOL-COMMAND)
-     (format "@~a:~a@~a" (first token-data) (second token-data) (third token-data))]
-    [(VARIABLE-REF) (format "@~a" token-data)]
-    [(VAR-SUBST) (format "@{~a}" token-data)]
     [(FLAG) token-data]
     [(SCOPE-KEYWORD) token-data]
     [(STRING-DELIMITER) "\""]

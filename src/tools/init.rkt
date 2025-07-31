@@ -10,6 +10,7 @@
 |#
 
 (provide (contract-out [initialize-tools-system! (-> void?)]
+                       [initialize-tools-with-context! (-> string? any/c void?)]
                        [execute-tool-command (-> tool-command? any/c tool-result?)]
                        [tool-system-ready? (-> boolean?)]))
 
@@ -23,6 +24,7 @@
          "non-monotonic.rkt"
          "agent-knowledge.rkt"
          "explanations.rkt"
+         "custom-tools.rkt"
          "../parser/ast.rkt"
          "../interpreter/environment.rkt")
 
@@ -57,6 +59,22 @@
 
   (set! tools-system-initialized? #t)
   (log-info "Tools system initialized successfully"))
+
+;; @function{initialize-tools-with-context!}
+;; @description{Initialize tools system and parse custom tools from context}
+;; @param[context-content]{string?} Context message content that may contain tool definitions
+;; @param[env]{environment?} Environment for tool registration
+;; @returns{void?} Initializes tools including custom ones
+;; @example{(initialize-tools-with-context! context-text env)}
+(define (initialize-tools-with-context! context-content env)
+  ;; First initialize the base tools system
+  (initialize-tools-system!)
+
+  ;; Parse and register custom tools from context
+  (define custom-tools (parse-custom-tools-from-context context-content))
+  (when (not (null? custom-tools))
+    (log-info "Found ~a custom tools in context" (length custom-tools))
+    (register-custom-tools! custom-tools env)))
 
 (define (tool-system-ready?)
   "Check if the tools system is ready for use."
