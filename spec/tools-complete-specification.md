@@ -2059,6 +2059,222 @@ llm-md tool verify my-tool-1.0.0.tar.gz --trust-store=~/.llm-md/trusted-keys/
     (load-tool-for-agent agent-id tool-path)))
 ```
 
+## LLM-MD Tools vs MCP Tools
+
+### Architecture Comparison
+
+| Aspect | LLM-MD Tools | MCP Tools |
+|--------|--------------|-----------|
+| **Execution** | Local scripts/binaries | Remote JSON-RPC servers |
+| **Latency** | ~1-10ms (local exec) | ~50-200ms (network + RPC) |
+| **Installation** | Package files to disk | Server setup + configuration |
+| **Lifecycle** | Managed by LLM-MD | Separate server processes |
+| **Distribution** | Archives/packages | Docker/services |
+| **Security** | File permissions + sandbox | Network isolation |
+
+### Performance Benefits
+
+**LLM-MD Tools (Local Execution):**
+```markdown
+{{@file:read $ "large-file.txt"}}  
+<!-- ~2ms - direct file system access -->
+
+{{@search:text $ "pattern" |> @extract:field $ "line" |> @format:json $}}
+<!-- ~5ms - pipe chain executes locally with native data types -->
+```
+
+**MCP Tools (Network RPC):**
+```markdown
+{{@mcp-file:read $ "large-file.txt"}}  
+<!-- ~80ms - JSON-RPC call + file transfer over network -->
+
+{{@mcp-search:text $ "pattern" |> @mcp-extract:field $ "line"}}
+<!-- ~160ms - multiple RPC calls, serialize/deserialize between each step -->
+```
+
+### When to Use Each
+
+**LLM-MD Tools (Recommended for):**
+- ✅ **File operations** (read, write, search)
+- ✅ **Local development tools** (git, build, test)
+- ✅ **Text processing pipelines** 
+- ✅ **Quick utilities** (format, validate, transform)
+- ✅ **High-frequency operations**
+
+**MCP Tools (Better for):**
+- ✅ **External services** (APIs, databases, cloud)
+- ✅ **Long-running processes** (monitoring, indexing)
+- ✅ **Cross-language integration** (Python ML models, etc.)
+- ✅ **Shared enterprise tools** (multiple teams)
+- ✅ **Security-sensitive operations** (requiring network isolation)
+
+### Hybrid Approach Examples
+
+#### Example 1: Code Review Workflow
+
+```markdown
+<!-- FAST: Local git operations (~5ms total) -->
+{{changes = @git:diff $ "HEAD~1..HEAD" --name-only}}
+{{modified_files = @file:filter $ "@{changes}" --exists --type=source}}
+
+<!-- FAST: Local file analysis (~15ms total) -->
+{{content = @file:read $ "@{modified_files}" --batch}}
+{{metrics = @code:analyze $ "@{content}" --complexity --security --style}}
+
+<!-- SLOWER: External AI review via MCP (~2000ms) -->
+{{ai_review = @mcp-openai:code-review $ "@{content}" 
+                --context="@{metrics}" 
+                --model=gpt-4 
+                --focus=security,performance}}
+
+<!-- FAST: Local report generation (~8ms) -->
+{{report = @template:render $ "code-review" 
+             --changes="@{changes}"
+             --metrics="@{metrics}" 
+             --ai_feedback="@{ai_review}"}}
+
+<!-- SLOWER: External notification via MCP (~150ms) -->
+{{@mcp-slack:notify $ "@{report}" --channel=#code-review}}
+```
+
+**Performance Breakdown:**
+- Local operations: ~30ms total
+- MCP operations: ~2150ms total  
+- **Total time: ~2.2 seconds** (vs ~15+ seconds if everything was MCP)
+
+#### Example 2: Documentation Generation Pipeline
+
+```markdown
+<!-- FAST: Local codebase scanning (~25ms) -->
+{{rust_files = @file:find $ "src/" --pattern="*.rs" --recursive}}
+{{functions = @rust:extract-functions $ "@{rust_files}" --with-docs --public-only}}
+{{modules = @rust:extract-modules $ "@{rust_files}" --hierarchy}}
+
+<!-- FAST: Local git history (~10ms) -->
+{{recent_changes = @git:log $ "--since=1 month" --format=json}}
+{{changed_functions = @git:blame $ "@{functions}" --recently-modified}}
+
+<!-- SLOWER: AI documentation enhancement via MCP (~3000ms) -->
+{{enhanced_docs = @mcp-claude:enhance-docs $ "@{functions}"
+                    --context="@{modules}"
+                    --style=technical
+                    --add-examples=true}}
+
+<!-- SLOWER: External API reference check via MCP (~800ms) -->
+{{api_compat = @mcp-crates-io:check-compatibility $ "@{functions}" 
+                 --version=latest}}
+
+<!-- FAST: Local documentation generation (~50ms) -->
+{{docs = @docs:generate $ --functions="@{enhanced_docs}" 
+                          --modules="@{modules}"
+                          --changes="@{recent_changes}"
+                          --compatibility="@{api_compat}"}}
+
+{{@file:write $ "target/docs/README.md" "@{docs}"}}
+```
+
+#### Example 3: CI/CD Pipeline with External Services
+
+```markdown
+<!-- FAST: Local build and test (~2000ms, but unavoidable) -->
+{{build_result = @cargo:build $ --release --verbose}}
+{{test_result = @cargo:test $ --all --coverage}}
+
+<!-- FAST: Local artifact collection (~15ms) -->
+{{artifacts = @file:find $ "target/release/" --pattern="*" --type=file}}
+{{coverage = @coverage:parse $ "@{test_result}" --format=lcov}}
+
+<!-- SLOWER: External security scan via MCP (~5000ms) -->
+{{security_scan = @mcp-snyk:scan $ "@{artifacts}" --severity=high}}
+
+<!-- SLOWER: External deployment via MCP (~10000ms) -->
+{{deploy_result = @mcp-aws:deploy $ "@{artifacts}"
+                    --environment=staging
+                    --health-check=true
+                    --rollback-on-failure=true}}
+
+<!-- SLOWER: External monitoring setup via MCP (~500ms) -->
+{{monitoring = @mcp-datadog:setup-alerts $ 
+                 --service="@{deploy_result.service_name}"
+                 --environment=staging}}
+
+<!-- FAST: Local report generation (~20ms) -->
+{{pipeline_report = @template:render $ "ci-report"
+                      --build="@{build_result}"
+                      --tests="@{test_result}" 
+                      --security="@{security_scan}"
+                      --deployment="@{deploy_result}"}}
+
+<!-- SLOWER: External notifications (~300ms) -->
+{{@mcp-teams:notify $ "@{pipeline_report}" --channel=deployments}}
+```
+
+#### Example 4: Real-time Development Assistant
+
+```markdown
+<!-- User types: "analyze this function for bugs" -->
+
+<!-- FAST: Local context gathering (~5ms) -->
+{{current_file = @editor:get-current-file $}}
+{{cursor_function = @code:get-function-at-cursor $ "@{current_file}"}}
+{{related_files = @code:find-dependencies $ "@{cursor_function}"}}
+
+<!-- FAST: Local static analysis (~20ms) -->
+{{syntax_check = @rust:check $ "@{current_file}" --json}}
+{{lint_results = @clippy:run $ "@{current_file}" --pedantic}}
+
+<!-- SLOWER: External AI analysis via MCP (~1500ms) -->
+{{bug_analysis = @mcp-anthropic:analyze-code $ "@{cursor_function}"
+                   --context="@{related_files}"
+                   --focus=bugs,edge-cases
+                   --model=claude-3.5-sonnet}}
+
+<!-- FAST: Local suggestions integration (~5ms) -->
+{{suggestions = @editor:format-suggestions $ "@{bug_analysis}" 
+                  --with-fixes=true
+                  --inline=true}}
+
+{{@editor:show-suggestions $ "@{suggestions}"}}
+```
+
+**Key Benefits of Hybrid Approach:**
+
+1. **Speed Where It Matters**: File ops, git, local analysis stay fast
+2. **Power When Needed**: AI, external APIs, cloud services via MCP  
+3. **Optimal Resource Usage**: No network calls for local operations
+4. **Best of Both Worlds**: Fast feedback + powerful external processing
+5. **Graceful Degradation**: Local tools work offline, MCP tools can timeout gracefully
+
+```markdown
+<!-- Error handling with fallbacks -->
+{{ai_review = @mcp-openai:code-review $ "@{content}" --timeout=5s
+              ||> @local-analyzer:review $ "@{content}" --fast-mode}}
+<!-- Falls back to local analysis if AI service is slow/unavailable -->
+```
+
+### Implementation: Direct vs RPC Execution
+
+**LLM-MD Tools - Direct Execution:**
+```racket
+(define (execute-local-tool tool-name operation args flags env)
+  ;; Direct subprocess execution - minimal overhead
+  (define tool-path (resolve-local-tool-path tool-name))
+  (define command (build-command tool-path operation args flags))
+  
+  ;; ~1-5ms execution time
+  (subprocess-execute command #:capture-output #t))
+```
+
+**MCP Tools - RPC Protocol:**
+```racket
+(define (execute-mcp-tool tool-name operation args flags env)
+  ;; JSON-RPC over network - higher latency
+  (define rpc-request (build-rpc-request tool-name operation args flags))
+  
+  ;; ~50-200ms including network + processing
+  (http-post mcp-server-url rpc-request))
+```
+
 ## Conclusion
 
 This enhanced specification provides a comprehensive, production-ready tools system for LLM-MD with:
