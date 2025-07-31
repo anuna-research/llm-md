@@ -6,6 +6,7 @@
 
 # Compiled racket bytecode
 compiled/
+coverage/
 *.zogg
 
 # Dependency tracking files
