@@ -10,20 +10,21 @@
 |#
 
 (provide (contract-out [execute-pipe-expression (-> pipe-expression? any/c tool-result?)]
-[execute-pipe-chain (-> (listof tool-command?) any/c tool-result?)]
-[execute-tool-command-with-input (-> tool-command? any/c any/c tool-result?)]
-[process-input-positioning (-> (listof string?) any/c (listof string?))]
-[serialize-for-pipe (-> any/c string?)]
-[type-compatible? (-> symbol? (listof symbol?) boolean?)]
-[validate-pipe-chain (-> (listof tool-command?) void?)]
-[substitute-variables-in-args (-> (listof string?) any/c (listof string?))]))
+                       [execute-pipe-chain (-> (listof tool-command?) any/c tool-result?)]
+                       [execute-tool-command-with-input (-> tool-command? any/c any/c tool-result?)]
+                       [process-input-positioning (-> (listof string?) any/c (listof string?))]
+                       [serialize-for-pipe (-> any/c string?)]
+                       [type-compatible? (-> symbol? (listof symbol?) boolean?)]
+                       [validate-pipe-chain (-> (listof tool-command?) void?)]
+                       [substitute-variables-in-args (-> (listof string?) any/c (listof string?))]))
 
 (require racket/contract
          racket/logging
          racket/string
          json
          "../parser/ast.rkt"
-         "registry.rkt")
+         "registry.rkt"
+         "../interpreter/environment.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Type System for Pipes
@@ -77,7 +78,7 @@
 
   ;; Assign result if target variable specified
   (when target-var
-    (set-variable-scoped! target-var (tool-result-data final-result) scope env))
+    (set-scoped-variable! target-var (tool-result-data final-result) scope env))
 
   final-result)
 
@@ -277,10 +278,39 @@
   "Substitute variables in tool arguments."
   (map (lambda (arg) (substitute-string-variables arg env)) args))
 
-; substitute-string-variables is now provided by variables.rkt
+;; @function{substitute-string-variables}
+;; @description{Substitute variable references in a string with their values}
+;; @param[str]{string?} String potentially containing variable references
+;; @param[env]{any/c} Environment containing variable values
+;; @returns{string?} String with variables substituted
+;; @example{(substitute-string-variables "Hello $var" env)}
+(define (substitute-string-variables str env)
+  "Substitute variable references in a string."
+  (define result str)
 
-;; Import variable system
-(require "variables.rkt")
+  ;; Simple variable substitution for $var patterns
+  (define var-regex #rx"\\$([a-zA-Z_][a-zA-Z0-9_]*)")
+  (set! result
+        (regexp-replace* var-regex
+                         result
+                         (lambda (match var-name)
+                           (define value (lookup-variable var-name env))
+                           (if value
+                               (format "~a" value)
+                               match)))) ; Keep original if variable not found
+
+  ;; Handle ${var} patterns
+  (define brace-var-regex #rx"\\$\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}")
+  (set! result
+        (regexp-replace* brace-var-regex
+                         result
+                         (lambda (match var-name)
+                           (define value (lookup-variable var-name env))
+                           (if value
+                               (format "~a" value)
+                               match)))) ; Keep original if variable not found
+
+  result)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tests
