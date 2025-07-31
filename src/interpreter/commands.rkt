@@ -15,7 +15,9 @@
          "../mcp/mcp.rkt"
          "../tools/sandbox.rkt"
          "../tools/shell-session.rkt"
-         "../tools/file-utils.rkt")
+         "../tools/file-utils.rkt"
+         "../tools/init.rkt"
+         "../tools/pipe-engine.rkt")
 
 (provide (contract-out [interpret-command (-> any/c boolean? environment? any/c)]
                        [interpret-expression (-> any/c environment? any/c)]
@@ -85,6 +87,59 @@
         file-content]
 
        [else (error 'interpret-command "Undefined variable: ~a" var-id)])]
+
+       ;; Handle tool commands
+    [(? tool-command? tc)
+     (log-debug "Executing tool command: ~a:~a" 
+                (tool-command-tool-name tc) 
+                (tool-command-operation tc))
+     
+     ;; Initialize tools system if not ready
+     (unless (tool-system-ready?)
+       (initialize-tools-system!))
+     
+     ;; Variable scopes are handled by the environment system
+     
+     ;; Execute the tool command
+     (define result (execute-tool-command tc env))
+     
+     ;; Handle variable assignment if specified
+     (when (tool-command-target-variable tc)
+     (define var-name (tool-command-target-variable tc))
+     (define scope (or (tool-command-scope tc) 'local))
+     (if (eq? scope 'local)
+            ;; Use regular environment variable for local scope
+            (set-variable! var-name (tool-result-data result) env)
+            ;; Use scoped variable for other scopes
+            (set-scoped-variable! var-name (tool-result-data result) scope env)))
+     
+     ;; Return result data or formatted output
+     (if (tool-result-success? result)
+         (tool-result-data result)
+         (error 'tool-command "Tool execution failed: ~a" (tool-result-message result)))]
+
+
+
+    ;; Handle variable references
+    [(? variable-reference? vr)
+     (log-debug "Looking up variable reference: ~a" (variable-reference-name vr))
+     
+     ;; Look up variable using scoped lookup if scope is specified
+     (define var-name (variable-reference-name vr))
+     (define scope (or (variable-reference-scope vr) 'local))
+     (define value (if (eq? scope 'local)
+                       ;; Use regular environment lookup for local scope
+                       (lookup-variable var-name env)
+                       ;; Use scoped lookup for other scopes
+                       (lookup-scoped-variable var-name scope env)))
+     (if value
+         value
+         (error 'variable-reference "Undefined variable: ~a" var-name))]
+
+         ;; Handle pipe expressions
+    [(? pipe-expression? pe)
+     (log-debug "Executing pipe expression with ~a commands" (length (pipe-expression-commands pe)))
+     (interpret-pipe-expression pe env)]
 
     [(? session-command? sc)
      ;; Handle session command
@@ -277,6 +332,55 @@
 
   (with-handlers ([exn:fail? (λ (e) (error 'convert-to-number "Cannot convert to number: ~a" val))])
     (try-convert val)))
+
+;; @function{interpret-pipe-expression}
+;; @description{Execute a pipe expression by chaining tool commands}
+;; @param[pipe-expr]{pipe-expression?} The pipe expression to execute
+;; @param[env]{environment?} The current environment
+;; @returns{any/c} Result from the final command in the pipe chain
+(define (interpret-pipe-expression pipe-expr env)
+  (define commands (pipe-expression-commands pipe-expr))
+  (define target-var (pipe-expression-target-variable pipe-expr))
+  (define scope (pipe-expression-scope pipe-expr))
+  
+  ;; Execute the first command to get initial data
+  (define first-command (first commands))
+  (define rest-commands (rest commands))
+  
+  (log-debug "Starting pipe with first command: ~a:~a" 
+             (tool-command-tool-name first-command)
+             (tool-command-operation first-command))
+  
+  ;; Execute first command
+  (define current-result (interpret-command (llm-md-command #f first-command) #f env))
+  
+  ;; Pipe through remaining commands
+  (for ([cmd rest-commands])
+    (log-debug "Piping through command: ~a:~a" 
+               (tool-command-tool-name cmd)
+               (tool-command-operation cmd))
+    
+    ;; Create a new tool command with the current result as first argument
+    (define args (tool-command-arguments cmd))
+    (define piped-args (cons (format "~a" current-result) args))
+    (define piped-cmd (tool-command (tool-command-tool-name cmd)
+                                   (tool-command-operation cmd)
+                                   piped-args
+                                   (tool-command-flags cmd)
+                                   #f #f #f))
+    
+    ;; Execute the command with piped input
+    (set! current-result (interpret-command (llm-md-command #f piped-cmd) #f env)))
+  
+  ;; Assign result to variable if specified
+  (when target-var
+    (if (eq? scope 'local)
+        ;; Use regular environment variable for local scope
+        (set-variable! target-var current-result env)
+        ;; Use scoped variable for other scopes
+        (set-scoped-variable! target-var current-result scope env)))
+  
+  current-result)
 
 ;; @function read-file-content
 ;; @param value [string?] File path or string content

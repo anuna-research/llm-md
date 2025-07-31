@@ -327,6 +327,102 @@
 (struct input-statement () #:transparent)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Tools System AST Structures
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Unified tool command with assignment and pipe support
+(struct tool-command
+        ([tool-name] [operation] [arguments] [flags] [target-variable] [scope] [pipe-input-type])
+  #:guard (lambda (tool-name operation arguments flags target-variable scope pipe-input-type name)
+            (unless (string? tool-name)
+              (error 'tool-command "tool-name must be a string"))
+            (unless (string? operation)
+              (error 'tool-command "operation must be a string"))
+            (unless (and (list? arguments) (andmap string? arguments))
+              (error 'tool-command "arguments must be a list of strings"))
+            (unless (hash? flags)
+              (error 'tool-command "flags must be a hash"))
+            (unless (or (string? target-variable) (not target-variable))
+              (error 'tool-command "target-variable must be a string or #f"))
+            (unless (or (symbol? scope) (not scope))
+              (error 'tool-command "scope must be a symbol or #f"))
+            (unless (or (symbol? pipe-input-type) (not pipe-input-type))
+              (error 'tool-command "pipe-input-type must be a symbol or #f"))
+            (values tool-name operation arguments flags target-variable scope pipe-input-type))
+  #:transparent)
+
+;; Pipe expression for functional composition
+(struct pipe-expression ([commands] [target-variable] [scope])
+  #:guard (lambda (commands target-variable scope name)
+            (unless (and (list? commands) (andmap tool-command? commands) (>= (length commands) 2))
+              (error 'pipe-expression "commands must be a list of at least 2 tool-commands"))
+            (unless (or (string? target-variable) (not target-variable))
+              (error 'pipe-expression "target-variable must be a string or #f"))
+            (unless (or (symbol? scope) (not scope))
+              (error 'pipe-expression "scope must be a symbol or #f"))
+            (values commands target-variable scope))
+  #:transparent)
+
+;; Variable reference with explicit scope
+(struct variable-reference ([name] [scope])
+  #:guard (lambda (name scope struct-name)
+            (unless (string? name)
+              (error 'variable-reference "name must be a string"))
+            (unless (or (symbol? scope) (not scope))
+              (error 'variable-reference "scope must be a symbol or #f"))
+            (values name scope))
+  #:transparent)
+
+;; Custom Tool Definition (for context message tools)
+(struct custom-tool ([name] [description] [type] [safe-mode] [operations])
+  #:guard (lambda (name description type safe-mode operations name-arg)
+            (unless (string? name)
+              (error 'custom-tool "name must be a string"))
+            (unless (string? description)
+              (error 'custom-tool "description must be a string"))
+            (unless (member type '("shell" "script" "http" "template"))
+              (error 'custom-tool "type must be shell, script, http, or template"))
+            (unless (boolean? safe-mode)
+              (error 'custom-tool "safe-mode must be a boolean"))
+            (unless (hash? operations)
+              (error 'custom-tool "operations must be a hash"))
+            (values name description type safe-mode operations))
+  #:transparent)
+
+;; Custom Operation Definition
+(struct custom-operation ([command] [args] [flags] [config])
+  #:guard (lambda (command args flags config name)
+            (unless (string? command)
+              (error 'custom-operation "command must be a string"))
+            (unless (and (list? args) (andmap string? args))
+              (error 'custom-operation "args must be a list of strings"))
+            (unless (and (list? flags) (andmap string? flags))
+              (error 'custom-operation "flags must be a list of strings"))
+            (unless (hash? config)
+              (error 'custom-operation "config must be a hash"))
+            (values command args flags config))
+  #:transparent)
+
+;; Structured tool result for type safety
+(struct tool-result ([success?] [data] [message] [type] [metadata])
+  #:guard (lambda (success? data message type metadata name)
+            (unless (boolean? success?)
+              (error 'tool-result "success? must be a boolean"))
+            (unless (symbol? type)
+              (error 'tool-result "type must be a symbol"))
+            (unless (hash? metadata)
+              (error 'tool-result "metadata must be a hash"))
+            (values success? data message type metadata))
+  #:transparent)
+
+;; Tool result constructors
+(define (tool-success data type [message ""] [metadata (hash)])
+  (tool-result #t data message type metadata))
+
+(define (tool-error message [data #f] [type 'error] [metadata (hash)])
+  (tool-result #f data message type metadata))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Predicates and Helper Functions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -366,7 +462,11 @@
       (eval-command? x)
       (comment? x)
       (text-content? x)
-      (variable? x)))
+      (variable? x)
+      (tool-command? x) ; Add tool commands
+      (pipe-expression? x) ; Add pipe expressions
+      (variable-reference? x) ; Add variable references
+      (tool-result? x))) ; Add tool results
 
 (define (expression? x)
   (or (variable? x) (number? x) (boolean? x) (string? x) (llm-md-command? x) (pending-response? x)))
@@ -453,4 +553,37 @@
   (check-true (agent? agent1))
   (check-true (text-content? content-item))
   (check-true (agent-element? agent-elem))
-  (check-true (message? msg)))
+  (check-true (message? msg))
+
+  ;; Test tool system structures
+  (test-case "Tool Command"
+    (define cmd (tool-command "file" "read" '("test.txt") (hash 'encoding "utf-8") #f #f #f))
+    (check-true (tool-command? cmd))
+    (check-equal? (tool-command-tool-name cmd) "file")
+    (check-equal? (tool-command-operation cmd) "read"))
+
+  (test-case "Pipe Expression"
+    (define cmd1 (tool-command "search" "text" '("TODO") (hash) #f #f #f))
+    (define cmd2 (tool-command "file" "read" '() (hash) #f #f #f))
+    (define pipe (pipe-expression (list cmd1 cmd2) "result" 'local))
+    (check-true (pipe-expression? pipe))
+    (check-equal? (pipe-expression-target-variable pipe) "result"))
+
+  (test-case "Variable Reference"
+    (define var-ref (variable-reference "my_var" 'local))
+    (check-true (variable-reference? var-ref))
+    (check-equal? (variable-reference-name var-ref) "my_var"))
+
+  (test-case "Tool Result"
+    (define success-result (tool-success "data" 'string "Success"))
+    (define error-result (tool-error "Error message"))
+    (check-true (tool-result? success-result))
+    (check-true (tool-result? error-result))
+    (check-true (tool-result-success? success-result))
+    (check-false (tool-result-success? error-result)))
+
+  (test-case "Custom Tool"
+    (define ops (hash "deploy" (hash 'command "deploy.sh")))
+    (define custom (custom-tool "deploy-tool" "Deploy app" "shell" #f ops))
+    (check-true (custom-tool? custom))
+    (check-equal? (custom-tool-name custom) "deploy-tool")))

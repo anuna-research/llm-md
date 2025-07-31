@@ -58,6 +58,7 @@ class LinkedList:
 - **Context Management** - TOML-based configuration for models, parameters, system prompts, and agent contracts.
 - **System Integration** - Execute shell commands, incorporate their output, and generate context from your file system.
 - **Variable Management** - Assign, manipulate, and use variables throughout conversations.
+- **Tools System** - Built-in tools for file operations, search, data extraction, and system diagnostics with pipe composition.
 - **Rich Content Support** - Markdown-style formatting with links, images, and code blocks.
 - **Command Line Interface** - Simple execution with detailed control options.
 
@@ -147,6 +148,7 @@ llm-md version                  # Display version information
 llm-md validate file.md         # Check syntax without executing the file
 llm-md update                   # Update to the latest version
 llm-md help                     # Show help information
+llm-md tools                    # Show available tools and operations
 ```
 
 Legacy flag-based usage (maintained for compatibility):
@@ -239,6 +241,13 @@ LLM-MD supports multiple patterns for agent interaction:
 # Shell Integration (execute command and incorporate output)
 {{@shell $ ls -la}}
 
+# Tools System (built-in command execution and composition)
+{{@file:read $ "config.json"}}                           # Read a file
+{{@search:text $ "TODO" --type=racket}}                  # Search for text
+{{@shell:exec $ "ls -la"}}                               # Execute shell command
+{{files = @file:list $ "src/"}}                          # Store result in variable
+{{@search:text $ "TODO" |> @extract:field $ "file"}}    # Pipe operations
+
 # Deferred Execution (queues command for the eval! agent)
 {{eval! {{@some_command}} }}
 
@@ -247,6 +256,49 @@ LLM-MD supports multiple patterns for agent interaction:
 {{@break}}
 {{@continue}}
 ```
+
+### Tools System
+
+LLM-MD includes a comprehensive tools system for executing commands and composing tool chains:
+
+```markdown
+# Basic tool syntax
+{{@tool:operation $ arguments --flags}}
+
+# File operations
+{{@file:read $ "data.json"}}
+{{@file:write $ "output.txt" "Hello World"}}
+{{@file:list $ "src/"}}
+
+# Search and extract
+{{@search:text $ "function" --type=racket}}
+{{@extract:field $ data "name"}}
+
+# Shell commands
+{{@shell:exec $ "git status"}}
+{{@shell:which $ "python"}}
+
+# Tool composition with pipes
+{{@file:list $ "src/" |> @extract:item $ 0 |> @file:read $}}
+
+# Variable assignment and reuse
+{{files = @file:list $ "src/"}}
+{{content = @file:read $ "@{files[0]}"}}
+{{@content}}
+
+# Tool introspection
+{{@tools:list $}}                    # List all available tools
+{{@tools:describe $ "file"}}         # Get tool documentation
+{{@tools:help $ "syntax"}}           # Get syntax help
+```
+
+**Built-in Tools:**
+- **file**: Read, write, list, copy, delete files
+- **search**: Text and function pattern search
+- **shell**: Execute shell commands safely
+- **extract**: Data extraction and manipulation
+- **diagnostics**: System information and health checks
+- **tools**: Tool discovery and help system
 
 ### Agent as a File
 
@@ -294,6 +346,32 @@ def is_palindrome(string):
 
 ### @reviewer >>> user
 The code is correct and efficient, but I have a few suggestions...
+````
+
+### Automated Code Patching
+
+### File Processing with Tools
+
+LLM-MD tools can automate file operations and data processing:
+
+````markdown
+### context >>>
+model = "urn:llm:anthropic:claude-3-5-sonnet-20240620"
+
+### user >>> assistant
+Analyze the TODO comments in my Racket source files:
+
+{{todos = @search:text $ "TODO" --type=rkt}}
+{{@todos}}
+
+Now read the main configuration file:
+{{config = @file:read $ "info.rkt"}}
+{{@config}}
+
+Please analyze the TODO items and suggest priorities based on the project structure.
+
+### assistant >>>
+Based on your TODO items and project configuration, here are my recommendations...
 ````
 
 ### Automated Code Patching
@@ -509,6 +587,7 @@ LLM-MD is implemented in Racket and uses:
 
 - **Parser Module**: Lexical analysis and parsing for LLM-MD syntax.
 - **Interpreter Module**: Execution of LLM-MD files, including agent chains, loops, commands, and interaction with LLM providers.
+- **Tools Module**: Comprehensive tools system with registry, pipe execution, variable scoping, and built-in operations.
 - **Patch Module**: Handles the application and reversion of code patches using a diffing engine.
 - **LLMs Module**: Management of provider configurations and model specifications.
 
@@ -630,6 +709,8 @@ Apache License Version 2.0
                    | <assignment>
                    | <variable-operation>
                    | <shell-command>
+                   | <tool-command>
+                   | <pipe-expression>
                    | "??"
                    | <comment>
                    | "@" VARIABLE-NAME
@@ -648,6 +729,22 @@ Apache License Version 2.0
 <shell-command> ::= "$" <remaining-text>
                   | "@" VARIABLE-NAME "$" <remaining-text>
                   | TEXT "$" <remaining-text>
+
+<tool-command> ::= "@" TEXT ":" TEXT "$" <tool-arguments>
+
+<pipe-expression> ::= <tool-command> <pipe-operator> <tool-command>
+                   | <pipe-expression> <pipe-operator> <tool-command>
+
+<pipe-operator> ::= "|>"
+
+<tool-arguments> ::= <tool-argument>
+                  | <tool-argument> <tool-arguments>
+                  | ε
+
+<tool-argument> ::= TEXT
+                 | "\"" TEXT "\""
+                 | "@{" VARIABLE-NAME "}"
+                 | "--" TEXT "=" TEXT
 
 <remaining-text> ::= <shell-token>
                   | <shell-token> <remaining-text>

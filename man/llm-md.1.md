@@ -49,6 +49,9 @@ llm-md - parser and evaluator for LLM-MD files
 **version**
 : Display the current version
 
+**tools**
+: Show available tools and their operations
+
 **help**
 : Show this help message
 
@@ -83,6 +86,41 @@ llm-md - parser and evaluator for LLM-MD files
 
 **--splice**=*FILE-OR-TEXT*
 : Content to splice into {{@input}} tags in the LLM-MD file
+
+# TOOLS SYSTEM
+
+LLM-MD includes a comprehensive tools system for executing commands and composing tool chains within LLM-MD files.
+
+## Tool Command Syntax
+
+**Basic tool command:**
+: {{@tool:operation $ arguments --flags}}
+
+**Variable assignment:**
+: {{variable = @tool:operation $ arguments}}
+
+**Pipe operations:**
+: {{@tool1:op $ args |> @tool2:op $ --flags}}
+
+## Built-in Tools
+
+**file**
+: File operations (read, write, list, exists, copy, delete)
+
+**search**
+: Text and function search capabilities
+
+**shell**
+: Shell command execution
+
+**extract**
+: Data extraction and manipulation
+
+**diagnostics**
+: System information and diagnostics
+
+**tools**
+: Tool introspection and help system
 
 # EXAMPLES
 
@@ -133,6 +171,33 @@ Use content from stdin to splice into an LLM-MD file:
 
 Process only the last 4 messages
 : **llm-md file.md --tail=10**
+
+List available tools:
+: **llm-md tools**
+
+Get help on tool syntax:
+: **llm-md tools help syntax**
+
+Check tool compatibility:
+: **llm-md tools compatible file:read extract:field**
+
+## Tool Usage in LLM-MD Files
+
+Read a file:
+: {{@file:read $ "config.json"}}
+
+Search for text patterns:
+: {{@search:text $ "TODO" --type=racket}}
+
+Execute shell commands:
+: {{@shell:exec $ "ls -la"}}
+
+Chain tools with pipes:
+: {{@search:text $ "TODO" |> @extract:field $ "file"}}
+
+Store results in variables:
+: {{files = @file:list $ "src/"}}
+: {{@files}}
 
 # SEE ALSO
 

@@ -36,12 +36,23 @@
                        [check-variable-access (-> string? string? environment? boolean?)]
                        [merge-environments! (-> environment? environment? boolean? void?)]
                        [with-extended-environment
-                        (-> environment? (listof string?) (listof any/c) (-> environment? any) any)]))
+                       (-> environment? (listof string?) (listof any/c) (-> environment? any) any)]
+                        [initialize-scoped-variables! (-> environment? void?)]
+                        [lookup-scoped-variable (-> string? symbol? environment? any/c)]
+                        [set-scoped-variable! (-> string? any/c symbol? environment? void?)]
+                        [delete-scoped-variable! (-> string? symbol? environment? boolean?)]
+                        [clear-scope! (-> symbol? environment? void?)]))
 
 ;; Special keys for environment metadata (using strings that are unlikely to conflict)
 (define ENV-NAME-KEY "__env:name__")
 (define ENV-ID-KEY "__env:id__")
 (define ENV-TIMESTAMP-KEY "__env:timestamp__")
+
+;; Scoped variable storage keys
+(define GLOBAL-VARS-KEY "__global_vars")
+(define SESSION-VARS-KEY "__session_vars")
+(define AGENT-VARS-KEY "__agent_vars")
+(define LOCAL-VARS-KEY "__local_vars")
 
 ;; Global environment singleton
 (define global-environment-instance #f)
@@ -454,6 +465,114 @@
       (when (or shadow? (not (hash-has-key? (environment-bindings target) name)))
         (hash-set! (environment-bindings target) name val)))))
 
+;; @function initialize-scoped-variables!
+;; @description Initialize scoped variable storage in the environment
+;; @param env The environment to initialize
+(define (initialize-scoped-variables! env)
+  (define bindings (environment-bindings env))
+  
+  (unless (hash-has-key? bindings GLOBAL-VARS-KEY)
+    (hash-set! bindings GLOBAL-VARS-KEY (make-hash)))
+  (unless (hash-has-key? bindings SESSION-VARS-KEY)
+    (hash-set! bindings SESSION-VARS-KEY (make-hash)))
+  (unless (hash-has-key? bindings AGENT-VARS-KEY)
+    (hash-set! bindings AGENT-VARS-KEY (make-hash)))
+  (unless (hash-has-key? bindings LOCAL-VARS-KEY)
+    (hash-set! bindings LOCAL-VARS-KEY (make-hash))))
+
+;; @function scope-variable-name
+;; @description Get the storage key for a given scope
+;; @param scope The scope symbol
+;; @return The storage key string
+(define (scope-variable-name scope)
+  (case scope
+    ['global GLOBAL-VARS-KEY]
+    ['session SESSION-VARS-KEY]
+    ['agent AGENT-VARS-KEY]
+    ['local LOCAL-VARS-KEY]
+    [else LOCAL-VARS-KEY]))
+
+;; @function get-search-scopes
+;; @description Get the list of scopes to search for a variable, in order of precedence
+;; @param scope The starting scope
+;; @return List of scopes to search
+(define (get-search-scopes scope)
+  (case scope
+    ['global '(global)]
+    ['session '(session global)]
+    ['agent '(agent session global)]
+    ['local '(local agent session global)]
+    [else '(local agent session global)]))
+
+;; @function lookup-scoped-variable
+;; @description Look up a variable with scope hierarchy
+;; @param name The variable name
+;; @param scope The starting scope
+;; @param env The environment
+;; @return The variable value or #f if not found
+(define (lookup-scoped-variable name scope env)
+  (initialize-scoped-variables! env)
+  (define search-scopes (get-search-scopes scope))
+  
+  (for/or ([search-scope search-scopes])
+    (lookup-variable-in-specific-scope name search-scope env)))
+
+;; @function lookup-variable-in-specific-scope
+;; @description Look up a variable in a specific scope only
+;; @param name The variable name
+;; @param scope The scope to search
+;; @param env The environment
+;; @return The variable value or #f if not found
+(define (lookup-variable-in-specific-scope name scope env)
+  (define bindings (environment-bindings env))
+  (define scope-key (scope-variable-name scope))
+  (define scope-vars (hash-ref bindings scope-key (make-hash)))
+  (hash-ref scope-vars name #f))
+
+;; @function set-scoped-variable!
+;; @description Set a variable in a specific scope
+;; @param name The variable name
+;; @param value The variable value
+;; @param scope The scope to set in
+;; @param env The environment
+(define (set-scoped-variable! name value scope env)
+  (initialize-scoped-variables! env)
+  (define bindings (environment-bindings env))
+  (define scope-key (scope-variable-name scope))
+  (define scope-vars (hash-ref bindings scope-key (make-hash)))
+  (hash-set! scope-vars name value)
+  (hash-set! bindings scope-key scope-vars)
+  (log-debug "Set ~a variable ~a = ~a" scope name value))
+
+;; @function delete-scoped-variable!
+;; @description Delete a variable from a specific scope
+;; @param name The variable name
+;; @param scope The scope to delete from
+;; @param env The environment
+;; @return Boolean indicating success
+(define (delete-scoped-variable! name scope env)
+  (initialize-scoped-variables! env)
+  (define bindings (environment-bindings env))
+  (define scope-key (scope-variable-name scope))
+  (define scope-vars (hash-ref bindings scope-key (make-hash)))
+  (if (hash-has-key? scope-vars name)
+      (begin
+        (hash-remove! scope-vars name)
+        (hash-set! bindings scope-key scope-vars)
+        #t)
+      #f))
+
+;; @function clear-scope!
+;; @description Clear all variables in a specific scope
+;; @param scope The scope to clear
+;; @param env The environment
+(define (clear-scope! scope env)
+  (initialize-scoped-variables! env)
+  (define bindings (environment-bindings env))
+  (define scope-key (scope-variable-name scope))
+  (hash-set! bindings scope-key (make-hash))
+  (log-debug "Cleared ~a scope" scope))
+
 (module+ test
   (require rackunit)
 
@@ -592,4 +711,33 @@
     (check-true (check-variable-access 'test-agent 'allowed-var env))
     (check-false (check-variable-access 'test-agent 'restricted-var env))
     (check-true (check-variable-access 'test-agent 'iteration_count env)) ; Special variable
-    (check-true (check-variable-access 'unknown-agent 'any-var env)))) ; No contract = allowed
+    (check-true (check-variable-access 'unknown-agent 'any-var env))) ; No contract = allowed
+
+  (test-case "Scoped variable operations"
+    (define env (make-environment))
+    (initialize-scoped-variables! env)
+    
+    ;; Set variables in different scopes
+    (set-scoped-variable! "local_var" "local_value" 'local env)
+    (set-scoped-variable! "agent_var" "agent_value" 'agent env)
+    (set-scoped-variable! "session_var" "session_value" 'session env)
+    (set-scoped-variable! "global_var" "global_value" 'global env)
+    
+    ;; Test scope resolution
+    (check-equal? (lookup-scoped-variable "local_var" 'local env) "local_value")
+    (check-equal? (lookup-scoped-variable "agent_var" 'local env) "agent_value")
+    (check-equal? (lookup-scoped-variable "session_var" 'local env) "session_value")
+    (check-equal? (lookup-scoped-variable "global_var" 'local env) "global_value")
+    
+    ;; Test scope isolation  
+    (check-equal? (lookup-scoped-variable "local_var" 'session env) #f)
+    (check-equal? (lookup-scoped-variable "agent_var" 'session env) #f)
+    (check-equal? (lookup-scoped-variable "session_var" 'global env) #f)
+    
+    ;; Test variable deletion
+    (check-true (delete-scoped-variable! "local_var" 'local env))
+    (check-equal? (lookup-scoped-variable "local_var" 'local env) #f)
+    
+    ;; Test scope clearing
+    (clear-scope! 'agent env)
+    (check-equal? (lookup-scoped-variable "agent_var" 'local env) #f)))
