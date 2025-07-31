@@ -1604,13 +1604,26 @@ output_file = "README.md"
 
 ### Variable Assignment Examples
 ```markdown
-search_results = {{@search:text $ "TODO" --type=racket}}
-file_count = {{@file:list $ "src/" --details}}
-has_errors = {{@diag:check $ "main.rkt"}}
+<!-- Basic variable assignment -->
+{{search_results = @search:text $ "TODO" --type=racket}}
+{{file_count = @file:list $ "src/" --details}}
+{{has_errors = @diag:check $ "main.rkt"}}
 
-first_match = {{@extract $ search_results "file" 0}}
-file_content = {{@file:read $ first_match}}
-backup_created = {{@edit:backup $ first_match}}
+<!-- Scoped variable assignment -->
+{{global project_root = @shell:exec $ "pwd"}}
+{{session build_status = @shell:exec $ "make" --return-code}}
+{{agent user_config = @file:read $ "~/.config/app.json"}}
+
+<!-- Variable reference and chaining -->
+{{@search_results}}                                    ← Display variable
+{{first_file = @extract:field $ "@{search_results}" "file" "0"}}
+{{file_content = @file:read $ "@{first_file}"}}
+{{backup_created = @edit:backup $ "@{first_file}"}}
+
+<!-- Pipe-based chaining -->
+{{processed_results = @search:text $ "TODO" --structured
+                     |> @extract:field $ "file" 
+                     |> @file:read $}}
 ```
 
 ## Testing Strategy
