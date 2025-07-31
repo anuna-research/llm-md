@@ -2458,62 +2458,101 @@ Implementation can proceed incrementally, with each component building on the pr
   (format "GitHub search: ~a (type: ~a)" github-query search-type))
 ```
 
-## Custom Tools in Context Messages
+## Custom Tools System
 
-### Context Message Tool Definition
+### Unified TOML Tool Definition Format
 
-Users can define custom tools in TOML context messages:
+Tools use a consistent TOML format whether defined in context messages, standalone files, or distributed packages.
+
+#### Standard Tool Definition Schema
 
 ```toml
-[tools.myproject]
-description = "Project management tools"
+# Tool metadata (same format everywhere)
+[tool]
+name = "myproject"
+description = "Project-specific development tools"
+version = "1.0.0"
+author = "Your Name <email@example.com>"
+type = "shell"
+safe_mode = true
+requires = ["git", "npm"]  # External dependencies
+
+# Global tool configuration
+[tool.config]
+base_path = "./scripts"
+default_shell = "/bin/bash"
+timeout = 30
+
+# Operation definitions
+[tool.operations.build]
+description = "Build the project with optional flags"
+command = "npm run build {--production} {--verbose}"
+args = []
+flags = ["production", "verbose"]
+input_types = []
+output_type = "string"
+
+[tool.operations.test]
+description = "Run tests with optional filter"
+command = "npm test {filter} {--coverage} {--watch}"
+args = ["filter?"]  # ? means optional
+flags = ["coverage", "watch"]
+input_types = []
+output_type = "string"
+
+[tool.operations.deploy]
+description = "Deploy to specified environment"
+command = "./scripts/deploy.sh {env} {--force} {--dry-run}"
+args = ["env"]
+flags = ["force", "dry-run"]
+safe_mode = false  # Override default for this operation
+input_types = []
+output_type = "string"
+```
+
+#### Advanced Tool Examples
+
+**Git Enhancement Tool:**
+```toml
+[tool]
+name = "git-enhanced"
+description = "Enhanced Git operations"
+version = "2.1.0"
 type = "shell"
 safe_mode = true
 
-[tools.myproject.operations.build]
-description = "Build the project"
-command = "npm run build {--production}"
-args = []
-flags = ["production"]
-
-[tools.myproject.operations.test]
-description = "Run tests with optional filter"
-command = "npm test {filter}"
-args = ["filter?"]  # ? means optional
-flags = ["verbose", "coverage"]
-
-[tools.myproject.operations.deploy]
-description = "Deploy to environment"
-command = "./deploy.sh {env} {--force}"
-args = ["env"]
-flags = ["force"]
-safe_mode = false  # Override default for this operation
-
-[tools.git]
-description = "Git operations"
-type = "shell"
-
-[tools.git.operations.smart-commit]
+[tool.operations.smart-commit]
+description = "Add, commit, and push in one command"
 command = "git add . && git commit -m '{message}' {--amend} && git push {origin} {branch}"
 args = ["message", "origin?", "branch?"]  
 flags = ["amend"]
+input_types = []
+output_type = "string"
 
-[tools.analyze]
-description = "Code analysis"
-type = "script"
-base_path = "./scripts"
+[tool.operations.branch-cleanup]
+description = "Clean up merged branches"
+command = "git branch --merged | grep -v '\\*\\|main\\|develop' | xargs -n 1 git branch -d"
+args = []
+flags = ["force"]
+input_types = []
+output_type = "string"
+```
 
-[tools.analyze.operations.complexity]
-script = "complexity.py"
-command_template = "python {base_path}/{script} {file} {--threshold={threshold}}"
-args = ["file", "threshold?"]
-flags = ["detailed", "format"]
-
-[tools.docs]
-description = "Documentation generation"
+**Documentation Generator Tool:**
+```toml
+[tool]
+name = "docs-generator"
+description = "Documentation generation from templates"
+version = "1.2.0"
 type = "template"
+safe_mode = true
 
-[tools.docs.operations.readme]
+[tool.config]
+template_dir = "./templates"
+output_dir = "./docs"
+
+[tool.operations.readme]
+description = "Generate README from template"
 template = """
 # {title}
 
@@ -2524,9 +2563,323 @@ template = """
 ```bash
 {install_command}
 ```
+
+## Usage
+{usage_info}
 """
-args = ["title", "description", "install_command"]
+args = ["title", "description", "install_command", "usage_info"]
 output_file = "README.md"
+input_types = []
+output_type = "string"
+
+[tool.operations.api-docs]
+description = "Generate API documentation"
+template_file = "api-docs.md.tmpl"
+args = ["api_spec", "version"]
+flags = ["include-examples"]
+input_types = ["hash"]  # Can accept structured API data via pipe
+output_type = "string"
+```
+
+**HTTP API Tool:**
+```toml
+[tool]
+name = "api-client"
+description = "REST API testing and interaction"
+version = "1.0.0"
+type = "http"
+safe_mode = true
+
+[tool.config]
+base_url = "https://api.example.com"
+timeout = 10
+retry_count = 3
+
+[tool.config.headers]
+"Accept" = "application/json"
+"User-Agent" = "LLM-MD-Tools/1.0"
+
+[tool.operations.get]
+description = "GET request to API endpoint"
+method = "GET"
+path = "/{endpoint}"
+args = ["endpoint"]
+flags = ["format", "auth"]
+input_types = []
+output_type = "hash"
+
+[tool.operations.post]
+description = "POST data to API endpoint"
+method = "POST"
+path = "/{endpoint}"
+args = ["endpoint", "data"]
+flags = ["async"]
+input_types = ["hash", "string"]
+output_type = "hash"
+```
+
+### Tool Distribution Methods
+
+#### 1. Context Message Tools (Inline Definition)
+
+In context messages, tools use the same schema but nested under `[tools.toolname]`:
+
+```toml
+# In context message - same schema, different nesting
+[tools.myproject]
+description = "Project tools"
+version = "1.0.0"
+type = "shell"
+safe_mode = true
+
+[tools.myproject.config]
+base_path = "./scripts"
+
+[tools.myproject.operations.build]
+description = "Build the project"
+command = "npm run build {--production}"
+args = []
+flags = ["production"]
+input_types = []
+output_type = "string"
+```
+
+#### 2. Standalone Tool Files
+
+**File: `tools/myproject.toml`**
+```toml
+[tool]
+name = "myproject"
+description = "Project-specific development tools"
+version = "1.0.0"
+type = "shell"
+# ... complete tool definition using same schema
+```
+
+**File: `tools/git-enhanced.toml`**
+```toml
+[tool]
+name = "git-enhanced"
+description = "Enhanced Git operations"
+version = "2.1.0"
+type = "shell"
+# ... complete tool definition using same schema
+```
+
+#### 3. Distributed Tool Packages
+
+**File: `~/.llm-md/tools/community/react-tools.toml`**
+```toml
+[tool]
+name = "react-tools"
+description = "React development utilities"
+version = "2.3.1"
+author = "React Community <tools@react.dev>"
+homepage = "https://github.com/react-community/llm-md-tools"
+license = "MIT"
+type = "shell"
+
+[tool.dependencies]
+node = ">= 16.0.0"
+npm = ">= 8.0.0"
+
+[tool.config]
+base_path = "./node_modules/.bin"
+
+[tool.operations.create-component]
+description = "Create a new React component"
+command = "npx create-react-component {name} {--typescript} {--styled}"
+args = ["name"]
+flags = ["typescript", "styled"]
+input_types = []
+output_type = "string"
+
+[tool.operations.build]
+description = "Build React application"
+command = "npm run build {--production} {--analyze}"
+args = []
+flags = ["production", "analyze"]
+input_types = []
+output_type = "string"
+```
+
+#### 4. Tool Registries Configuration
+
+**File: `~/.llm-md/config/registries.toml`**
+```toml
+[registries.official]
+url = "https://tools.llm-md.org/registry"
+enabled = true
+priority = 1
+
+[registries.community]
+url = "https://community-tools.llm-md.org/registry"
+enabled = true
+priority = 2
+
+[registries.local]
+path = "./tools"
+enabled = true
+priority = 0  # Highest priority
+```
+
+### Tool Loading and Discovery
+
+#### Tool Resolution Order
+
+LLM-MD discovers and loads tools in this priority order:
+
+1. **Context Message Tools** (highest priority) - defined inline in current context
+2. **Local Project Tools** - `./tools/*.toml` files in current directory
+3. **User Tools** - `~/.llm-md/tools/*.toml` user-installed tools
+4. **Registry Tools** - tools from configured registries
+5. **Built-in Tools** (lowest priority) - core system tools
+
+#### Tool Loading System (src/tools/loader.rkt)
+
+```racket
+#lang racket
+
+(require racket/contract
+         racket/file
+         "toml-parser.rkt"
+         "registry.rkt"
+         "../logging.rkt")
+
+(provide (contract-out
+  [load-all-tools! (-> environment? void?)]
+  [load-tool-from-file (-> path-string? (or/c custom-tool? #f))]
+  [discover-tools (-> (listof path-string?))]
+  [resolve-tool-conflicts (-> (listof custom-tool?) (listof custom-tool?))]))
+
+;; Load tools from all sources
+(define (load-all-tools! env)
+  (define all-tools '())
+  
+  ;; 1. Load context message tools (already loaded)
+  (define context-tools (lookup-variable/default "__context_tools" env '()))
+  (set! all-tools (append all-tools context-tools))
+  
+  ;; 2. Load local project tools
+  (define local-tools (load-tools-from-directory "./tools"))
+  (set! all-tools (append all-tools local-tools))
+  
+  ;; 3. Load user tools
+  (define user-tools (load-tools-from-directory "~/.llm-md/tools"))
+  (set! all-tools (append all-tools user-tools))
+  
+  ;; 4. Load registry tools
+  (define registry-tools (load-tools-from-registries))
+  (set! all-tools (append all-tools registry-tools))
+  
+  ;; 5. Resolve conflicts and register
+  (define resolved-tools (resolve-tool-conflicts all-tools))
+  (for ([tool resolved-tools])
+    (register-custom-tool! tool env))
+  
+  (log-info "Loaded ~a custom tools" (length resolved-tools)))
+
+;; Load tools from directory
+(define (load-tools-from-directory dir-path)
+  (with-handlers ([exn:fail:filesystem? (λ (e) '())])
+    (define expanded-path (expand-user-path dir-path))
+    (if (directory-exists? expanded-path)
+        (filter-map load-tool-from-file 
+                    (find-files expanded-path #rx"\\.toml$"))
+        '())))
+
+;; Load single tool from TOML file
+(define (load-tool-from-file file-path)
+  (with-handlers ([exn:fail? (λ (e) 
+                               (log-error "Failed to load tool from ~a: ~a" 
+                                         file-path (exn-message e))
+                               #f)])
+    (define toml-data (parse-toml-file file-path))
+    (parse-tool-from-toml toml-data file-path)))
+
+;; Parse tool from TOML data
+(define (parse-tool-from-toml toml-data source-path)
+  (define tool-section (hash-ref toml-data 'tool #f))
+  (unless tool-section
+    (error 'parse-tool "Missing [tool] section in ~a" source-path))
+  
+  (define name (hash-ref tool-section 'name))
+  (define description (hash-ref tool-section 'description ""))
+  (define version (hash-ref tool-section 'version "1.0.0"))
+  (define tool-type (hash-ref tool-section 'type "shell"))
+  (define safe-mode (hash-ref tool-section 'safe_mode #t))
+  (define operations (hash-ref toml-data 'tool.operations (hash)))
+  
+  (custom-tool name description tool-type safe-mode
+               (parse-operations-from-toml operations)
+               (hash 'version version
+                     'source source-path
+                     'config (hash-ref toml-data 'tool.config (hash)))))
+
+;; Resolve tool name conflicts (higher priority wins)
+(define (resolve-tool-conflicts tools)
+  (define tool-map (make-hash))
+  
+  (for ([tool tools])
+    (define tool-name (custom-tool-name tool))
+    (define existing (hash-ref tool-map tool-name #f))
+    
+    (cond
+      [(not existing) 
+       (hash-set! tool-map tool-name tool)]
+      [(tool-has-higher-priority? tool existing)
+       (log-warning "Tool '~a' from ~a overrides version from ~a"
+                   tool-name 
+                   (tool-source tool)
+                   (tool-source existing))
+       (hash-set! tool-map tool-name tool)]))
+  
+  (hash-values tool-map))
+
+;; Check tool priority (lower number = higher priority)
+(define (tool-has-higher-priority? tool1 tool2)
+  (< (tool-priority tool1) (tool-priority tool2)))
+
+(define (tool-priority tool)
+  (define source (tool-source tool))
+  (cond
+    [(string-contains? source "context") 0]    ; Context tools
+    [(string-contains? source "./tools") 1]    ; Local project tools  
+    [(string-contains? source "~/.llm-md") 2]  ; User tools
+    [else 3]))  ; Registry tools
+
+(define (tool-source tool)
+  (hash-ref (custom-tool-metadata tool) 'source "unknown"))
+```
+
+#### Tool Installation and Management
+
+**Install Tool from Registry:**
+```bash
+llm-md tool install react-tools
+llm-md tool install git-enhanced@2.1.0
+llm-md tool install community/typescript-tools
+```
+
+**Tool Management Commands:**
+```bash
+llm-md tool list                    # List installed tools
+llm-md tool search "react"          # Search registry for tools
+llm-md tool info react-tools        # Show tool information
+llm-md tool update react-tools      # Update to latest version
+llm-md tool remove old-tool         # Uninstall tool
+```
+
+**Tool Version Management:**
+```toml
+# In project-specific .llm-md/tools.toml
+[dependencies]
+react-tools = "^2.3.0"
+git-enhanced = "~2.1.0"
+docs-generator = "1.2.0"
+
+[dev-dependencies]
+debug-tools = "latest"
 ```
 
 ### Custom Tool Processing (src/tools/custom-executor.rkt)
