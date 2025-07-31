@@ -10,8 +10,8 @@
 |#
 
 (provide (contract-out [initialize-tools-system! (-> void?)]
-                       [execute-tool-command (-> tool-command? hash? tool-result?)]
-                       [tool-system-ready? (-> boolean?)]))
+[execute-tool-command (-> tool-command? any/c tool-result?)]
+[tool-system-ready? (-> boolean?)]))
 
 (require racket/contract
          racket/logging

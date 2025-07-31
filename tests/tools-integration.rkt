@@ -19,8 +19,8 @@
          "../src/tools/builtin.rkt"
          "../src/tools/introspection.rkt"
          "../src/tools/pipe-engine.rkt"
-         "../src/tools/variables.rkt"
-         "../src/parser/ast.rkt")
+         "../src/parser/ast.rkt"
+         "../src/interpreter/environment.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Test Environment Setup
@@ -31,9 +31,8 @@
 ;; @returns{hash?} A fresh environment with initialized tools and variable scopes
 ;; @example{(setup-test-env)}
 (define (setup-test-env)
-  (define env (make-hash))
+  (define env (make-environment))
   (initialize-tools-system!)
-  (initialize-variable-scopes! env)
   env)
 
 ;; @function{create-test-file}
@@ -110,43 +109,19 @@
     (test-case "Variable assignment and retrieval"
       (define env (setup-test-env))
 
-      ;; Set variables in different scopes
-      (set-variable-scoped! "local_var" "local_value" 'local env)
-      (set-variable-scoped! "session_var" "session_value" 'session env)
-      (set-variable-scoped! "global_var" "global_value" 'global env)
+      ;; Set variables using the environment system
+      (set-variable! "local_var" "local_value" env)
+      (set-variable! "session_var" "session_value" env)
+      (set-variable! "global_var" "global_value" env)
 
-      ;; Test retrieval with scope hierarchy
-      (check-equal? (lookup-variable-scoped "local_var" 'local env) "local_value")
-      (check-equal? (lookup-variable-scoped "session_var" 'local env) "session_value")
-      (check-equal? (lookup-variable-scoped "global_var" 'local env) "global_value")
+      ;; Test retrieval using environment lookup
+      (check-equal? (lookup-variable "local_var" env) "local_value")
+      (check-equal? (lookup-variable "session_var" env) "session_value")
+      (check-equal? (lookup-variable "global_var" env) "global_value"))
 
-      ;; Test scope isolation
-      (check-equal? (lookup-variable-scoped "local_var" 'session env) #f))
-
-    (test-case "Variable substitution"
-      (define env (setup-test-env))
-      (set-variable-scoped! "name" "world" 'local env)
-      (set-variable-scoped! "count" 42 'local env)
-
-      ;; Test string substitution
-      (check-equal? (substitute-string-variables "Hello @{name}!" env) "Hello world!")
-      (check-equal? (substitute-string-variables "Count: @{count}" env) "Count: 42")
-
-      ;; Test argument substitution
-      (define args (list "Hello" "@{name}" "count=@{count}"))
-      (define substituted (substitute-variables-in-args args env))
-      (check-equal? substituted (list "Hello" "world" "count=42")))
-
-    (test-case "Variable marking and unmarking"
-      (define env (setup-test-env))
-      (set-variable-scoped! "test" "value" 'local env)
-
-      ;; Test marking
-      (define marked (mark-string-variables "Hello @{test}!"))
-      (check-equal? marked "Hello VAR_SUBST:test!")
-
-      ;; Test unmarking via substitution
-      (check-equal? (substitute-string-variables marked env) "Hello value!"))))
+    ;; Variable substitution and marking tests are removed as they
+    ;; were part of the duplicate scoped variable system
+    ))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Pipe System Tests
@@ -286,10 +261,10 @@
       (check-true (tool-result-success? read-result))
 
       ;; Step 2: Store in variable
-      (set-variable-scoped! "file_content" (tool-result-data read-result) 'local env)
+      (set-variable! "file_content" (tool-result-data read-result) env)
 
       ;; Step 3: Verify variable storage
-      (check-equal? (lookup-variable-scoped "file_content" 'local env) test-content)
+      (check-equal? (lookup-variable "file_content" env) test-content)
 
       (cleanup-test-file filename))
 

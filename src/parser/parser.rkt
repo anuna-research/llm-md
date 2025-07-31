@@ -651,31 +651,32 @@
                        [(CONTINUE-KEYWORD) (continue-statement)]
                        [(INPUT-KEYWORD) (input-statement)])
     (command-content [(control-statement) $1]
-                     [(assignment) $1]
-                     [(variable-operation) $1]
-                     [(shell-command) $1]
-                     [(eval-command) $1]
-                     [(PENDING-RESPONSE) (pending-response)]
-                     [(comment) $1]
-                     [(VARIABLE-NAME) (variable $1)]
-                     [(TEXT) (text-content $1)])
+    [(assignment) $1]
+    [(variable-operation) $1]
+    [(shell-command) $1]
+    [(eval-command) $1]
+    [(PENDING-RESPONSE) (pending-response)]
+    [(comment) $1]
+    [(VARIABLE-NAME) (variable $1)]
+    [(TEXT) (text-content $1)])
     (assignment [(VARIABLE-NAME EQUALS expression) (assignment (variable $1) '= $3)])
     (variable-operation [(VARIABLE-NAME expression) (variable-operation $1 $2)])
     (eval-command [(EVAL-KEYWORD expression) (eval-command $2)])
     (expression [(PENDING-RESPONSE) (pending-response)]
-                [(TEXT) (text-content $1)]
-                [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
-                [(VARIABLE-NAME) (variable $1)]
-                [(llm-md-command) $1])
+    [(TEXT) (text-content $1)]
+    [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+    [(VARIABLE-NAME) (variable $1)]
+    [(llm-md-command) $1])
+    
     (shell-command [(DOLLAR remaining-text) (shell-command #f $2)]
-                   [(DOLLAR) (shell-command #f "")]
-                   [(VARIABLE-NAME DOLLAR remaining-text) (parse-session-or-shell $1 $3)]
-                   [(VARIABLE-NAME DOLLAR) (parse-session-or-shell $1 "")]
-                   [(VARIABLE-NAME TEXT DOLLAR remaining-text)
-                    (parse-session-or-shell (string-append "@" $1 $2) $4)]
-                   [(VARIABLE-NAME TEXT DOLLAR) (parse-session-or-shell (string-append "@" $1 $2) "")]
-                   [(TEXT DOLLAR remaining-text) (parse-session-or-shell $1 $3)]
-                   [(TEXT DOLLAR) (parse-session-or-shell $1 "")])
+    [(DOLLAR) (shell-command #f "")]
+    [(VARIABLE-NAME DOLLAR remaining-text) (parse-session-or-shell $1 $3)]
+     [(VARIABLE-NAME DOLLAR) (parse-session-or-shell $1 "")]
+    [(VARIABLE-NAME TEXT DOLLAR remaining-text)
+    (parse-session-or-shell (string-append "@" $1 $2) $4)]
+    [(VARIABLE-NAME TEXT DOLLAR) (parse-session-or-shell (string-append "@" $1 $2) "")]
+    [(TEXT DOLLAR remaining-text) (parse-tool-or-shell $1 $3)]
+                   [(TEXT DOLLAR) (parse-tool-or-shell $1 "")])
     (remaining-text [(escaped-text-token) $1]
                     [(remaining-text escaped-text-token) (string-append $1 $2)])
     (escaped-text-token [(TEXT) $1]
@@ -710,6 +711,60 @@
                         [(TERMINATOR) "_"]
                         [(DOLLAR) "$"])
     (comment [(COMMENT-START TEXT) (comment $2)] [(COMMENT-START) (comment "")]))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Tool Command Parsing Helpers
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Helper function for string prefix checking
+(define (string-starts-with? str prefix)
+  (and (>= (string-length str) (string-length prefix))
+       (string=? (substring str 0 (string-length prefix)) prefix)))
+
+;; @function{parse-tool-or-shell}
+;; @description{Parse either a tool command or fall back to shell command}
+;; @param[text]{string?} The text that might be a tool command
+;; @param[remaining]{string?} Remaining arguments
+;; @returns{(or/c tool-command? shell-command?)} Parsed command
+(define (parse-tool-or-shell text remaining)
+  (define args (if (string=? remaining "") '() (string-split remaining)))
+  (define tool-match (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" text))
+  (if tool-match
+      (let ([tool-name (second tool-match)]
+            [operation (third tool-match)])
+        (tool-command tool-name operation 
+                     (filter (lambda (arg) (not (string-starts-with? arg "--"))) args)
+                     (parse-tool-flags args)
+                     #f #f #f))
+      ;; Not a tool command, treat as shell command
+      (if (string=? remaining "")
+          (shell-command #f text)
+          (shell-command #f (string-append text " " remaining)))))
+
+
+
+
+
+;; @function{parse-tool-arguments}
+;; @description{Extract non-flag arguments from tool args list}
+;; @param[args]{list?} List of argument strings
+;; @returns{list?} List of non-flag arguments
+(define (parse-tool-arguments args)
+  (filter (lambda (arg) (not (string-starts-with? arg "--"))) args))
+
+;; @function{parse-tool-flags}
+;; @description{Extract and parse flag arguments}
+;; @param[args]{list?} List of argument strings
+;; @returns{hash?} Hash table of parsed flags
+(define (parse-tool-flags args)
+  (define flag-args (filter (lambda (arg) (string-starts-with? arg "--")) args))
+  (for/hash ([flag flag-args])
+    (define flag-match (regexp-match #rx"^--([^=]+)(?:=(.+))?$" flag))
+    (if flag-match
+        (let ([key (string->symbol (second flag-match))]
+              [value (or (third flag-match) #t)])
+          (values key value))
+        (values 'unknown flag))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Test module

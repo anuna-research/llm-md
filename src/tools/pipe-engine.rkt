@@ -9,13 +9,13 @@
  supporting data flow, type validation, and input positioning in tool chains.
 |#
 
-(provide (contract-out [execute-pipe-expression (-> pipe-expression? hash? tool-result?)]
-                       [execute-pipe-chain (-> (listof tool-command?) hash? tool-result?)]
-                       [execute-tool-command-with-input (-> tool-command? any/c hash? tool-result?)]
-                       [process-input-positioning (-> (listof string?) any/c (listof string?))]
-                       [serialize-for-pipe (-> any/c string?)]
-                       [type-compatible? (-> symbol? (listof symbol?) boolean?)]
-                       [validate-pipe-chain (-> (listof tool-command?) void?)]))
+(provide (contract-out [execute-pipe-expression (-> pipe-expression? any/c tool-result?)]
+[execute-pipe-chain (-> (listof tool-command?) any/c tool-result?)]
+[execute-tool-command-with-input (-> tool-command? any/c any/c tool-result?)]
+[process-input-positioning (-> (listof string?) any/c (listof string?))]
+[serialize-for-pipe (-> any/c string?)]
+[type-compatible? (-> symbol? (listof symbol?) boolean?)]
+[validate-pipe-chain (-> (listof tool-command?) void?)]))
 
 (require racket/contract
          racket/logging

@@ -128,10 +128,10 @@
                  ["@input" (token-INPUT-KEYWORD)]
                  ["eval!" (token-EVAL-KEYWORD)]
                  ;; --- Scope Keywords ---
-                 ["global" (token-SCOPE-KEYWORD)]
-                 ["session" (token-SCOPE-KEYWORD)]
-                 ["agent" (token-SCOPE-KEYWORD)]
-                 ["local" (token-SCOPE-KEYWORD)]
+                 ["global" (token-SCOPE-KEYWORD "global")]
+                 ["session" (token-SCOPE-KEYWORD "session")]
+                 ["agent" (token-SCOPE-KEYWORD "agent")]
+                 ["local" (token-SCOPE-KEYWORD "local")]
                  ;; --- Operators and Delimiters (HIGH PRECEDENCE) ---
                  [">>=" (token-FAN-OUT)]
                  [">>>" (token-SEQUENTIAL-FLOW)]
@@ -156,16 +156,17 @@
                  ["=" (token-EQUALS)]
                  ["_" (token-PLACEHOLDER)] ; Change from TERMINATOR to PLACEHOLDER for tools
                  ["$" (token-DOLLAR)] ; Change from SHELL-COMMAND-SEPARATOR to DOLLAR for tools
-                 ;; --- Tool Command Patterns ---
-                 ;; Tool command: @tool:operation (use TEXT token for now, parse in parser)
+                 ;; --- Tool Command Patterns (BEFORE Variable Names) ---
+                 ;; Tool command: @tool:operation (use TEXT token)
                  [(:: "@" (:+ identifier-char) ":" (:+ identifier-char)) (token-TEXT lexeme)]
-                 ;; Variable substitution: @{variable} (use TEXT token for now)
+                 ;; Variable substitution: @{variable} (use TEXT token)
                  [(:: "@{" (:+ identifier-char) "}") (token-TEXT lexeme)]
                  ;; Regular flags: --key=value or --flag
                  [(:: "--" (:+ identifier-char) (:? (:: "=" (:* (:~ whitespace-char)))))
-                  (token-TEXT lexeme)]
+                 (token-TEXT lexeme)]
                  ;; --- Value Tokens ---
-                 [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
+                 ;; Variable name (must come AFTER tool command pattern)
+                  [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
                  [uri (token-URI lexeme)]
                  [relative-path-with-prefix (token-PATH lexeme)]
                  [absolute-path (token-PATH lexeme)]

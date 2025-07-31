@@ -15,7 +15,9 @@
          "../mcp/mcp.rkt"
          "../tools/sandbox.rkt"
          "../tools/shell-session.rkt"
-         "../tools/file-utils.rkt")
+         "../tools/file-utils.rkt"
+         "../tools/init.rkt"
+         "../tools/pipe-engine.rkt")
 
 (provide (contract-out [interpret-command (-> any/c boolean? environment? any/c)]
                        [interpret-expression (-> any/c environment? any/c)]
@@ -85,6 +87,44 @@
         file-content]
 
        [else (error 'interpret-command "Undefined variable: ~a" var-id)])]
+
+       ;; Handle tool commands
+    [(? tool-command? tc)
+     (log-debug "Executing tool command: ~a:~a" 
+                (tool-command-tool-name tc) 
+                (tool-command-operation tc))
+     
+     ;; Initialize tools system if not ready
+     (unless (tool-system-ready?)
+       (initialize-tools-system!))
+     
+     ;; Variable scopes are handled by the environment system
+     
+     ;; Execute the tool command
+     (define result (execute-tool-command tc env))
+     
+     ;; Handle variable assignment if specified
+     (when (tool-command-target-variable tc)
+     (set-variable! (tool-command-target-variable tc)
+     (tool-result-data result)
+     env))
+     
+     ;; Return result data or formatted output
+     (if (tool-result-success? result)
+         (tool-result-data result)
+         (error 'tool-command "Tool execution failed: ~a" (tool-result-message result)))]
+
+
+
+    ;; Handle variable references
+    [(? variable-reference? vr)
+     (log-debug "Looking up variable reference: ~a" (variable-reference-name vr))
+     
+     ;; Look up variable using the environment system
+     (define value (lookup-variable (variable-reference-name vr) env))
+     (if value
+         value
+         (error 'variable-reference "Undefined variable: ~a" (variable-reference-name vr)))]
 
     [(? session-command? sc)
      ;; Handle session command
