@@ -19,8 +19,9 @@
          "builtin.rkt"
          "introspection.rkt"
          "pipe-engine.rkt"
-         "variables.rkt"
-         "../parser/ast.rkt")
+         "permissions.rkt"
+         "../parser/ast.rkt"
+         "../interpreter/environment.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; System Initialization
@@ -240,6 +241,23 @@
 ;; @param[env]{environment?} The environment
 ;; @returns{tool-result?} The result of tool execution
 (define (execute-tool-basic tool-name operation args flags env)
+  ;; Get current agent ID (defaulting to "system" if not specified)
+  (define agent-id (lookup-variable/default "current-agent-id" env "system"))
+  
+  ;; Get required effects for this tool
+  (define required-effects (get-tool-effects tool-name))
+  
+  ;; Check permissions before execution (this will raise an exception if denied)
+  (check-tool-permissions agent-id tool-name operation required-effects env)
+  
+  ;; Check if tool requires user confirmation
+  (when (requires-confirmation? tool-name operation)
+    (define confirmation (lookup-variable/default "user-confirmations" env (hash)))
+    (define tool-key (format "~a:~a" tool-name operation))
+    (unless (hash-ref confirmation tool-key #f)
+      (log-warning "Tool ~a:~a requires user confirmation (not implemented in this context)" 
+                   tool-name operation)))
+  
   (define tool-proc (lookup-tool tool-name operation))
   (with-handlers ([exn:fail? (λ (e)
                                (tool-error (exn-message e)
@@ -248,7 +266,7 @@
                                           (hash 'tool tool-name 'operation operation)))])
     ;; Execute the tool with substituted arguments
     (define substituted-args (substitute-variables-in-args args env))
-    (define result-data (apply tool-proc substituted-args))
+    (define result-data (tool-proc substituted-args flags env))
     (tool-success result-data
                   (infer-result-type result-data)
                   (format "~a:~a completed successfully" tool-name operation)
@@ -263,8 +281,7 @@
   (unless tools-system-initialized?
     (error 'execute-tool-command "Tools system not initialized"))
 
-  ;; Initialize variable scopes if needed
-  (initialize-variable-scopes! env)
+  ;; Variable scopes are handled by the environment system
 
   ;; Execute the command using the pipe engine
   (define tool-name (tool-command-tool-name cmd))
@@ -330,21 +347,20 @@
 
   (test-case "Tool execution"
     (initialize-tools-system!)
-    (define env (make-hash))
+    (define env (make-environment))
 
     ;; Test simple tool execution
-    (define cmd (tool-command "diagnostics" "version" '() (hash) #f #f #f))
+    (define cmd (tool-command "tools" "list" '() (hash) #f #f #f))
     (define result (execute-tool-command cmd env))
 
     (check-true (tool-result? result))
     (check-true (tool-result-success? result))
-    (check-true (hash? (tool-result-data result))))
+    (check-true (string? (tool-result-data result))))
 
   (test-case "Variable integration"
     (initialize-tools-system!)
-    (define env (make-hash))
-    (initialize-variable-scopes! env)
+    (define env (make-environment))
 
     ;; Set a variable and use it
-    (set-variable-scoped! "test_var" "hello" 'local env)
-    (check-equal? (lookup-variable-scoped "test_var" 'local env) "hello")))
+    (set-variable! "test_var" "hello" env)
+    (check-equal? (lookup-variable "test_var" env) "hello")))

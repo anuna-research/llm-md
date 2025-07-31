@@ -15,7 +15,8 @@
 [process-input-positioning (-> (listof string?) any/c (listof string?))]
 [serialize-for-pipe (-> any/c string?)]
 [type-compatible? (-> symbol? (listof symbol?) boolean?)]
-[validate-pipe-chain (-> (listof tool-command?) void?)]))
+[validate-pipe-chain (-> (listof tool-command?) void?)]
+[substitute-variables-in-args (-> (listof string?) any/c (listof string?))]))
 
 (require racket/contract
          racket/logging

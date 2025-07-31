@@ -184,9 +184,10 @@
       (define list-cmd (tool-command "tools" "list" '() (hash) #f #f #f))
       (define result (execute-tool-command list-cmd env))
       (check-true (tool-result-success? result))
-      (define tools (tool-result-data result))
-      (check-true (and (member "file" tools) #t))
-      (check-true (and (member "tools" tools) #t)))
+      (define tools-string (tool-result-data result))
+      (check-true (string? tools-string))
+      (check-true (regexp-match? #rx"file" tools-string))
+      (check-true (regexp-match? #rx"tools" tools-string)))
 
     (test-case "Tool description"
       (define env (setup-test-env))
@@ -195,9 +196,9 @@
       (define desc-cmd (tool-command "tools" "describe" (list "file") (hash) #f #f #f))
       (define result (execute-tool-command desc-cmd env))
       (check-true (tool-result-success? result))
-      (define metadata (tool-result-data result))
-      (check-true (hash? metadata))
-      (check-equal? (hash-ref metadata 'name) "file"))
+      (define description-string (tool-result-data result))
+      (check-true (string? description-string))
+      (check-true (regexp-match? #rx"Tool: file" description-string)))
 
     (test-case "Help system"
       (define env (setup-test-env))
@@ -206,7 +207,7 @@
       (define help-cmd (tool-command "tools" "help" '() (hash) #f #f #f))
       (define result (execute-tool-command help-cmd env))
       (check-true (tool-result-success? result))
-      (check-true (string-contains? (tool-result-data result) "LLM-MD Tools System")))))
+      (check-true (regexp-match? #rx"LLM-MD Tools System" (tool-result-data result))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Error Handling Tests
