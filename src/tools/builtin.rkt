@@ -21,6 +21,7 @@
          json
          "registry.rkt"
          "permissions.rkt"
+         "planner.rkt"
          "../parser/ast.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -195,54 +196,66 @@
 
 ;; File operation wrappers
 (define (file-read-wrapper args flags env)
-  (unless (>= (length args) 1) (error 'file-read "Missing path argument"))
+  (unless (>= (length args) 1)
+    (error 'file-read "Missing path argument"))
   (file-read-operation (first args)))
 
 (define (file-write-wrapper args flags env)
-  (unless (>= (length args) 2) (error 'file-write "Missing path and content arguments"))
+  (unless (>= (length args) 2)
+    (error 'file-write "Missing path and content arguments"))
   (file-write-operation (first args) (second args)))
 
 (define (file-list-wrapper args flags env)
-  (unless (>= (length args) 1) (error 'file-list "Missing directory argument"))
+  (unless (>= (length args) 1)
+    (error 'file-list "Missing directory argument"))
   (string-join (file-list-operation (first args)) "\n"))
 
 (define (file-exists-wrapper args flags env)
-  (unless (>= (length args) 1) (error 'file-exists "Missing path argument"))
+  (unless (>= (length args) 1)
+    (error 'file-exists "Missing path argument"))
   (file-exists-operation (first args)))
 
 (define (file-copy-wrapper args flags env)
-  (unless (>= (length args) 2) (error 'file-copy "Missing source and destination arguments"))
+  (unless (>= (length args) 2)
+    (error 'file-copy "Missing source and destination arguments"))
   (file-copy-operation (first args) (second args)))
 
 (define (file-delete-wrapper args flags env)
-  (unless (>= (length args) 1) (error 'file-delete "Missing path argument"))
+  (unless (>= (length args) 1)
+    (error 'file-delete "Missing path argument"))
   (file-delete-operation (first args)))
 
 ;; Shell operation wrappers
 (define (shell-exec-wrapper args flags env)
-  (unless (>= (length args) 1) (error 'shell-exec "Missing command"))
+  (unless (>= (length args) 1)
+    (error 'shell-exec "Missing command"))
   (shell-exec-operation (first args)))
 
 (define (shell-which-wrapper args flags env)
-  (unless (>= (length args) 1) (error 'shell-which "Missing command"))
+  (unless (>= (length args) 1)
+    (error 'shell-which "Missing command"))
   (or (shell-which-operation (first args)) "not found"))
 
 ;; Extract operation wrappers
 (define (extract-field-wrapper args flags env)
-  (unless (>= (length args) 2) (error 'extract-field "Missing data and field arguments"))
+  (unless (>= (length args) 2)
+    (error 'extract-field "Missing data and field arguments"))
   (extract-field-operation (first args) (second args)))
 
 (define (extract-item-wrapper args flags env)
-  (unless (>= (length args) 2) (error 'extract-item "Missing data and index arguments"))
+  (unless (>= (length args) 2)
+    (error 'extract-item "Missing data and index arguments"))
   (extract-item-operation (first args) (string->number (second args))))
 
 ;; Search operation wrappers
 (define (search-text-wrapper args flags env)
-  (unless (>= (length args) 1) (error 'search-text "Missing search term"))
+  (unless (>= (length args) 1)
+    (error 'search-text "Missing search term"))
   (string-join (search-text-operation (first args)) "\n"))
 
 (define (search-function-wrapper args flags env)
-  (unless (>= (length args) 1) (error 'search-function "Missing function name"))
+  (unless (>= (length args) 1)
+    (error 'search-function "Missing function name"))
   (string-join (search-function-operation (first args)) "\n"))
 
 ;; Diagnostics operation wrappers
@@ -264,60 +277,80 @@
 
   ;; File operations
   (register-tool! "file"
-                  (hash 'read file-read-wrapper
-                        'write file-write-wrapper
-                        'list file-list-wrapper
-                        'exists file-exists-wrapper
-                        'copy file-copy-wrapper
-                        'delete file-delete-wrapper)
+                  (hash 'read
+                        file-read-wrapper
+                        'write
+                        file-write-wrapper
+                        'list
+                        file-list-wrapper
+                        'exists
+                        file-exists-wrapper
+                        'copy
+                        file-copy-wrapper
+                        'delete
+                        file-delete-wrapper)
                   #:version "1.0.0")
-  
+
   ;; Register file tool effects
   (set-tool-effects! "file" '(read-fs write-fs delete-fs))
-  (mark-tool-safe-mode-compatible! "file" #f)  ; File operations not safe in restricted mode
+  (mark-tool-safe-mode-compatible! "file" #f) ; File operations not safe in restricted mode
 
   ;; Search operations
   (register-tool! "search"
-                  (hash 'text search-text-wrapper 
-                        'function search-function-wrapper)
+                  (hash 'text search-text-wrapper 'function search-function-wrapper)
                   #:version "1.0.0")
-  
+
   ;; Register search tool effects
   (set-tool-effects! "search" '(read-fs))
-  (mark-tool-safe-mode-compatible! "search" #t)  ; Search is safe
+  (mark-tool-safe-mode-compatible! "search" #t) ; Search is safe
 
   ;; Shell operations
   (register-tool! "shell"
-                  (hash 'exec shell-exec-wrapper 
-                        'which shell-which-wrapper)
+                  (hash 'exec shell-exec-wrapper 'which shell-which-wrapper)
                   #:version "1.0.0")
-  
+
   ;; Register shell tool effects
   (set-tool-effects! "shell" '(exec-shell process-spawn env-read))
-  (mark-tool-safe-mode-compatible! "shell" #f)  ; Shell is not safe
+  (mark-tool-safe-mode-compatible! "shell" #f) ; Shell is not safe
 
   ;; Extract operations
   (register-tool! "extract"
-                  (hash 'field extract-field-wrapper 
-                        'item extract-item-wrapper)
+                  (hash 'field extract-field-wrapper 'item extract-item-wrapper)
                   #:version "1.0.0")
-  
+
   ;; Register extract tool effects (pure data operations)
   (set-tool-effects! "extract" '())
-  (mark-tool-safe-mode-compatible! "extract" #t)  ; Extract is safe
+  (mark-tool-safe-mode-compatible! "extract" #t) ; Extract is safe
 
   ;; Diagnostics operations
   (register-tool! "diagnostics"
-                  (hash 'info diagnostics-info-wrapper
-                        'env diagnostics-env-wrapper
-                        'version diagnostics-version-wrapper)
+                  (hash 'info
+                        diagnostics-info-wrapper
+                        'env
+                        diagnostics-env-wrapper
+                        'version
+                        diagnostics-version-wrapper)
                   #:version "1.0.0")
-  
+
   ;; Register diagnostics tool effects
   (set-tool-effects! "diagnostics" '(env-read))
-  (mark-tool-safe-mode-compatible! "diagnostics" #t)  ; Diagnostics is safe
+  (mark-tool-safe-mode-compatible! "diagnostics" #t) ; Diagnostics is safe
 
-  (log-info "Registered built-in tools: file, search, shell, extract, diagnostics"))
+  ;; Planner operations
+  (register-tool! "planner"
+                  (hash 'create
+                        planner-create-wrapper
+                        'solve
+                        planner-solve-wrapper
+                        'validate
+                        planner-validate-wrapper)
+                  #:version "1.0.0")
+
+  ;; Register planner tool effects (read-fs for domain/problem files)
+  (set-tool-effects! "planner" '(read-fs))
+  (mark-tool-safe-mode-compatible! "planner" #t) ; Planning is safe
+
+  (log-info "Registered built-in tools: file, search, shell, extract, diagnostics, planner"))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tests
@@ -365,4 +398,5 @@
     (check-true (tool-exists? "search"))
     (check-true (tool-exists? "shell"))
     (check-true (tool-exists? "extract"))
-    (check-true (tool-exists? "diagnostics"))))
+    (check-true (tool-exists? "diagnostics"))
+    (check-true (tool-exists? "planner"))))

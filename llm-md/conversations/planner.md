@@ -1,6 +1,6 @@
 ### context >>>
 lang = "llm-md"
-system = "You are an expert command line interface designer and racket lang programmer"
+system = "You are an expert software specification writer"
 model = "urn:llm:anthropic:claude-sonnet-4-20250214"
 parameters = { temperature = 1, max_tokens = 22000, thinking = { type = "enabled", budget_tokens = 20000 } }
 root-dir = "../"
@@ -9,277 +9,362 @@ patch = true
 
 ### user >>>
 
-Describe this model;
+Create a new technical specification document for a built-in tool repo map;
 
-[](https://platform.openai.com/docs/models/o4-mini)
+{{@tools}}
+
+the purpose of the tool is to index a repo and provide relevant search context, by first parsing the AST and identifying the structure of the code, relationships between functions, and 
+
+[](https://aider.chat/2023/10/22/repomap.html)
+[](https://tree-sitter.github.io/tree-sitter/)
+[](https://raw.githubusercontent.com/Aider-AI/aider/refs/heads/main/aider/repomap.py)
+
+DO NOT WRITE ANY CODE
 
 
-### assistant >>>
+### @unknown >>>
 
-```thinking
+# Technical Specification: Built-in Tool Repo Map
 
-I'm being asked to analyze and describe a Racket language expression that appears to be using a data structure to represent a link. Let me break down what I'm seeing:
+## Overview
+
+This specification defines a new built-in tool called `repo-map` that provides intelligent repository indexing and search context functionality for the LLM-MD tools system. The tool analyzes code structure using AST parsing, identifies relationships between functions/modules, and provides relevant search context for development workflows.
+
+## Architecture
+
+### Tool Registration
+
+The `repo-map` tool will be registered in the built-in tools registry with the following operations:
+
+- `index` - Build/rebuild repository index
+- `search` - Search for relevant code context
+- `structure` - Show repository structure
+- `dependencies` - Show dependency relationships
+- `definitions` - Find symbol definitions
+- `references` - Find symbol references
+
+### Core Components
+
+#### 1. AST Parser Integration
+
+The tool will leverage existing AST parsing capabilities and extend them for multiple language support:
+
+- **Racket**: Use existing `src/parser/parser.rkt` infrastructure
+- **Multi-language**: Integrate Tree-sitter for broader language support
+- **Language Detection**: Automatic language detection based on file extensions
+- **Parser Registry**: Extensible parser system for adding new languages
+
+#### 2. Repository Indexer
+
+**Index Structure**:
+```
+repo-index/
+├── symbols/           # Symbol definitions and references
+├── dependencies/      # Inter-file dependencies
+├── structure/         # Directory and file structure
+├── metadata/          # File metadata (size, mtime, etc.)
+└── search-index/      # Optimized search structures
+```
+
+**Index Data Model**:
+- **Symbols**: Functions, classes, variables, constants
+- **Relationships**: Calls, imports, inheritance, composition
+- **Context**: Surrounding code, comments, documentation
+- **Scope**: Module, namespace, class hierarchies
+
+#### 3. Search Engine
+
+**Search Capabilities**:
+- **Semantic Search**: Find related functionality by purpose/behavior
+- **Symbol Search**: Exact and fuzzy symbol matching
+- **Context Search**: Find code that uses specific patterns
+- **Dependency Search**: Find code that depends on specific modules/functions
+
+**Ranking Algorithm**:
+- **Relevance**: Match quality and context similarity
+- **Frequency**: Usage patterns and call frequency
+- **Recency**: Recently modified files get slight boost
+- **Proximity**: Related symbols in same file/module
+
+#### 4. Context Provider
+
+**Context Types**:
+- **Definition Context**: Function/class definitions with signatures
+- **Usage Context**: Examples of how symbols are used
+- **Dependency Context**: Related modules and their relationships
+- **Documentation Context**: Comments, docstrings, README content
+
+## Tool Operations
+
+### `index` Operation
+
+**Purpose**: Build or rebuild the repository index
+
+**Signature**: `@repo-map:index $ [path] [--language=auto] [--force] [--exclude=patterns]`
+
+**Parameters**:
+- `path` (optional): Repository root path (default: current directory)
+- `--language`: Target language filter (default: auto-detect)
+- `--force`: Force rebuild of existing index
+- `--exclude`: Comma-separated patterns to exclude
+
+**Output**: Index statistics and completion status
+
+**Implementation Strategy**:
+1. Walk repository tree, respecting .gitignore and exclusion patterns
+2. Detect file languages and select appropriate parsers
+3. Parse files and extract symbols, relationships, documentation
+4. Build search indices and dependency graphs
+5. Store index data in efficient format (SQLite or custom binary format)
+
+### `search` Operation
+
+**Purpose**: Search for relevant code context
+
+**Signature**: `@repo-map:search $ query [--type=all] [--limit=10] [--context=3]`
+
+**Parameters**:
+- `query`: Search query (natural language or symbol pattern)
+- `--type`: Result type filter (function, class, variable, all)
+- `--limit`: Maximum number of results
+- `--context`: Lines of context around matches
+
+**Output**: Ranked list of relevant code snippets with context
+
+**Search Modes**:
+- **Symbol Mode**: Direct symbol name matching
+- **Semantic Mode**: Natural language description matching
+- **Pattern Mode**: Code pattern matching
+- **Mixed Mode**: Combination of above strategies
+
+### `structure` Operation
+
+**Purpose**: Show repository structure overview
+
+**Signature**: `@repo-map:structure $ [path] [--depth=3] [--show-symbols]`
+
+**Parameters**:
+- `path`: Root path for structure display
+- `--depth`: Maximum directory depth
+- `--show-symbols`: Include symbol counts per file
+
+**Output**: Tree-like structure with file and symbol information
+
+### `dependencies` Operation
+
+**Purpose**: Show dependency relationships
+
+**Signature**: `@repo-map:dependencies $ [symbol] [--direction=both] [--depth=2]`
+
+**Parameters**:
+- `symbol`: Target symbol (optional, shows all if omitted)
+- `--direction`: Dependency direction (incoming, outgoing, both)
+- `--depth`: Maximum dependency depth
+
+**Output**: Dependency graph in text format
+
+### `definitions` Operation
+
+**Purpose**: Find symbol definitions
+
+**Signature**: `@repo-map:definitions $ symbol [--type=all] [--exact]`
+
+**Parameters**:
+- `symbol`: Symbol name to find
+- `--type`: Definition type filter
+- `--exact`: Exact match only (no fuzzy matching)
+
+**Output**: List of definition locations with context
+
+### `references` Operation
+
+**Purpose**: Find symbol references
+
+**Signature**: `@repo-map:references $ symbol [--exclude-definitions] [--context=1]`
+
+**Parameters**:
+- `symbol`: Symbol name to find references for
+- `--exclude-definitions`: Exclude definition sites
+- `--context`: Lines of context around references
+
+**Output**: List of reference locations with usage context
+
+## Data Structures
+
+### Symbol Information
 
 ```racket
-(link (@ (text "") (url "https://platform.openai.com/docs/models/o4-mini") (content "Enable JavaScript and cookies to continue")))
+(struct symbol-info
+  (name          ; Symbol name
+   type          ; function, class, variable, etc.
+   file-path     ; File containing the symbol
+   line-number   ; Line number of definition
+   column        ; Column position
+   signature     ; Function signature or type info
+   doc-string    ; Associated documentation
+   scope         ; Containing scope/namespace
+   visibility    ; public, private, internal
+   relationships ; Dependencies and references
+   metadata)     ; Additional metadata
+  #:transparent)
 ```
 
-This appears to be a structured representation of a link where:
+### Dependency Relationship
 
-1. `link` is a function or constructor
-2. `@` is likely a tag or attribute marker
-3. The attributes include:
-   - `text` with an empty string value
-   - `url` with the value "https://platform.openai.com/docs/models/o4-mini"
-   - `content` with the value "Enable JavaScript and cookies to continue"
-
-The URL points to OpenAI's documentation for a model called "o4-mini", which is likely a variant of OpenAI's o4 models (I believe this is related to OpenAI's newer models, possibly a smaller version of their o4 model).
-
-The content value suggests that the person who tried to access this documentation page encountered a message requiring JavaScript and cookies to be enabled.
-
-Based on this, I should:
-1. Explain what the o4-mini model likely is (based on available information about OpenAI's models)
-2. Describe what I can infer about the Racket code structure being used
-3. Provide any insights about how this representation might be used in a Racket application
-
-The syntax appears to be using an S-expression format typical in Lisp-like languages such as Racket. The structure seems to be designed to represent a hyperlink with metadata.
-
-Let me create a response that addresses these points.
-```
-
-Based on the Racket expression you've provided, I can see you're working with a hyperlink data structure that points to the OpenAI o4-mini model documentation. Let me analyze this and provide a better way to represent and handle this in Racket.
-
-The o4-mini model is one of OpenAI's newer models in the o4 family - a smaller, more efficient version of their most advanced models. However, since you're getting a "Enable JavaScript and cookies to continue" message, you likely need a proper HTTP client in Racket to access this documentation programmatically.
-
-Here's how I would improve this link representation and create a utility to fetch model information:
-
-#### -- Begin Patch --
-##### Create: ./src/models.rkt
 ```racket
-#lang racket
-
-(require net/url
-         net/http-client
-         json)
-
-(provide (all-defined-out))
-
-;; Data structure for model information
-(struct model-info (name description capabilities context-length pricing url) #:transparent)
-
-;; Function to fetch model information from OpenAI
-(define (fetch-model-info model-name)
-  (define url (string->url (format "https://api.openai.com/v1/models/~a" model-name)))
-  
-  (with-handlers ([exn:fail? (lambda (e)
-                               (displayln (format "Error fetching model info: ~a" (exn-message e)))
-                               #f)])
-    (let* ([headers (list "User-Agent: Racket Client"
-                          (format "Authorization: Bearer ~a" (getenv "OPENAI_API_KEY")))]
-           [response (http-sendrecv 
-                      (url-host url)
-                      (url-path-string url)
-                      #:ssl? #t
-                      #:headers headers)])
-      (if (= (first response) 200)
-          (let ([data (bytes->jsexpr (fourth response))])
-            (model-info 
-             (hash-ref data 'id)
-             (hash-ref data 'description "No description available")
-             (hash-ref data 'capabilities null)
-             (hash-ref data 'context_length 0)
-             (hash-ref data 'pricing null)
-             (format "https://platform.openai.com/docs/models/~a" model-name)))
-          (begincode
-            (displayln (format "Error: ~a" (first response)))
-            (displayln (bytes->string/utf-8 (fourth response)))
-            #f)))))
-
-;; Get model info for o4-mini
-(define o4-mini-info
-  (model-info 
-   "o4-mini"
-   "Smaller version of the o4 model - optimized for efficiency with strong reasoning capabilities"
-   '("text generation" "reasoning" "problem solving")
-   128000
-   "$5 per million input tokens, $15 per million output tokens"
-   "https://platform.openai.com/docs/models/o4-mini"))
-
-;; Function to format model information for display
-(define (display-model-info info)
-  (printf "Model: ~a\n" (model-info-name info))
-  (printf "Description: ~a\n" (model-info-description info))
-  (printf "Context Length: ~a tokens\n" (model-info-context-length info))
-  (printf "Capabilities: ~a\n" (string-join (model-info-capabilities info) ", "))
-  (printf "Pricing: ~a\n" (model-info-pricing info))
-  (printf "Documentation: ~a\n" (model-info-url info)))
-
-;; Example usage
-(module+ main
-  (display-model-info o4-mini-info))
+(struct dependency
+  (from-symbol   ; Source symbol
+   to-symbol     ; Target symbol
+   relationship  ; calls, imports, inherits, etc.
+   file-path     ; File where relationship occurs
+   line-number   ; Line of the relationship
+   strength)     ; Relationship strength/frequency
+  #:transparent)
 ```
-#### -- End Patch --
 
-#### -- Begin Patch --
-##### Create: ./src/link-utils.rkt
+### Search Result
+
 ```racket
-#lang racket
-
-(provide (all-defined-out))
-
-;; Define a link structure that's more robust
-(struct link (text url content [attributes #:auto]) 
-  #:transparent
-  #:auto-value (hash))
-
-;; Function to create a link with optional attributes
-(define (make-link text url [content ""] #:attributes [attrs (hash)])
-  (link text url content attrs))
-
-;; Function to render a link as HTML
-(define (link->html lnk)
-  (format "<a href=\"~a\" ~a>~a</a>"
-          (link-url lnk)
-          (string-join
-           (for/list ([(k v) (in-hash (link-attributes lnk))])
-             (format "~a=\"~a\"" k v))
-           " ")
-          (if (string=? (link-text lnk) "")
-              (link-content lnk)
-              (link-text lnk))))
-
-;; Function to render a link as Markdown
-(define (link->markdown lnk)
-  (format "[~a](~a)"
-          (if (string=? (link-text lnk) "")
-              (link-content lnk)
-              (link-text lnk))
-          (link-url lnk)))
-
-;; Parse a link structure like the one provided
-(define (parse-link-expr expr)
-  (match expr
-    [`(link (@ (text ,t) (url ,u) (content ,c) . ,rest))
-     (make-link t u c #:attributes (for/hash ([attr rest])
-                                     (match attr
-                                       [`(,key ,val) (values key val)]
-                                       [_ (values "_" "_")])))]
-    [_ (make-link "" "" "Invalid link expression")]))
-
-;; Example of converting the original expression
-(module+ main
-  (define original-expr 
-    '(link (@ (text "") 
-             (url "https://platform.openai.com/docs/models/o4-mini") 
-             (content "Enable JavaScript and cookies to continue"))))
-  
-  (define parsed-link (parse-link-expr original-expr))
-  
-  (displayln "Original Expression:")
-  (displayln original-expr)
-  (displayln "\nParsed Link Structure:")
-  (displayln parsed-link)
-  (displayln "\nAs HTML:")
-  (displayln (link->html parsed-link))
-  (displayln "\nAs Markdown:")
-  (displayln (link->markdown parsed-link)))
+(struct search-result
+  (symbol-info   ; Matched symbol information
+   match-score   ; Relevance score (0.0-1.0)
+   match-type    ; exact, fuzzy, semantic
+   context-lines ; Surrounding code lines
+   snippet       ; Code snippet
+   file-path     ; File path
+   line-range)   ; Line range of result
+  #:transparent)
 ```
-#### -- End Patch --
 
-#### -- Begin Patch --
-##### Create: ./src/cli.rkt
+## Integration Points
+
+### File System Integration
+
+- **File Watching**: Monitor file changes for incremental updates
+- **Git Integration**: Respect .gitignore, track file modifications
+- **Path Resolution**: Use existing `file-utils.rkt` for path handling
+
+### Parser Integration
+
+- **Racket Parser**: Extend `src/parser/parser.rkt` for full language support
+- **Tree-sitter**: Integrate Tree-sitter for multi-language AST parsing
+- **Custom Parsers**: Plugin architecture for language-specific parsers
+
+### Search Integration
+
+- **Fuzzy Matching**: Use existing `fuzzy-match.rkt` for symbol matching
+- **Text Search**: Integrate with existing search tools
+- **Index Storage**: Efficient storage and retrieval mechanisms
+
+## Performance Considerations
+
+### Indexing Performance
+
+- **Incremental Updates**: Only re-index changed files
+- **Parallel Processing**: Multi-threaded parsing for large repositories
+- **Memory Management**: Stream processing for large files
+- **Caching**: Cache parsed ASTs and symbol information
+
+### Search Performance
+
+- **Index Optimization**: Pre-computed search structures
+- **Result Caching**: Cache frequent search results
+- **Pagination**: Support for large result sets
+- **Async Search**: Non-blocking search operations
+
+## Configuration
+
+### Default Configuration
+
 ```racket
-#lang racket
-
-(require "models.rkt"
-         "link-utils.rkt"
-         raco/command-name)
-
-(define program-name (short-program-name))
-
-(define (print-usage)
-  (printf "Usage: ~a COMMAND [ARGS...]\n\n" program-name)
-  (printf "Commands:\n")
-  (printf "  model-info MODEL-NAME  Display information about a specific model\n")
-  (printf "  fetch-model MODEL-NAME Fetch model information from OpenAI API\n")
-  (printf "  parse-link EXPRESSION  Parse a link expression and display various formats\n")
-  (printf "  help                   Display this help message\n"))
-
-(define (handle-model-info args)
-  (if (= (length args) 1)
-      (let ([model-name (first args)])
-        (cond
-          [(string=? model-name "o4-mini")
-           (display-model-info o4-mini-info)]
-          [else
-           (printf "Model information for '~a' is not available locally.\n" model-name)
-           (printf "Try using 'fetch-model ~a' to retrieve from the API.\n" model-name)]))
-      (begin
-        (printf "Error: model-info requires exactly one argument (the model name)\n")
-        (print-usage))))
-
-(define (handle-fetch-model args)
-  (if (= (length args) 1)
-      (let* ([model-name (first args)]
-             [info (fetch-model-info model-name)])
-        (if info
-            (display-model-info info)
-            (printf "Failed to fetch information for model '~a'\n" model-name)))
-      (begin
-        (printf "Error: fetch-model requires exactly one argument (the model name)\n")
-        (print-usage))))
-
-(define (handle-parse-link args)
-  (if (>= (length args) 1)
-      (let* ([expr-str (string-join args " ")]
-             [expr (with-handlers ([exn:fail? (lambda (e) #f)])
-                     (read (open-input-string expr-str)))]
-             [link (if expr (parse-link-expr expr) #f)])
-        (if link
-            (begin
-              (printf "Parsed Link:\n")
-              (printf "  Text: ~a\n" (link-text link))
-              (printf "  URL: ~a\n" (link-url link))
-              (printf "  Content: ~a\n" (link-content link))
-              (printf "\nAs HTML:\n  ~a\n" (link->html link))
-              (printf "\nAs Markdown:\n  ~a\n" (link->markdown link)))
-            (printf "Error: Could not parse expression: ~a\n" expr-str)))
-      (begin
-        (printf "Error: parse-link requires a link expression argument\n")
-        (print-usage))))
-
-(define (main args)
-  (if (null? args)
-      (print-usage)
-      (let ([command (first args)]
-            [rest-args (rest args)])
-        (cond
-          [(string=? command "model-info") (handle-model-info rest-args)]
-          [(string=? command "fetch-model") (handle-fetch-model rest-args)]
-          [(string=? command "parse-link") (handle-parse-link rest-args)]
-          [(string=? command "help") (print-usage)]
-          [else
-           (printf "Unknown command: ~a\n" command)
-           (print-usage)]))))
-
-(module+ main
-  (main (vector->list (current-command-line-arguments))))
-```
-#### -- End Patch --
-
-These three files create a complete command-line utility for working with model information and link structures:
-
-1. `models.rkt` - Defines a data structure for model information and provides functions to fetch model details from the OpenAI API
-2. `link-utils.rkt` - Provides tools for working with link structures, including parsing the format you provided and converting to HTML/Markdown
-3. `cli.rkt` - Creates a command-line interface to interact with these utilities
-
-The o4-mini model is a smaller variant of OpenAI's o4 models, designed to provide efficient performance while maintaining strong reasoning capabilities. It has a 128K token context window and is more cost-effective than larger models in the same family while still delivering good performance for many tasks.
-
-To use this CLI tool, you would run commands like:
-```
-racket cli.rkt model-info o4-mini
-racket cli.rkt parse-link '(link (@ (text "") (url "https://platform.openai.com/docs/models/o4-mini") (content "Enable JavaScript and cookies to continue")))'
+(define DEFAULT-REPO-MAP-CONFIG
+  (hash 'max-file-size (* 1024 1024)      ; 1MB max file size
+        'index-cache-ttl (* 60 60 24)      ; 24 hour cache TTL
+        'search-result-limit 50            ; Default search limit
+        'context-lines 3                   ; Default context
+        'excluded-patterns '("*.log" "*.tmp" "node_modules/")
+        'supported-languages '("racket" "python" "javascript" "c" "java")
+        'index-format 'sqlite              ; Index storage format
+        'parallel-processing #t))          ; Enable parallel processing
 ```
 
-### user >>>
+### Customization
 
+Users can override configuration through:
+- **Environment Variables**: `LLMMD_REPO_MAP_*` variables
+- **Config Files**: `.llmmd-repo-map.json` in repository root
+- **Tool Flags**: Runtime flags override defaults
+
+## Error Handling
+
+### Common Error Scenarios
+
+1. **Parse Failures**: Graceful handling of unparseable files
+2. **Large Files**: Memory-safe processing of large codebases
+3. **Permission Issues**: Handle restricted file access
+4. **Corrupted Index**: Automatic index rebuild detection
+5. **Language Support**: Clear messaging for unsupported languages
+
+### Recovery Strategies
+
+- **Partial Indexing**: Continue indexing even if some files fail
+- **Fallback Parsing**: Use text-based analysis when AST parsing fails
+- **Index Repair**: Automatic detection and repair of corrupted indices
+- **Graceful Degradation**: Provide basic functionality even with limited index
+
+## Testing Strategy
+
+### Unit Tests
+
+- **Parser Tests**: Verify AST extraction for each supported language
+- **Index Tests**: Test index building, updating, and querying
+- **Search Tests**: Validate search ranking and result quality
+- **Integration Tests**: End-to-end workflow testing
+
+### Performance Tests
+
+- **Large Repository Tests**: Test with codebases of varying sizes
+- **Memory Usage Tests**: Monitor memory consumption during indexing
+- **Search Speed Tests**: Measure search performance across different query types
+- **Concurrent Access Tests**: Test multi-user access patterns
+
+## Future Enhancements
+
+### Advanced Features
+
+1. **Semantic Code Search**: AI-powered semantic understanding
+2. **Code Change Impact**: Analyze impact of proposed changes
+3. **API Documentation**: Automatic API documentation generation
+4. **Code Quality Metrics**: Integration with quality analysis tools
+5. **Cross-Repository Search**: Search across multiple repositories
+
+### Integration Opportunities
+
+1. **IDE Integration**: Language server protocol support
+2. **CI/CD Integration**: Code review and quality checks
+3. **Documentation Tools**: Integration with documentation generators
+4. **Version Control**: Git history analysis and blame information
+
+## Implementation Timeline
+
+### Phase 1: Core Infrastructure (4-6 weeks)
+- Basic AST parsing and symbol extraction
+- Simple index storage and retrieval
+- Command-line interface for basic operations
+
+### Phase 2: Search Engine (3-4 weeks)
+- Implement search algorithms and ranking
+- Add fuzzy matching and semantic search
+- Performance optimization and caching
+
+### Phase 3: Advanced Features (4-5 weeks)
+- Dependency analysis and visualization
+- Multi-language support expansion
+- Integration with existing tool ecosystem
+
+### Phase 4: Polish and Optimization (2-3 weeks)
+- Performance tuning and optimization
+- Comprehensive testing and documentation
+- User experience improvements
+
+This specification provides a comprehensive foundation for implementing the `repo-map` tool as part of the LLM-MD built-in tools suite, offering intelligent code indexing and search capabilities that enhance developer productivity and code understanding.
