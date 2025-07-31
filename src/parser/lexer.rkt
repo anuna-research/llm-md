@@ -43,6 +43,22 @@
                               EQUALS
                               CONTEXT
                               SPECIAL-TOKEN
+                              ;; Tools System Tokens
+                              PIPE-OP
+                              SOFT-PIPE-OP
+                              PLACEHOLDER
+                              SCOPED-ASSIGNMENT
+                              ASSIGNMENT
+                              TOOL-COMMAND
+                              VERSIONED-TOOL-COMMAND
+                              VARIABLE-REF
+                              VAR-SUBST
+                              DOLLAR
+                              TIMEOUT-FLAG
+                              MEMORY-FLAG
+                              ERROR-MODE-FLAG
+                              FLAG
+                              SCOPE-KEYWORD
                               EOF))
 
 (define-tokens value-tokens (TEXT URI PATH VARIABLE-NAME))
@@ -111,11 +127,19 @@
                  ["@continue" (token-CONTINUE-KEYWORD)]
                  ["@input" (token-INPUT-KEYWORD)]
                  ["eval!" (token-EVAL-KEYWORD)]
+                 ;; --- Scope Keywords ---
+                 ["global" (token-SCOPE-KEYWORD)]
+                 ["session" (token-SCOPE-KEYWORD)]
+                 ["agent" (token-SCOPE-KEYWORD)]
+                 ["local" (token-SCOPE-KEYWORD)]
                  ;; --- Operators and Delimiters (HIGH PRECEDENCE) ---
                  [">>=" (token-FAN-OUT)]
                  [">>>" (token-SEQUENTIAL-FLOW)]
                  ["=>>" (token-FAN-IN)]
                  ["!>>" (token-AGENT-LOOP)] ; Explicitly match the loop operator
+                 ;; --- Pipe Operators ---
+                 ["||>" (token-SOFT-PIPE-OP)] ; Must come before |>
+                 ["|>" (token-PIPE-OP)]
                  [command-start (token-COMMAND-START)]
                  [command-end (token-COMMAND-END)]
                  [force-modifier (token-FORCE-MODIFIER)]
@@ -130,8 +154,16 @@
                  ["\"" (token-STRING-DELIMITER)]
                  [":" (token-COLON)]
                  ["=" (token-EQUALS)]
-                 ["_" (token-TERMINATOR)]
-                 ["$" (token-SHELL-COMMAND-SEPARATOR)]
+                 ["_" (token-PLACEHOLDER)] ; Change from TERMINATOR to PLACEHOLDER for tools
+                 ["$" (token-DOLLAR)] ; Change from SHELL-COMMAND-SEPARATOR to DOLLAR for tools
+                 ;; --- Tool Command Patterns ---
+                 ;; Tool command: @tool:operation (use TEXT token for now, parse in parser)
+                 [(:: "@" (:+ identifier-char) ":" (:+ identifier-char)) (token-TEXT lexeme)]
+                 ;; Variable substitution: @{variable} (use TEXT token for now)
+                 [(:: "@{" (:+ identifier-char) "}") (token-TEXT lexeme)]
+                 ;; Regular flags: --key=value or --flag
+                 [(:: "--" (:+ identifier-char) (:? (:: "=" (:* (:~ whitespace-char)))))
+                  (token-TEXT lexeme)]
                  ;; --- Value Tokens ---
                  [(:: "@" (:+ identifier-char)) (token-VARIABLE-NAME (substring lexeme 1))]
                  [uri (token-URI lexeme)]
@@ -172,8 +204,17 @@
     [(PENDING-RESPONSE) "??"]
     [(COMMENT-START) ";;"]
     [(ESCAPED-TEXT) "```"]
-    [(TERMINATOR) "_"]
-    [(SHELL-COMMAND-SEPARATOR) "$"]
+    [(PLACEHOLDER) "_"]
+    [(DOLLAR) "$"]
+    [(PIPE-OP) "|>"]
+    [(SOFT-PIPE-OP) "||>"]
+    [(TOOL-COMMAND) (format "@~a:~a" (car token-data) (cdr token-data))]
+    [(VERSIONED-TOOL-COMMAND)
+     (format "@~a:~a@~a" (first token-data) (second token-data) (third token-data))]
+    [(VARIABLE-REF) (format "@~a" token-data)]
+    [(VAR-SUBST) (format "@{~a}" token-data)]
+    [(FLAG) token-data]
+    [(SCOPE-KEYWORD) token-data]
     [(STRING-DELIMITER) "\""]
     [(COLON) ":"]
     [(EQUALS) "="]
@@ -319,12 +360,7 @@
            'input
            "{{!! @shell $ ls}} @variable_name"
            'expected-types
-           '(COMMAND-START FORCE-MODIFIER
-                           VARIABLE-NAME
-                           SHELL-COMMAND-SEPARATOR
-                           TEXT
-                           COMMAND-END
-                           VARIABLE-NAME)
+           '(COMMAND-START FORCE-MODIFIER VARIABLE-NAME DOLLAR TEXT COMMAND-END VARIABLE-NAME)
            'expected-values
            '(#f #f "shell" #f " ls" #f "variable_name"))
      (hash 'description
