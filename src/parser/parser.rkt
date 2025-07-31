@@ -651,31 +651,30 @@
                        [(CONTINUE-KEYWORD) (continue-statement)]
                        [(INPUT-KEYWORD) (input-statement)])
     (command-content [(control-statement) $1]
-    [(assignment) $1]
-    [(variable-operation) $1]
-    [(shell-command) $1]
-    [(eval-command) $1]
-    [(PENDING-RESPONSE) (pending-response)]
-    [(comment) $1]
-    [(VARIABLE-NAME) (variable $1)]
-    [(TEXT) (text-content $1)])
+                     [(assignment) $1]
+                     [(variable-operation) $1]
+                     [(shell-command) $1]
+                     [(eval-command) $1]
+                     [(PENDING-RESPONSE) (pending-response)]
+                     [(comment) $1]
+                     [(VARIABLE-NAME) (variable $1)]
+                     [(TEXT) (text-content $1)])
     (assignment [(VARIABLE-NAME EQUALS expression) (assignment (variable $1) '= $3)])
     (variable-operation [(VARIABLE-NAME expression) (variable-operation $1 $2)])
     (eval-command [(EVAL-KEYWORD expression) (eval-command $2)])
     (expression [(PENDING-RESPONSE) (pending-response)]
-    [(TEXT) (text-content $1)]
-    [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
-    [(VARIABLE-NAME) (variable $1)]
-    [(llm-md-command) $1])
-    
+                [(TEXT) (text-content $1)]
+                [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+                [(VARIABLE-NAME) (variable $1)]
+                [(llm-md-command) $1])
     (shell-command [(DOLLAR remaining-text) (shell-command #f $2)]
-    [(DOLLAR) (shell-command #f "")]
-    [(VARIABLE-NAME DOLLAR remaining-text) (parse-session-or-shell $1 $3)]
-     [(VARIABLE-NAME DOLLAR) (parse-session-or-shell $1 "")]
-    [(VARIABLE-NAME TEXT DOLLAR remaining-text)
-    (parse-session-or-shell (string-append "@" $1 $2) $4)]
-    [(VARIABLE-NAME TEXT DOLLAR) (parse-session-or-shell (string-append "@" $1 $2) "")]
-    [(TEXT DOLLAR remaining-text) (parse-tool-or-shell $1 $3)]
+                   [(DOLLAR) (shell-command #f "")]
+                   [(VARIABLE-NAME DOLLAR remaining-text) (parse-session-or-shell $1 $3)]
+                   [(VARIABLE-NAME DOLLAR) (parse-session-or-shell $1 "")]
+                   [(VARIABLE-NAME TEXT DOLLAR remaining-text)
+                    (parse-session-or-shell (string-append "@" $1 $2) $4)]
+                   [(VARIABLE-NAME TEXT DOLLAR) (parse-session-or-shell (string-append "@" $1 $2) "")]
+                   [(TEXT DOLLAR remaining-text) (parse-tool-or-shell $1 $3)]
                    [(TEXT DOLLAR) (parse-tool-or-shell $1 "")])
     (remaining-text [(escaped-text-token) $1]
                     [(remaining-text escaped-text-token) (string-append $1 $2)])
@@ -726,8 +725,7 @@
 ;; @param[text]{string?} The text to check
 ;; @returns{boolean?} True if contains pipe operators
 (define (contains-pipe-operator? text)
-  (or (string-contains? text "|>")
-      (string-contains? text "||>")))
+  (or (string-contains? text "|>") (string-contains? text "||>")))
 
 ;; @function{parse-pipe-expression}
 ;; @description{Parse a pipe expression from text}
@@ -752,29 +750,28 @@
 ;; @param[text]{string?} The text to parse
 ;; @returns{(or/c tool-command? pipe-expression? #f)} Parsed command with variable assignment or #f if not an assignment
 (define (parse-scoped-assignment text)
-  (define assignment-match (regexp-match #rx"^(global|session|agent|local)\\s+([a-zA-Z][a-zA-Z0-9_.-]+)\\s*=\\s*(.+)$" text))
+  (define assignment-match
+    (regexp-match #rx"^(global|session|agent|local)\\s+([a-zA-Z][a-zA-Z0-9_.-]+)\\s*=\\s*(.+)$" text))
   (if assignment-match
       (let ([scope (string->symbol (second assignment-match))]
             [var-name (third assignment-match)]
             [command-text (fourth assignment-match)])
         ;; Parse the command part and add variable assignment info
-        (define cmd (if (contains-pipe-operator? command-text)
-                        (parse-pipe-expression command-text)
-                        (parse-single-tool-command command-text)))
+        (define cmd
+          (if (contains-pipe-operator? command-text)
+              (parse-pipe-expression command-text)
+              (parse-single-tool-command command-text)))
         ;; Update the command with variable assignment info
         (cond
           [(tool-command? cmd)
            (tool-command (tool-command-tool-name cmd)
-                        (tool-command-operation cmd)
-                        (tool-command-arguments cmd)
-                        (tool-command-flags cmd)
-                        var-name
-                        scope
-                        (tool-command-pipe-input-type cmd))]
-          [(pipe-expression? cmd)
-           (pipe-expression (pipe-expression-commands cmd)
-                           var-name
-                           scope)]
+                         (tool-command-operation cmd)
+                         (tool-command-arguments cmd)
+                         (tool-command-flags cmd)
+                         var-name
+                         scope
+                         (tool-command-pipe-input-type cmd))]
+          [(pipe-expression? cmd) (pipe-expression (pipe-expression-commands cmd) var-name scope)]
           [else cmd]))
       #f))
 
@@ -788,23 +785,21 @@
       (let ([var-name (second assignment-match)]
             [command-text (third assignment-match)])
         ;; Parse the command part and add variable assignment info
-        (define cmd (if (contains-pipe-operator? command-text)
-                        (parse-pipe-expression command-text)
-                        (parse-single-tool-command command-text)))
+        (define cmd
+          (if (contains-pipe-operator? command-text)
+              (parse-pipe-expression command-text)
+              (parse-single-tool-command command-text)))
         ;; Update the command with variable assignment info (default to local scope)
         (cond
           [(tool-command? cmd)
            (tool-command (tool-command-tool-name cmd)
-                        (tool-command-operation cmd)
-                        (tool-command-arguments cmd)
-                        (tool-command-flags cmd)
-                        var-name
-                        'local
-                        (tool-command-pipe-input-type cmd))]
-          [(pipe-expression? cmd)
-           (pipe-expression (pipe-expression-commands cmd)
-                           var-name
-                           'local)]
+                         (tool-command-operation cmd)
+                         (tool-command-arguments cmd)
+                         (tool-command-flags cmd)
+                         var-name
+                         'local
+                         (tool-command-pipe-input-type cmd))]
+          [(pipe-expression? cmd) (pipe-expression (pipe-expression-commands cmd) var-name 'local)]
           [else cmd]))
       #f))
 
@@ -815,17 +810,42 @@
 (define (parse-single-tool-command text)
   (define parts (string-split text))
   (define tool-part (first parts))
-  (define args (if (> (length parts) 1) (rest parts) '()))
-  
-  (define tool-match (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" tool-part))
-  (if tool-match
-      (let ([tool-name (second tool-match)]
-            [operation (third tool-match)])
-        (tool-command tool-name operation 
+  (define args
+    (if (> (length parts) 1)
+        (rest parts)
+        '()))
+
+  ;; Try versioned tool pattern first: @tool:operation@1.2.3
+  (define versioned-match
+    (regexp-match
+     #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)@([0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9-]+)?)$"
+     tool-part))
+  (define tool-match
+    (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" tool-part))
+
+  (cond
+    [versioned-match
+     (let ([tool-name (second versioned-match)]
+           [operation (third versioned-match)]
+           [version (fourth versioned-match)])
+       (tool-command tool-name
+                     operation
+                     (filter (lambda (arg) (not (string-starts-with? arg "--"))) args)
+                     (hash-set (parse-tool-flags args) 'version version)
+                     #f
+                     #f
+                     #f))]
+    [tool-match
+     (let ([tool-name (second tool-match)]
+           [operation (third tool-match)])
+       (tool-command tool-name
+                     operation
                      (filter (lambda (arg) (not (string-starts-with? arg "--"))) args)
                      (parse-tool-flags args)
-                     #f #f #f))
-      (error 'parse-single-tool-command "Invalid tool command: ~a" text)))
+                     #f
+                     #f
+                     #f))]
+    [else (error 'parse-single-tool-command "Invalid tool command: ~a" text)]))
 
 ;; @function{parse-tool-or-shell}
 ;; @description{Parse either a tool command, pipe expression, or fall back to shell command}
@@ -833,8 +853,11 @@
 ;; @param[remaining]{string?} Remaining arguments
 ;; @returns{(or/c tool-command? pipe-expression? shell-command?)} Parsed command
 (define (parse-tool-or-shell text remaining)
-  (define full-text (if (string=? remaining "") text (string-append text " " remaining)))
-  
+  (define full-text
+    (if (string=? remaining "")
+        text
+        (string-append text " " remaining)))
+
   ;; Check for scoped assignment first
   (define scoped-assign (parse-scoped-assignment full-text))
   (if scoped-assign
@@ -847,21 +870,24 @@
             (if (contains-pipe-operator? full-text)
                 (parse-pipe-expression full-text)
                 ;; Not a pipe expression, check for single tool command
-                (let ([tool-match (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" text)])
+                (let ([tool-match
+                       (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" text)])
                   (if tool-match
                       (let ([tool-name (second tool-match)]
                             [operation (third tool-match)]
-                            [args (if (string=? remaining "") '() (string-split remaining))])
-                        (tool-command tool-name operation 
-                                     (filter (lambda (arg) (not (string-starts-with? arg "--"))) args)
-                                     (parse-tool-flags args)
-                                     #f #f #f))
+                            [args (if (string=? remaining "")
+                                      '()
+                                      (string-split remaining))])
+                        (tool-command tool-name
+                                      operation
+                                      (filter (lambda (arg) (not (string-starts-with? arg "--")))
+                                              args)
+                                      (parse-tool-flags args)
+                                      #f
+                                      #f
+                                      #f))
                       ;; Not a tool command, treat as shell command
                       (shell-command #f full-text))))))))
-
-
-
-
 
 ;; @function{parse-tool-arguments}
 ;; @description{Extract non-flag arguments from tool args list}

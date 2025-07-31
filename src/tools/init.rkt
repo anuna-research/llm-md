@@ -277,7 +277,9 @@
                    tool-name
                    operation)))
 
-  (define tool-proc (lookup-tool tool-name operation))
+  ;; Get version from flags if specified
+  (define version (hash-ref flags 'version ""))
+  (define tool-proc (lookup-tool tool-name operation #:version version))
   (with-handlers ([exn:fail? (λ (e)
                                (tool-error (exn-message e)
                                            #f
@@ -321,9 +323,10 @@
     (hash 'timeout (parse-timeout timeout-str) 'memory (parse-memory-limit memory-str)))
 
   ;; Look up the tool operation
+  (define version (hash-ref flags 'version ""))
   (define tool-proc
     (with-handlers ([exn:fail? (lambda (e) #f)])
-      (lookup-tool tool-name operation)))
+      (lookup-tool tool-name operation #:version version)))
   (if tool-proc
       (execute-with-controls tool-name operation args flags env error-mode resource-controls)
       (tool-error (format "Tool operation ~a:~a not found" tool-name operation)

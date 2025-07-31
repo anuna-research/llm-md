@@ -73,12 +73,15 @@
   ;; Validate pipe chain types
   (validate-pipe-chain commands)
 
+  ;; Determine pipe type from commands (check for soft-pipe operators)
+  (define pipe-type (if (has-soft-pipes? commands) 'soft 'regular))
+
   ;; Execute pipe chain
-  (define final-result (execute-pipe-chain commands env))
+  (define final-result (execute-pipe-chain commands env pipe-type))
 
   ;; Assign result if target variable specified
   (when target-var
-    (set-scoped-variable! target-var (tool-result-data final-result) scope env))
+    (set-scoped-variable! target-var (tool-result-data final-result) (or scope 'local) env))
 
   final-result)
 
@@ -86,9 +89,10 @@
 ;; @description{Execute a chain of tool commands with piped data flow}
 ;; @param[commands]{(listof tool-command?)} List of tool commands to execute in sequence
 ;; @param[env]{hash?} The execution environment
+;; @param[pipe-type]{symbol?} Either 'regular (fail-fast) or 'soft (error-tolerant)
 ;; @returns{tool-result?} The final result after executing all commands
-;; @example{(execute-pipe-chain commands env)}
-(define (execute-pipe-chain commands env)
+;; @example{(execute-pipe-chain commands env 'regular)}
+(define (execute-pipe-chain commands env [pipe-type 'regular])
   (define first-command (first commands))
   (define rest-commands (rest commands))
 
@@ -97,9 +101,20 @@
 
   ;; Pipe through remaining commands
   (for/fold ([result current-result]) ([cmd rest-commands])
-    (if (tool-result-success? result)
-        (execute-tool-command-with-input cmd (tool-result-data result) env)
-        result))) ; Pass error through
+    (case pipe-type
+      ['regular
+       ;; Fail-fast: stop on first error
+       (if (tool-result-success? result)
+           (execute-tool-command-with-input cmd (tool-result-data result) env)
+           result)] ; Pass error through
+      ['soft
+       ;; Error-tolerant: continue even on errors, pass error objects downstream
+       (define input-data
+         (if (tool-result-success? result)
+             (tool-result-data result)
+             (create-error-object result)))
+       (execute-tool-command-with-input cmd input-data env)]
+      [else (error 'execute-pipe-chain "Unknown pipe type: ~a" pipe-type)])))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tool Command Execution
@@ -269,6 +284,36 @@
 (define (format-tool-name cmd)
   "Format tool command name for display."
   (format "~a:~a" (tool-command-tool-name cmd) (tool-command-operation cmd)))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Soft Pipe Support Functions
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; @function{has-soft-pipes?}
+;; @description{Check if any command in the list uses soft pipes}
+;; @param[commands]{(listof tool-command?)} List of tool commands
+;; @returns{boolean?} True if soft pipes are used
+(define (has-soft-pipes? commands)
+  ;; For now, detect soft pipes from flags or command metadata
+  ;; This would need to be enhanced when parser supports ||> syntax
+  (for/or ([cmd commands])
+    (hash-ref (tool-command-flags cmd) 'soft-pipe #f)))
+
+;; @function{create-error-object}
+;; @description{Create an error object for soft pipe transmission}
+;; @param[result]{tool-result?} The failed tool result
+;; @returns{hash?} Error object for downstream tools
+(define (create-error-object result)
+  (hash 'type
+        'error
+        'message
+        (tool-result-message result)
+        'original-type
+        (tool-result-type result)
+        'metadata
+        (tool-result-metadata result)
+        'success
+        #f))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Variable Substitution
