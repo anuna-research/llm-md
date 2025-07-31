@@ -721,14 +721,103 @@
   (and (>= (string-length str) (string-length prefix))
        (string=? (substring str 0 (string-length prefix)) prefix)))
 
-;; @function{parse-tool-or-shell}
-;; @description{Parse either a tool command or fall back to shell command}
-;; @param[text]{string?} The text that might be a tool command
-;; @param[remaining]{string?} Remaining arguments
-;; @returns{(or/c tool-command? shell-command?)} Parsed command
-(define (parse-tool-or-shell text remaining)
-  (define args (if (string=? remaining "") '() (string-split remaining)))
-  (define tool-match (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" text))
+;; @function{contains-pipe-operator?}
+;; @description{Check if text contains pipe operators}
+;; @param[text]{string?} The text to check
+;; @returns{boolean?} True if contains pipe operators
+(define (contains-pipe-operator? text)
+  (or (string-contains? text "|>")
+      (string-contains? text "||>")))
+
+;; @function{parse-pipe-expression}
+;; @description{Parse a pipe expression from text}
+;; @param[text]{string?} The text containing pipe operators
+;; @returns{pipe-expression?} Parsed pipe expression
+(define (parse-pipe-expression text)
+  (define pipe-parts (split-on-pipe-operators text))
+  (define commands (map parse-single-tool-command pipe-parts))
+  (pipe-expression commands #f #f))
+
+;; @function{split-on-pipe-operators}
+;; @description{Split text on pipe operators, preserving operator type}
+;; @param[text]{string?} The text to split
+;; @returns{list?} List of command text parts
+(define (split-on-pipe-operators text)
+  ;; Simple split for now - can be enhanced later
+  (define parts (regexp-split #rx"\\s*\\|\\|?>\\s*" text))
+  (filter (lambda (p) (not (string=? p ""))) parts))
+
+;; @function{parse-scoped-assignment}
+;; @description{Parse scoped variable assignment like 'global var = @tool:op $ args'}
+;; @param[text]{string?} The text to parse
+;; @returns{(or/c tool-command? pipe-expression? #f)} Parsed command with variable assignment or #f if not an assignment
+(define (parse-scoped-assignment text)
+  (define assignment-match (regexp-match #rx"^(global|session|agent|local)\\s+([a-zA-Z][a-zA-Z0-9_.-]+)\\s*=\\s*(.+)$" text))
+  (if assignment-match
+      (let ([scope (string->symbol (second assignment-match))]
+            [var-name (third assignment-match)]
+            [command-text (fourth assignment-match)])
+        ;; Parse the command part and add variable assignment info
+        (define cmd (if (contains-pipe-operator? command-text)
+                        (parse-pipe-expression command-text)
+                        (parse-single-tool-command command-text)))
+        ;; Update the command with variable assignment info
+        (cond
+          [(tool-command? cmd)
+           (tool-command (tool-command-tool-name cmd)
+                        (tool-command-operation cmd)
+                        (tool-command-arguments cmd)
+                        (tool-command-flags cmd)
+                        var-name
+                        scope
+                        (tool-command-pipe-input-type cmd))]
+          [(pipe-expression? cmd)
+           (pipe-expression (pipe-expression-commands cmd)
+                           var-name
+                           scope)]
+          [else cmd]))
+      #f))
+
+;; @function{parse-simple-assignment}
+;; @description{Parse simple variable assignment like 'var = @tool:op $ args'}
+;; @param[text]{string?} The text to parse
+;; @returns{(or/c tool-command? pipe-expression? #f)} Parsed command with variable assignment or #f if not an assignment
+(define (parse-simple-assignment text)
+  (define assignment-match (regexp-match #rx"^([a-zA-Z][a-zA-Z0-9_.-]+)\\s*=\\s*(.+)$" text))
+  (if assignment-match
+      (let ([var-name (second assignment-match)]
+            [command-text (third assignment-match)])
+        ;; Parse the command part and add variable assignment info
+        (define cmd (if (contains-pipe-operator? command-text)
+                        (parse-pipe-expression command-text)
+                        (parse-single-tool-command command-text)))
+        ;; Update the command with variable assignment info (default to local scope)
+        (cond
+          [(tool-command? cmd)
+           (tool-command (tool-command-tool-name cmd)
+                        (tool-command-operation cmd)
+                        (tool-command-arguments cmd)
+                        (tool-command-flags cmd)
+                        var-name
+                        'local
+                        (tool-command-pipe-input-type cmd))]
+          [(pipe-expression? cmd)
+           (pipe-expression (pipe-expression-commands cmd)
+                           var-name
+                           'local)]
+          [else cmd]))
+      #f))
+
+;; @function{parse-single-tool-command}
+;; @description{Parse a single tool command from text}
+;; @param[text]{string?} The tool command text
+;; @returns{tool-command?} Parsed tool command
+(define (parse-single-tool-command text)
+  (define parts (string-split text))
+  (define tool-part (first parts))
+  (define args (if (> (length parts) 1) (rest parts) '()))
+  
+  (define tool-match (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" tool-part))
   (if tool-match
       (let ([tool-name (second tool-match)]
             [operation (third tool-match)])
@@ -736,10 +825,39 @@
                      (filter (lambda (arg) (not (string-starts-with? arg "--"))) args)
                      (parse-tool-flags args)
                      #f #f #f))
-      ;; Not a tool command, treat as shell command
-      (if (string=? remaining "")
-          (shell-command #f text)
-          (shell-command #f (string-append text " " remaining)))))
+      (error 'parse-single-tool-command "Invalid tool command: ~a" text)))
+
+;; @function{parse-tool-or-shell}
+;; @description{Parse either a tool command, pipe expression, or fall back to shell command}
+;; @param[text]{string?} The text that might be a tool command
+;; @param[remaining]{string?} Remaining arguments
+;; @returns{(or/c tool-command? pipe-expression? shell-command?)} Parsed command
+(define (parse-tool-or-shell text remaining)
+  (define full-text (if (string=? remaining "") text (string-append text " " remaining)))
+  
+  ;; Check for scoped assignment first
+  (define scoped-assign (parse-scoped-assignment full-text))
+  (if scoped-assign
+      scoped-assign
+      ;; Check for simple assignment
+      (let ([simple-assign (parse-simple-assignment full-text)])
+        (if simple-assign
+            simple-assign
+            ;; Check if this is a pipe expression
+            (if (contains-pipe-operator? full-text)
+                (parse-pipe-expression full-text)
+                ;; Not a pipe expression, check for single tool command
+                (let ([tool-match (regexp-match #rx"^@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)$" text)])
+                  (if tool-match
+                      (let ([tool-name (second tool-match)]
+                            [operation (third tool-match)]
+                            [args (if (string=? remaining "") '() (string-split remaining))])
+                        (tool-command tool-name operation 
+                                     (filter (lambda (arg) (not (string-starts-with? arg "--"))) args)
+                                     (parse-tool-flags args)
+                                     #f #f #f))
+                      ;; Not a tool command, treat as shell command
+                      (shell-command #f full-text))))))))
 
 
 

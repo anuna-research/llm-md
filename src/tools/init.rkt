@@ -50,6 +50,211 @@
   tools-system-initialized?)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Error Mode Handling
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; @function{parse-timeout}
+;; @description{Parse timeout from flag value}
+;; @param[timeout-str]{(or/c string? #f)} The timeout string
+;; @returns{(or/c number? #f)} Timeout in seconds or #f if not specified
+(define (parse-timeout timeout-str)
+  (if timeout-str
+      (let ([match (regexp-match #rx"^([0-9]+)(s|ms|m|h)$" timeout-str)])
+        (if match
+            (let ([amount (string->number (second match))]
+                  [unit (third match)])
+              (case unit
+                [("ms") (/ amount 1000.0)]
+                [("s") amount]
+                [("m") (* amount 60)]
+                [("h") (* amount 3600)]
+                [else amount]))
+            #f))
+      #f))
+
+;; @function{parse-memory-limit}
+;; @description{Parse memory limit from flag value}
+;; @param[memory-str]{(or/c string? #f)} The memory string
+;; @returns{(or/c number? #f)} Memory limit in bytes or #f if not specified
+(define (parse-memory-limit memory-str)
+  (if memory-str
+      (let ([match (regexp-match #rx"^([0-9]+)(B|KB|MB|GB)$" memory-str)])
+        (if match
+            (let ([amount (string->number (second match))]
+                  [unit (third match)])
+              (case unit
+                [("B") amount]
+                [("KB") (* amount 1024)]
+                [("MB") (* amount 1024 1024)]
+                [("GB") (* amount 1024 1024 1024)]
+                [else amount]))
+            #f))
+      #f))
+
+;; @function{parse-error-mode}
+;; @description{Parse error mode from flag value}
+;; @param[error-mode-str]{string?} The error mode string
+;; @returns{hash?} Parsed error mode configuration
+(define (parse-error-mode error-mode-str)
+  (cond
+    [(string=? error-mode-str "fail-fast") (hash 'type 'fail-fast)]
+    [(string=? error-mode-str "continue") (hash 'type 'continue)]
+    [(regexp-match #rx"^retry:([0-9]+):([0-9]+)(s|ms|m|h)$" error-mode-str)
+     =>
+     (lambda (match)
+       (define attempts (string->number (second match)))
+       (define delay-amount (string->number (third match)))
+       (define delay-unit (fourth match))
+       (define delay-ms (case delay-unit
+                          [("ms") delay-amount]
+                          [("s") (* delay-amount 1000)]
+                          [("m") (* delay-amount 60000)]
+                          [("h") (* delay-amount 3600000)]
+                          [else delay-amount]))
+       (hash 'type 'retry 'attempts attempts 'delay delay-ms))]
+    [else (hash 'type 'fail-fast)]))
+
+;; @function{execute-with-error-mode}
+;; @description{Execute tool with specified error handling mode}
+;; @param[tool-name]{string?} The tool name
+;; @param[operation]{string?} The operation name
+;; @param[args]{list?} The arguments
+;; @param[flags]{hash?} The flags
+;; @param[env]{environment?} The environment
+;; @param[error-mode]{hash?} The error mode configuration
+;; @returns{tool-result?} The result of tool execution
+(define (execute-with-error-mode tool-name operation args flags env error-mode)
+  (define error-type (hash-ref error-mode 'type 'fail-fast))
+  
+  (case error-type
+    ['fail-fast
+     ;; Default behavior - let errors propagate
+     (execute-tool-basic tool-name operation args flags env)]
+    
+    ['continue
+     ;; Catch errors and return error result instead of throwing
+     (with-handlers ([exn:fail? (λ (e)
+                                  (tool-error (exn-message e) #f 'recoverable-error))])
+       (execute-tool-basic tool-name operation args flags env))]
+    
+    ['retry
+     ;; Retry with specified attempts and delay
+     (define attempts (hash-ref error-mode 'attempts 3))
+     (define delay-ms (hash-ref error-mode 'delay 1000))
+     (execute-with-retry tool-name operation args flags env attempts delay-ms)]
+    
+    [else
+     ;; Unknown error mode - fall back to fail-fast
+     (execute-tool-basic tool-name operation args flags env)]))
+
+;; @function{execute-with-retry}
+;; @description{Execute tool with retry logic}
+;; @param[tool-name]{string?} The tool name
+;; @param[operation]{string?} The operation name
+;; @param[args]{list?} The arguments
+;; @param[flags]{hash?} The flags
+;; @param[env]{environment?} The environment
+;; @param[attempts]{integer?} Number of retry attempts
+;; @param[delay-ms]{integer?} Delay between retries in milliseconds
+;; @returns{tool-result?} The result of tool execution
+(define (execute-with-retry tool-name operation args flags env attempts delay-ms)
+  (define (try-execution attempt)
+    (with-handlers ([exn:fail? 
+                     (λ (e) 
+                       (if (< attempt attempts)
+                           (begin
+                             (log-debug "Retry ~a/~a for ~a:~a after ~ams" 
+                                       (+ attempt 1) attempts tool-name operation delay-ms)
+                             (sleep (/ delay-ms 1000.0))  ; sleep takes seconds
+                             (try-execution (+ attempt 1)))
+                           (tool-error (exn-message e) #f 'retry-exhausted)))])
+      (execute-tool-basic tool-name operation args flags env)))
+  (try-execution 1))
+
+;; @function{execute-with-controls}
+;; @description{Execute tool with error handling and resource controls}
+;; @param[tool-name]{string?} The tool name
+;; @param[operation]{string?} The operation name
+;; @param[args]{list?} The arguments
+;; @param[flags]{hash?} The flags
+;; @param[env]{environment?} The environment
+;; @param[error-mode]{hash?} The error mode configuration
+;; @param[resource-controls]{hash?} The resource control configuration
+;; @returns{tool-result?} The result of tool execution
+(define (execute-with-controls tool-name operation args flags env error-mode resource-controls)
+  (define timeout (hash-ref resource-controls 'timeout #f))
+  (define memory-limit (hash-ref resource-controls 'memory #f))
+  
+  (log-debug "Executing ~a:~a with timeout: ~a, memory limit: ~a" 
+             tool-name operation timeout memory-limit)
+  
+  (if timeout
+      ;; Execute with timeout
+      (execute-with-timeout tool-name operation args flags env error-mode timeout)
+      ;; Execute without timeout controls
+      (execute-with-error-mode tool-name operation args flags env error-mode)))
+
+;; @function{execute-with-timeout}
+;; @description{Execute tool with timeout control}
+;; @param[tool-name]{string?} The tool name
+;; @param[operation]{string?} The operation name
+;; @param[args]{list?} The arguments
+;; @param[flags]{hash?} The flags
+;; @param[env]{environment?} The environment
+;; @param[error-mode]{hash?} The error mode configuration
+;; @param[timeout-seconds]{number?} Timeout in seconds
+;; @returns{tool-result?} The result of tool execution
+(define (execute-with-timeout tool-name operation args flags env error-mode timeout-seconds)
+  ;; For now, implement a simple timeout using thread and sync/timeout
+  ;; In production, this could be enhanced with more sophisticated resource controls
+  (define result-box (box #f))
+  (define error-box (box #f))
+  
+  (define worker-thread
+    (thread (lambda ()
+              (with-handlers ([exn:fail? (λ (e) (set-box! error-box e))])
+                (define result (execute-with-error-mode tool-name operation args flags env error-mode))
+                (set-box! result-box result)))))
+  
+  (define completed? (sync/timeout timeout-seconds worker-thread))
+  
+  (if completed?
+      ;; Tool completed within timeout
+      (if (unbox error-box)
+          (raise (unbox error-box))  ; Re-raise the error
+          (unbox result-box))        ; Return the result
+      ;; Tool timed out
+      (begin
+        (kill-thread worker-thread)
+        (tool-error (format "Tool ~a:~a timed out after ~a seconds" tool-name operation timeout-seconds)
+                    #f
+                    'timeout
+                    (hash 'tool tool-name 'operation operation 'timeout timeout-seconds)))))
+
+;; @function{execute-tool-basic}
+;; @description{Basic tool execution without error handling}
+;; @param[tool-name]{string?} The tool name
+;; @param[operation]{string?} The operation name
+;; @param[args]{list?} The arguments
+;; @param[flags]{hash?} The flags
+;; @param[env]{environment?} The environment
+;; @returns{tool-result?} The result of tool execution
+(define (execute-tool-basic tool-name operation args flags env)
+  (define tool-proc (lookup-tool tool-name operation))
+  (with-handlers ([exn:fail? (λ (e)
+                               (tool-error (exn-message e)
+                                          #f
+                                          'execution-error
+                                          (hash 'tool tool-name 'operation operation)))])
+    ;; Execute the tool with substituted arguments
+    (define substituted-args (substitute-variables-in-args args env))
+    (define result-data (apply tool-proc substituted-args))
+    (tool-success result-data
+                  (infer-result-type result-data)
+                  (format "~a:~a completed successfully" tool-name operation)
+                  (hash 'tool tool-name 'operation operation))))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tool Execution Interface
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -69,23 +274,22 @@
 
   (log-debug "Executing ~a:~a with args ~a" tool-name operation args)
 
+  ;; Parse error mode if specified
+  (define error-mode-str (hash-ref flags 'error-mode "fail-fast"))
+  (define error-mode (parse-error-mode error-mode-str))
+  
+  ;; Parse resource controls if specified
+  (define timeout-str (hash-ref flags 'timeout #f))
+  (define memory-str (hash-ref flags 'memory #f))
+  (define resource-controls (hash 'timeout (parse-timeout timeout-str)
+                                  'memory (parse-memory-limit memory-str)))
+
   ;; Look up the tool operation
   (define tool-proc
     (with-handlers ([exn:fail? (lambda (e) #f)])
       (lookup-tool tool-name operation)))
   (if tool-proc
-      (with-handlers ([exn:fail? (λ (e)
-                                   (tool-error (exn-message e)
-                                               #f
-                                               'execution-error
-                                               (hash 'tool tool-name 'operation operation)))])
-        ;; Execute the tool with substituted arguments
-        (define substituted-args (substitute-variables-in-args args env))
-        (define result-data (apply tool-proc substituted-args))
-        (tool-success result-data
-                      (infer-result-type result-data)
-                      (format "~a:~a completed successfully" tool-name operation)
-                      (hash 'tool tool-name 'operation operation)))
+      (execute-with-controls tool-name operation args flags env error-mode resource-controls)
       (tool-error (format "Tool operation ~a:~a not found" tool-name operation)
                   #f
                   'not-found
