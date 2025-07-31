@@ -1,0 +1,363 @@
+<h3
+id="llm-md-agent-framework-architecture-specification"><strong>LLM-MD
+Agent Framework – Architecture Specification</strong></h3>
+<p><strong>Version</strong> 1.2       <strong>Status</strong> DRAFT
+<strong>Date</strong>  2024-05-28 <strong>Authors</strong> Anuna
+Research + Community Contributors</p>
+<p>This document specifies the v1.2 agent architecture, evolving from
+the initial v1.1 draft. It promotes the agent’s cognitive loop from a
+hardcoded Racket function to a first-class, user-configurable
+<code>think.md</code> file. This leverages the existing
+<code>agent-chain</code> interpreter, enhances modularity, and
+introduces a clear path for agents to achieve meta-cognition by
+modifying their own logic files.</p>
+<h3 id="objectives">1. Objectives</h3>
+<ul>
+<li><strong>Modularise</strong> the classical agent cognitive cycle
+(e.g., Sense-Propose-Evaluate-Select-Act-Learn).</li>
+<li><strong>Represent</strong> every stage <em>and the cognitive
+workflow itself</em> as standard <code>llm-md</code> files, allowing
+users to read, edit, and version-control the agent’s reasoning
+strategies.</li>
+<li><strong>Persist</strong> conversation history by <em>appending</em>
+to these files, transforming them into transparent, auditable logs.</li>
+<li><strong>Reuse</strong> the existing parsing, evaluation, and
+<strong><code>agent-chain</code> machinery</strong> with minimal
+modifications.</li>
+<li><strong>Provide</strong> a clean plug-in surface where each step
+adheres to a simple, consistent contract.</li>
+</ul>
+<h3 id="high-level-architecture">2. High-level Architecture</h3>
+<p>The system’s core logic is deferred to a new <code>think.md</code>
+file, which defines the agent’s cognitive cycle as an agent chain. The
+orchestrator’s role is simplified to managing the overall iteration loop
+and invoking the existing <code>llm-md</code> interpreter, which in turn
+executes the <code>think.md</code> pipeline.</p>
+<pre><code>            ┌────────────────────────────────────────┐
+            │     User (CLI: llm-md agent …)         │
+            └──────────────────┬─────────────────────┘
+                               │
+                               ▼
+                  ┌──────────────────────────┐
+                  │ Agent-Loop Orchestrator  │  (agent-loop.rkt)
+                  └──────┬───────────────────┘
+                         │ (manages loop state &amp; iteration scope)
+                         ▼
+        ┌──────────────────────────────────┐        ┌──────────────────────────┐
+        │   Shared Racket Environment      │        │  LLM-MD Interpreter Core │
+        │        (loop-env)                │        │  (agent-chain.rkt etc.)  │
+        └──────────────────────────────────┘        └────────────┬─────────────┘
+                                                                 │ (executes)
+          (Each step is an agent referenced by ↓ )               ▼
+  sense.md  propose.md  evaluate.md …             ┌──────────────────────────┐
+  ────────────────────────────────────            │        think.md          │
+  ↑        ↑        ↑        ↑        ↑            │ (e.g., sense &gt;&gt;&gt; propose │
+  │append  │append  │append  │append  │append       │ &gt;&gt;&gt; evaluate.fan_out …)  │
+  │        │        │        │        │             └──────────────────────────┘
+  └────────┴────────┴────────┴────────┴────────────────────────────────────────┘
+   (Each file is appended to &amp; evaluated during its step in the think pipeline)</code></pre>
+<h3 id="file-directory-conventions">3. File &amp; Directory
+Conventions</h3>
+<p>An agent is defined by a directory containing its logic files and the
+new <code>think.md</code> workflow definition.</p>
+<p><strong>Standard Agent Directory Structure:</strong></p>
+<pre><code>my-agent/
+├─ think.md         # Defines the cognitive cycle using agent-chain syntax
+├─ sense.md         # Agent that produces @state_summary
+├─ propose.md       # Agent that produces @candidates
+├─ evaluate.md      # Agent that scores a SINGLE candidate
+├─ select.md        # Agent that produces @selected_action
+├─ learn.md         # Agent that produces @learning_notes
+└─ README.md        # Free-form documentation (ignored)</code></pre>
+<p><strong><code>think.md</code> Example:</strong> This file is the
+heart of the agent, defining its cognitive cycle using the existing
+<code>agent-chain</code> syntax.</p>
+<pre class="llm-md"><code>### context &gt;&gt;&gt;
+# This file defines the agent&#39;s main cognitive loop.
+# It chains together the different step agents.
+
+# Define aliases for our step files, which are themselves agents.
+[[agents]]
+name = &quot;sense&quot;
+urn = &quot;file:./sense.md&quot;
+
+[[agents]]
+name = &quot;propose&quot;
+urn = &quot;file:./propose.md&quot;
+
+[[agents]]
+name = &quot;evaluate_one&quot;
+urn = &quot;file:./evaluate.md&quot;
+
+[[agents]]
+name = &quot;select&quot;
+urn = &quot;file:./select.md&quot;
+
+[[agents]]
+name = &quot;learn&quot;
+urn = &quot;file:./learn.md&quot;
+
+### think &gt;&gt;&gt;
+
+# The agent&#39;s thought process, executed as an agent chain.
+sense &gt;&gt;&gt; propose &gt;&gt;&gt; evaluate_one.fan_out &gt;&gt;&gt; select &gt;&gt;&gt; learn</code></pre>
+<p><strong>Data Contract:</strong> Each step consumes variables from the
+environment and writes its primary output to a conventionally-named
+variable. The <code>evaluate</code> step is simplified to operate on a
+single item, with the <code>fan_out</code> operator in
+<code>think.md</code> handling parallelization.</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>Step</th>
+<th>Reads from <code>iteration_env</code></th>
+<th>Writes to <code>iteration_env</code></th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sense</code></td>
+<td><code>@problem_description</code>, <code>@iteration_current</code>,
+<code>@global_state</code></td>
+<td><code>@state_summary</code></td>
+<td>Summarizes the current situation.</td>
+</tr>
+<tr>
+<td><code>propose</code></td>
+<td><code>@state_summary</code></td>
+<td><code>@candidates</code></td>
+<td>Generates a Racket list of action strings.</td>
+</tr>
+<tr>
+<td><code>evaluate</code></td>
+<td><code>@state_summary</code>, <code>@item</code> (from
+<code>fan_out</code> over <code>@candidates</code>)</td>
+<td><code>@scored_item</code></td>
+<td>Scores a single candidate, producing
+<code>(list score candidate)</code>.</td>
+</tr>
+<tr>
+<td><code>select</code></td>
+<td>The list of all <code>@scored_item</code> from the fan-out</td>
+<td><code>@selected_action</code></td>
+<td>Chooses the single best action string from the collected
+scores.</td>
+</tr>
+<tr>
+<td><code>act</code>*</td>
+<td><code>@selected_action</code></td>
+<td><code>@action_result</code></td>
+<td><strong>Orchestrator-run</strong> tool/shell command. Result
+includes stdout, stderr, and exit code.</td>
+</tr>
+<tr>
+<td><code>learn</code></td>
+<td>All vars from the iteration</td>
+<td><code>@learning_notes</code>, <code>@global_state</code> (optional
+update)</td>
+<td>Reflects on the outcome to update long-term state.</td>
+</tr>
+</tbody>
+</table>
+<p>*<code>act</code> is not an <code>llm-md</code> file in v1.2. It is a
+direct action performed by the orchestrator.</p>
+<h3 id="agent-loop-orchestrator-agent-loop.rkt">4. Agent-Loop
+Orchestrator (<code>agent-loop.rkt</code>)</h3>
+<p>The orchestrator is a simple loop manager. It handles iteration
+state, invokes the <code>agent-chain</code> interpreter on
+<code>think.md</code>, and performs the final <code>act</code> step.</p>
+<div class="sourceCode" id="cb4"><pre
+class="sourceCode racket"><code class="sourceCode racket"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="op">(</span><span class="ex">define</span><span class="fu"> </span><span class="op">(</span>run-agent-loop agent-dir</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>                        #:iterations <span class="op">[</span>n <span class="dv">10</span><span class="op">]</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>                        #:problem    <span class="op">[</span>problem <span class="st">&quot;&quot;</span><span class="op">]</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>                        ...<span class="op">)</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="co">;; The long-term state of the agent, persists across iterations.</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="op">(</span><span class="ex">define</span><span class="fu"> loop-env </span><span class="op">(</span>make-environment<span class="op">))</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>  <span class="op">(</span>define-variable! <span class="st">&quot;problem_description&quot;</span> problem loop-env<span class="op">)</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>  <span class="op">(</span>define-variable! <span class="st">&quot;global_state&quot;</span> <span class="op">(</span>make-hash<span class="op">)</span> loop-env<span class="op">)</span> <span class="co">; For learnings</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>  <span class="op">(</span><span class="ex">define</span><span class="fu"> think-file </span><span class="op">(</span>build-path agent-dir <span class="st">&quot;think.md&quot;</span><span class="op">))</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>  <span class="op">(</span>unless <span class="op">(</span><span class="kw">file-exists?</span> think-file<span class="op">)</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span>raise-user-error &#39;run-agent-loop <span class="st">&quot;Agent is missing required think.md file.&quot;</span><span class="op">))</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>  <span class="op">(</span>for <span class="op">([</span>i <span class="op">(</span>in-range n<span class="op">)])</span></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>    <span class="co">;; --- Iteration Scoping ---</span></span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>    <span class="co">;; Create a new, temporary environment for this loop iteration.</span></span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>    <span class="co">;; It inherits from `loop-env`, allowing it to read global state.</span></span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="ex">define</span><span class="fu"> iteration-env </span><span class="op">(</span>make-environment loop-env<span class="op">))</span></span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span>define-variable! <span class="st">&quot;iteration_current&quot;</span> <span class="op">(</span>add1 i<span class="op">)</span> iteration-env<span class="op">)</span></span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>    <span class="co">;; --- Execute the Cognitive Cycle ---</span></span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>    <span class="co">;; The core logic is deferred to the agent-chain interpreter.</span></span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span>execute-think-pipeline think-file iteration-env<span class="op">)</span></span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a>    <span class="co">;; --- Perform the Action ---</span></span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>    <span class="co">;; The &#39;act&#39; step is special-cased in the orchestrator for v1.2</span></span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span>perform-act! iteration-env #:dry-run? dry-run?<span class="op">)</span></span>
+<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a>    <span class="co">;; --- Learn and Persist State ---</span></span>
+<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a>    <span class="co">;; The `learn` step (part of the pipeline) can update `global_state`</span></span>
+<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a>    <span class="co">;; because `iteration-env` has a lexical link to `loop-env`.</span></span>
+<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span>when <span class="op">(</span>lookup-variable/default <span class="st">&quot;agent_should_stop&quot;</span> iteration-env <span class="dv">#f</span><span class="op">)</span></span>
+<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a>      <span class="op">(</span><span class="kw">break</span><span class="op">))))</span></span></code></pre></div>
+<p><strong>State Promotion:</strong> The <code>learn.md</code> agent can
+promote knowledge from the temporary <code>iteration-env</code> to the
+persistent <code>loop-env</code> by modifying variables defined in the
+parent scope (e.g., <code>@global_state</code>). This is a clean,
+standard pattern for managing short-term vs. long-term memory.</p>
+<h3 id="cli-integration-cli.rkt">5. CLI Integration
+(<code>cli.rkt</code>)</h3>
+<p>(CLI specification remains the same as v1.1, as it is compatible with
+this refined architecture.)</p>
+<h3 id="extensibility-and-tool-use">6. Extensibility and Tool Use</h3>
+<p>The refined architecture makes workflow extensibility a primary
+feature via <code>think.md</code>.</p>
+<ul>
+<li><strong>Workflow Strategy:</strong> Users can define completely
+custom workflows by editing <code>think.md</code>. Examples:
+<ul>
+<li><strong>Reflective Loop:</strong>
+<code>sense &gt;&gt;&gt; propose &gt;&gt;&gt; critique &gt;&gt;&gt; refine_proposal &gt;&gt;&gt; select &gt;&gt;&gt; ...</code></li>
+<li><strong>Simple Tool Use:</strong>
+<code>sense &gt;&gt;&gt; select_tool &gt;&gt;&gt; format_input &gt;&gt;&gt; execute_tool &gt;&gt;&gt; ...</code></li>
+</ul></li>
+<li><strong>Parallelism:</strong> Any step can be parallelized using the
+<code>.fan_out</code> operator (e.g.,
+<code>propose &gt;&gt;&gt; evaluate.fan_out</code>). The existing
+<code>agent-chain</code> interpreter handles the mechanics.</li>
+<li><strong>Tool Use (Structured):</strong> The
+<code>@selected_action</code> variable should be a structured value
+(e.g., a Racket hash or JSON string) like
+<code>(hash 'tool "shell" 'command "ls -l")</code>. The
+<code>perform-act!</code> function in the orchestrator inspects this
+structure and dispatches to the correct, sandboxed handler.</li>
+</ul>
+<h3 id="error-handling-observability">7. Error Handling &amp;
+Observability</h3>
+<ul>
+<li><strong>Auditability:</strong> The primary feature is the “living
+log.” The <code>think.md</code> file itself serves as a high-level,
+human-readable log of the agent’s core strategy for each iteration.</li>
+<li><strong>Graceful Failure:</strong> If a step in the
+<code>think.md</code> chain fails, the orchestrator catches the
+exception, logs the error to the specific step’s <code>.md</code> file,
+and can terminate the loop cleanly or invoke a special
+<code>handle_error.md</code> agent.</li>
+</ul>
+<h3 id="security-notes">8. Security Notes</h3>
+<p>The execution of arbitrary code and the ability for self-modification
+present significant security risks. The framework must provide robust
+safeguards.</p>
+<ul>
+<li><strong><code>--approve-commands</code>:</strong> An interactive
+mode that prints each command (shell or file modification) and requires
+explicit user approval (<code>y/N</code>) before execution. <strong>This
+should be the recommended default for any untrusted or self-modifying
+agent.</strong></li>
+<li><strong><code>--dry-run</code>:</strong> A simulation mode that
+prevents all execution and file modification.</li>
+<li><strong>Sandboxing:</strong>
+<ul>
+<li>All <code>act</code> step operations, especially file I/O,
+<strong>must</strong> be sandboxed to the agent’s own directory.</li>
+<li>Future versions will support containerization (e.g., Docker) for
+shell commands.</li>
+</ul></li>
+<li><strong>Version Control:</strong> The agent’s directory
+<strong>must</strong> be a <code>git</code> repository. This provides an
+essential safety net. The orchestrator can be configured to
+automatically <code>git commit</code> after successful
+self-modifications, creating a clear history of the agent’s
+evolution.</li>
+</ul>
+<h3 id="self-modification-and-meta-cognition">9. Self-Modification and
+Meta-Cognition</h3>
+<p>A key feature of this architecture is enabling agents that can learn
+and adapt their own strategies and capabilities by reading and writing
+the <code>.md</code> files that define their behavior.</p>
+<ul>
+<li><strong>The Mechanism:</strong> Self-modification is a natural
+outcome of the architecture. The <code>learn.md</code> agent can reason
+about its own performance and, as its action, generate a structured
+command to modify one of its own files (e.g.,
+<code>(hash 'tool "file_rewrite" 'path "./propose.md" 'new_content "...")</code>).
+The <code>act</code> step then safely executes this change.</li>
+<li><strong>The Spectrum of Autonomy:</strong>
+<ol type="1">
+<li><strong>Strategy Tuning:</strong> Rewriting prompts in
+<code>propose.md</code> or other steps.</li>
+<li><strong>Meta-Cognition:</strong> Rewriting <code>think.md</code> to
+change the cognitive cycle itself.</li>
+<li><strong>Capability Expansion:</strong> Writing a new file,
+<code>new_skill.md</code>, and integrating it into the
+<code>think.md</code> workflow.</li>
+</ol></li>
+</ul>
+<h3 id="roadmap">10. Roadmap</h3>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>Version</th>
+<th>Key Features</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>v1.2</strong></td>
+<td><strong>Foundational Release:</strong> <code>think.md</code> for
+dynamic workflows, iteration scoping, <code>fan_out</code>, basic
+<code>act</code> step dispatching structured commands.</td>
+<td><strong>This Doc</strong></td>
+</tr>
+<tr>
+<td>v1.3</td>
+<td><strong>Security Hardening:</strong> Implement
+<code>--approve-commands</code> and a robust Docker/chroot sandbox for
+the <code>act</code> step, especially for file I/O.</td>
+<td>Planned</td>
+</tr>
+<tr>
+<td>v1.4</td>
+<td><strong>Structured Tooling:</strong> Formalize the <code>act</code>
+step as a tool dispatcher. Implement <code>file_read</code>,
+<code>file_write</code>, and <code>shell</code> as the first built-in
+tools.</td>
+<td>Planned</td>
+</tr>
+<tr>
+<td>v1.5</td>
+<td><strong>State &amp; Memory:</strong> Introduce an API for the
+<code>learn</code> step to interface with persistent storage (SQLite,
+vector DBs) for <code>@global_state</code>.</td>
+<td>Planned</td>
+</tr>
+<tr>
+<td>v1.6</td>
+<td><strong>Meta-Cognition:</strong> The <code>learn</code> agent gains
+the ability to use the <code>file_</code> tools to rewrite its own
+<code>.md</code> files. Auto-committing changes to git.</td>
+<td>Planned</td>
+</tr>
+<tr>
+<td>v2.0</td>
+<td><strong>Autonomous Capability Expansion:</strong> The agent can
+write, register, and integrate entirely new tool agents into its
+<code>think.md</code> file.</td>
+<td>Vision</td>
+</tr>
+</tbody>
+</table>
+<hr />

@@ -209,7 +209,8 @@
              (substring content 0 (min 200 (string-length content))))
 
   (with-handlers ([exn:fail? (λ (e)
-                               (raise-context-error "TOML parse error in context message: ~a" (exn-message e)))])
+                               (raise-context-error "TOML parse error in context message: ~a"
+                                                    (exn-message e)))])
 
     ;; The MAIN FIX: Call parse-toml directly with the raw string content.
     (define parsed-toml (parse-toml content))
@@ -232,41 +233,47 @@
                     stack)
                " "))
 
-;; Helper function to parse session or shell commands 
+;; Helper function to parse session or shell commands
 ;; This handles syntax like: @session:name $ command or @shell:operation $ args
 (define (parse-session-or-shell prefix command-text)
   (log-debug "parse-session-or-shell: prefix=~s, command-text=~s" prefix command-text)
   (cond
     ;; @session-<name> - extract session name and create session command (dash syntax)
     [(and prefix (regexp-match #rx"^session-([a-zA-Z0-9_-]+)$" prefix))
-     => (lambda (matches)
-          (define session-name (cadr matches))
-          (log-debug "Matched session command: name=~s, cmd=~s" session-name command-text)
-          (session-command session-name command-text))]
+     =>
+     (lambda (matches)
+       (define session-name (cadr matches))
+       (log-debug "Matched session command: name=~s, cmd=~s" session-name command-text)
+       (session-command session-name command-text))]
     ;; @session:<name> - extract session name and create session command (colon syntax, if reconstructed)
     [(and prefix (regexp-match #rx"^@session:([a-zA-Z0-9_-]+)$" prefix))
-     => (lambda (matches)
-          (define session-name (cadr matches))
-          (log-debug "Matched session command: name=~s, cmd=~s" session-name command-text)
-          (session-command session-name command-text))]
+     =>
+     (lambda (matches)
+       (define session-name (cadr matches))
+       (log-debug "Matched session command: name=~s, cmd=~s" session-name command-text)
+       (session-command session-name command-text))]
     ;; @shell-<operation> - create shell session command (dash syntax)
     [(and prefix (regexp-match #rx"^shell-(.*)$" prefix))
-     => (lambda (matches)
-          (define operation (cadr matches))
-          (log-debug "Matched shell operation: op=~s" operation)
-          (session-command #f (if (string=? (string-trim command-text) "")
-                                 operation
-                                 (string-append operation " " command-text))))]
+     =>
+     (lambda (matches)
+       (define operation (cadr matches))
+       (log-debug "Matched shell operation: op=~s" operation)
+       (session-command #f
+                        (if (string=? (string-trim command-text) "")
+                            operation
+                            (string-append operation " " command-text))))]
     ;; @shell:<operation> - create shell session command (colon syntax, if reconstructed)
     [(and prefix (regexp-match #rx"^@shell:(.*)$" prefix))
-     => (lambda (matches)
-          (define operation (cadr matches))
-          (log-debug "Matched shell operation: op=~s" operation)
-          (session-command #f (if (string=? (string-trim command-text) "")
-                                 operation
-                                 (string-append operation " " command-text))))]
+     =>
+     (lambda (matches)
+       (define operation (cadr matches))
+       (log-debug "Matched shell operation: op=~s" operation)
+       (session-command #f
+                        (if (string=? (string-trim command-text) "")
+                            operation
+                            (string-append operation " " command-text))))]
     ;; Default case - treat as regular shell command with specified shell
-    [else 
+    [else
      (log-debug "Defaulting to shell command with shell=~s" prefix)
      (shell-command prefix command-text)]))
 
@@ -338,13 +345,13 @@
    (tokens value-tokens syntax-tokens)
    ;; Define operator precedence and associativity
    (precs (nonassoc MESSAGE-DELIMITER) ; Give MESSAGE-DELIMITER lowest precedence
-   (right NEWLINE)
-   (left TEXT URI VARIABLE-NAME EQUALS) ; Group these together with left associativity
-   (nonassoc COMMAND-END)
-   (right FAN-IN)
-   (right SEQUENTIAL-FLOW)
-   (right FAN-OUT)
-   (left AGENT-LOOP EOF)) ;; Highest precedence - prefer shifting over reducing
+          (right NEWLINE)
+          (left TEXT URI VARIABLE-NAME EQUALS) ; Group these together with left associativity
+          (nonassoc COMMAND-END)
+          (right FAN-IN)
+          (right SEQUENTIAL-FLOW)
+          (right FAN-OUT)
+          (left AGENT-LOOP EOF)) ;; Highest precedence - prefer shifting over reducing
    (src-pos)
    (error (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
             (define line-number (position-line start-pos))
@@ -399,24 +406,23 @@
    ;; Grammar rules.
    (grammar
     (agent-chain [(chain-elements) (agent-chain $1)]
-                  [() (agent-chain (list (agent-element (agent (agent-id "")) #f #f)))])
-    (chain-elements
-    [(agent-element-list) $1]
-    [(chain-elements flow-operation optional-agent-element-list)
-    (let ([target-list (if (null? $3) 
-                          (list (agent-element (agent (agent-id "unknown")) #f #f))
-                          $3)])
-      (append $1 (map (lambda (elem) (struct-copy agent-element elem [operation $2])) target-list)))]
-
-    ;; Rule for loop WITH an explicit body
-    [(agent-element-list AGENT-LOOP agent-element-list)
-    (list (agent-element (agent-loop-chain (car $1) $3 (hash)) #f #f))]
-    ;; NEW RULE for loop WITHOUT an explicit body (self-loop)
-    [(agent-element-list AGENT-LOOP)
-    ;; We represent the implicit self-loop by making the body a copy of the head.
-    (list (agent-element (agent-loop-chain (car $1) $1 (hash)) #f #f))])
-     (optional-agent-element-list [() '()]
-                                  [(agent-element-list) $1])
+                 [() (agent-chain (list (agent-element (agent (agent-id "")) #f #f)))])
+    (chain-elements [(agent-element-list) $1]
+                    [(chain-elements flow-operation optional-agent-element-list)
+                     (let ([target-list (if (null? $3)
+                                            (list (agent-element (agent (agent-id "unknown")) #f #f))
+                                            $3)])
+                       (append $1
+                               (map (lambda (elem) (struct-copy agent-element elem [operation $2]))
+                                    target-list)))]
+                    ;; Rule for loop WITH an explicit body
+                    [(agent-element-list AGENT-LOOP agent-element-list)
+                     (list (agent-element (agent-loop-chain (car $1) $3 (hash)) #f #f))]
+                    ;; NEW RULE for loop WITHOUT an explicit body (self-loop)
+                    [(agent-element-list AGENT-LOOP)
+                     ;; We represent the implicit self-loop by making the body a copy of the head.
+                     (list (agent-element (agent-loop-chain (car $1) $1 (hash)) #f #f))])
+    (optional-agent-element-list [() '()] [(agent-element-list) $1])
     (agent-element-list [(agent-element) $1]
                         [(LEFT-PAREN agent-chain RIGHT-PAREN) (list (agent-element $2 #f #f))])
     (agent-element [(VARIABLE-NAME) (list (agent-element (node-reference (agent-id $1)) #f #f))]
@@ -430,8 +436,8 @@
                                               #f)))
                          (extract-agents $1))])
     (flow-operation [(SEQUENTIAL-FLOW) (operation 'sequential)]
-                     [(FAN-OUT) (operation 'fan-out)]
-                     [(FAN-IN) (operation 'fan-in)]))))
+                    [(FAN-OUT) (operation 'fan-out)]
+                    [(FAN-IN) (operation 'fan-in)]))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; User Message Content Parser
@@ -457,7 +463,7 @@
       [(PENDING-RESPONSE) "??"]
       [(COMMENT-START) ";;"]
       [(TERMINATOR) "_"]
-      [(SHELL-COMMAND-SEPARATOR) "$"]
+      [(DOLLAR) "$"]
       [else (format "~a" tok)]))
   (text-content token-str))
 
@@ -495,24 +501,25 @@
    (end EOF)
    (tokens value-tokens syntax-tokens)
    ;; Precedence declarations to resolve conflicts
-   (precs (nonassoc EOF) ;; Lowest precedence
-   (nonassoc NEWLINE)
-   (nonassoc TEXT URI VARIABLE-NAME PATH) ;; Basic content tokens
-           (left STRING-DELIMITER)
-           (nonassoc EQUALS)
-           (left COMMENT-START) ;; Comments - higher precedence
-           (left LINK-START IMAGE-START) ;; Start of structured elements  
-           (left LINK-END) ;; End of link text
-           (left COMMAND-START) ;; Commands
-           (left FORCE-MODIFIER) ;; Force modifier
-           (left COMMAND-END) ;; End commands
-           (left ESCAPED-TEXT) ;; Escaped text blocks
-           (left LEFT-PAREN RIGHT-PAREN) ;; Parentheses
-           (left SHELL-COMMAND-SEPARATOR) ;; Shell commands
-           (left PENDING-RESPONSE) ;; Pending responses
-           (left TERMINATOR) ;; Terminators
-           (left COLON) ;; Colons
-           (left MESSAGE-DELIMITER FAN-OUT FAN-IN SEQUENTIAL-FLOW AGENT-LOOP)) ;; Message and flow operators
+   (precs
+    (nonassoc EOF) ;; Lowest precedence
+    (nonassoc NEWLINE)
+    (nonassoc TEXT URI VARIABLE-NAME PATH) ;; Basic content tokens
+    (left STRING-DELIMITER)
+    (nonassoc EQUALS)
+    (left COMMENT-START) ;; Comments - higher precedence
+    (left LINK-START IMAGE-START) ;; Start of structured elements
+    (left LINK-END) ;; End of link text
+    (left COMMAND-START) ;; Commands
+    (left FORCE-MODIFIER) ;; Force modifier
+    (left COMMAND-END) ;; End commands
+    (left ESCAPED-TEXT) ;; Escaped text blocks
+    (left LEFT-PAREN RIGHT-PAREN) ;; Parentheses
+    (left DOLLAR) ;; Shell commands
+    (left PENDING-RESPONSE) ;; Pending responses
+    (left TERMINATOR) ;; Terminators
+    (left COLON) ;; Colons
+    (left MESSAGE-DELIMITER FAN-OUT FAN-IN SEQUENTIAL-FLOW AGENT-LOOP)) ;; Message and flow operators
    (src-pos)
    (error
     (λ (tok-ok? tok-name tok-value start-pos end-pos #:stack stack)
@@ -578,19 +585,19 @@
     (content-items [() '()] [(content-item content-items) (cons $1 $2)])
     ;; Structured syntax - order matters for precedence
     (content-item [(comment) $1]
-    [(link) $1]
-    [(image) $1]
-    [(llm-md-command) $1]
-    [(ESCAPED-TEXT escaped-content ESCAPED-TEXT) (escaped-text $2)]
-    ;; Simple text content
-    [(TEXT) (text-content $1)]
-    [(PATH) (text-content $1)]
-                   [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
-    [(NEWLINE) (newline-content)]
-    [(URI) (text-content $1)]
-    [(VARIABLE-NAME) (text-content (string-append "@" $1))]
-    ;; Fallback for special tokens using a separate non-terminal
-    [(token-text) $1])
+                  [(link) $1]
+                  [(image) $1]
+                  [(llm-md-command) $1]
+                  [(ESCAPED-TEXT escaped-content ESCAPED-TEXT) (escaped-text $2)]
+                  ;; Simple text content
+                  [(TEXT) (text-content $1)]
+                  [(PATH) (text-content $1)]
+                  [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+                  [(NEWLINE) (newline-content)]
+                  [(URI) (text-content $1)]
+                  [(VARIABLE-NAME) (text-content (string-append "@" $1))]
+                  ;; Fallback for special tokens using a separate non-terminal
+                  [(token-text) $1])
     (token-text [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
                 [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
                 [(COLON) (token->text-content 'COLON)]
@@ -605,7 +612,7 @@
                 [(FORCE-MODIFIER) (token->text-content 'FORCE-MODIFIER)]
                 [(PENDING-RESPONSE) (token->text-content 'PENDING-RESPONSE)]
                 [(TERMINATOR) (token->text-content 'TERMINATOR)]
-                [(SHELL-COMMAND-SEPARATOR) (token->text-content 'SHELL-COMMAND-SEPARATOR)])
+                [(DOLLAR) (token->text-content 'DOLLAR)])
     (escaped-content [(escaped-lines) (string-join $1 "\n")])
     (escaped-lines [(escaped-line) (list $1)]
                    [(escaped-lines NEWLINE escaped-line) (append $1 (list $3))])
@@ -622,19 +629,19 @@
                  $4
                  $5)]
           [(LINK-START TEXT LINK-END URI STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
-          (link $2
-          $4
-          $6)]
+           (link $2
+                 $4
+                 $6)]
           [(LINK-START LINK-END URI RIGHT-PAREN)
-          (link ""
-          $3
-          #f)])
+           (link ""
+                 $3
+                 #f)])
     (image
-    [(IMAGE-START TEXT LINK-END image-source RIGHT-PAREN) (image $2 $4 #f)]
-    [(IMAGE-START TEXT LINK-END image-source TEXT RIGHT-PAREN) (image $2 $4 $5)]
-    [(IMAGE-START TEXT LINK-END image-source STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
-    (image $2 $4 $6)]
-    [(IMAGE-START LINK-END image-source RIGHT-PAREN) (image "" $3 #f)])
+     [(IMAGE-START TEXT LINK-END image-source RIGHT-PAREN) (image $2 $4 #f)]
+     [(IMAGE-START TEXT LINK-END image-source TEXT RIGHT-PAREN) (image $2 $4 $5)]
+     [(IMAGE-START TEXT LINK-END image-source STRING-DELIMITER TEXT STRING-DELIMITER RIGHT-PAREN)
+      (image $2 $4 $6)]
+     [(IMAGE-START LINK-END image-source RIGHT-PAREN) (image "" $3 #f)])
     (image-source [(URI) $1] [(PATH) $1] [(VARIABLE-NAME) (variable $1)] [(llm-md-command) $1])
     (llm-md-command [(COMMAND-START force-modifier? command-content COMMAND-END)
                      (llm-md-command $2 $3)])
@@ -660,15 +667,17 @@
                 [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
                 [(VARIABLE-NAME) (variable $1)]
                 [(llm-md-command) $1])
-    (shell-command [(SHELL-COMMAND-SEPARATOR remaining-text) (shell-command #f $2)]
-                   [(SHELL-COMMAND-SEPARATOR) (shell-command #f "")]
-                   [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR remaining-text) (parse-session-or-shell $1 $3)]
-                   [(VARIABLE-NAME SHELL-COMMAND-SEPARATOR) (parse-session-or-shell $1 "")]
-                   [(VARIABLE-NAME TEXT SHELL-COMMAND-SEPARATOR remaining-text) (parse-session-or-shell (string-append "@" $1 $2) $4)]
-                   [(VARIABLE-NAME TEXT SHELL-COMMAND-SEPARATOR) (parse-session-or-shell (string-append "@" $1 $2) "")]
-                   [(TEXT SHELL-COMMAND-SEPARATOR remaining-text) (parse-session-or-shell $1 $3)]
-                   [(TEXT SHELL-COMMAND-SEPARATOR) (parse-session-or-shell $1 "")])
-    (remaining-text [(escaped-text-token) $1] [(remaining-text escaped-text-token) (string-append $1 $2)])
+    (shell-command [(DOLLAR remaining-text) (shell-command #f $2)]
+                   [(DOLLAR) (shell-command #f "")]
+                   [(VARIABLE-NAME DOLLAR remaining-text) (parse-session-or-shell $1 $3)]
+                   [(VARIABLE-NAME DOLLAR) (parse-session-or-shell $1 "")]
+                   [(VARIABLE-NAME TEXT DOLLAR remaining-text)
+                    (parse-session-or-shell (string-append "@" $1 $2) $4)]
+                   [(VARIABLE-NAME TEXT DOLLAR) (parse-session-or-shell (string-append "@" $1 $2) "")]
+                   [(TEXT DOLLAR remaining-text) (parse-session-or-shell $1 $3)]
+                   [(TEXT DOLLAR) (parse-session-or-shell $1 "")])
+    (remaining-text [(escaped-text-token) $1]
+                    [(remaining-text escaped-text-token) (string-append $1 $2)])
     (escaped-text-token [(TEXT) $1]
                         [(NEWLINE) "\n"]
                         ;; Within escaped text, treat all tokens as literal text
@@ -699,9 +708,8 @@
                         [(PENDING-RESPONSE) "??"]
                         [(COMMENT-START) ";;"]
                         [(TERMINATOR) "_"]
-                        [(SHELL-COMMAND-SEPARATOR) "$"])
-    (comment [(COMMENT-START TEXT) (comment $2)]
-    [(COMMENT-START) (comment "")]))))
+                        [(DOLLAR) "$"])
+    (comment [(COMMENT-START TEXT) (comment $2)] [(COMMENT-START) (comment "")]))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Test module
@@ -856,21 +864,28 @@
 
   ;; Test for ignoring message delimiters inside triple backticks
   (test-case "Ignore message delimiters inside triple backticks"
-    (define input "### user >>> Assistant\nSome content before\n```\n### fake >>> delimiter\n```\nContent after\n### real >>> delimiter\nReal message")
+    (define input
+      "### user >>> Assistant\nSome content before\n```\n### fake >>> delimiter\n```\nContent after\n### real >>> delimiter\nReal message")
     (define msgs (split-into-messages (open-input-string input)))
-    (check-equal? (length msgs) 2 "Should find only 2 real message headers, ignoring the one inside backticks")
+    (check-equal? (length msgs)
+                  2
+                  "Should find only 2 real message headers, ignoring the one inside backticks")
     ;; Verify the content includes the backtick section in the first message
-    (check-true (regexp-match? #rx"```.*### fake >>> delimiter.*```" (cdr (first msgs))) "First message should contain the backtick section"))
+    (check-true (regexp-match? #rx"```.*### fake >>> delimiter.*```" (cdr (first msgs)))
+                "First message should contain the backtick section"))
 
   ;; Test multiple backtick sections
   (test-case "Handle multiple backtick sections correctly"
-    (define input "### user >>> Assistant\nContent\n```\n### fake1 >>> test\n```\nMore content\n```\n### fake2 >>> test\n```\n### real >>> delimiter\nReal content")
+    (define input
+      "### user >>> Assistant\nContent\n```\n### fake1 >>> test\n```\nMore content\n```\n### fake2 >>> test\n```\n### real >>> delimiter\nReal content")
     (define msgs (split-into-messages (open-input-string input)))
     (check-equal? (length msgs) 2 "Should find only 2 real message headers"))
 
   ;; Test for format string safety - issue #39
   (test-case "Handle format strings in user content safely"
-    (define input "### user >>> assistant\nText with ~a and ~s format specifiers should not cause errors.")
-    (define result (parse-user-message-content "Text with ~a and ~s format specifiers should not cause errors."))
+    (define input
+      "### user >>> assistant\nText with ~a and ~s format specifiers should not cause errors.")
+    (define result
+      (parse-user-message-content "Text with ~a and ~s format specifiers should not cause errors."))
     (check-true (list? result) "Should parse without format string errors")
     (check-true (> (length result) 0) "Should contain parsed content")))

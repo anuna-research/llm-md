@@ -1,7 +1,19 @@
 #lang racket
 
-;; @file tools/registry.rkt
-;; @brief Tool registry system with versioning and metadata support
+#|
+ @title{Tool Registry System}
+ @author{LLM-MD Development Team}
+ @date{2025-01-31}
+
+ This module provides a comprehensive tool registry system with versioning,
+ metadata management, and tool discovery capabilities for the LLM-MD tools system.
+|#
+
+(require racket/contract
+         racket/logging
+         racket/string
+         racket/set
+         "../parser/ast.rkt")
 
 (provide (contract-out [register-tool!
                         (->* (string? hash?) (#:version string? #:force? boolean?) void?)]
@@ -15,12 +27,6 @@
                        [list-tool-operations (-> string? (listof string?))]
                        [semver-compare (-> string? string? number?)]))
 
-(require racket/contract
-         racket/logging
-         racket/string
-         racket/set
-         "../parser/ast.rkt")
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Registry Storage
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -31,7 +37,7 @@
 ;; Metadata storage: (tool-name . version) -> metadata-hash
 (define TOOL-METADATA (make-hash))
 
-;; Tool effects and categories
+;; Tool effects and categories for security model
 (define TOOL-EFFECTS
   '(read-fs write-fs delete-fs exec-shell net-in net-out env-read env-write process-spawn))
 
@@ -76,8 +82,14 @@
 ;; Tool Lookup and Resolution
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; @function{lookup-tool}
+;; @description{Look up a tool operation procedure by name and version}
+;; @param[tool-name]{string?} The name of the tool to look up
+;; @param[operation-name]{string?} The operation name within the tool
+;; @param[version]{string?} The specific version (default: latest compatible)
+;; @returns{(or/c procedure? #f)} The operation procedure or #f if not found
+;; @example{(lookup-tool "file" "read" #:version "1.0.0")}
 (define (lookup-tool tool-name operation-name #:version [version ""])
-  "Look up a tool operation, resolving version if needed."
   (define resolved-version (resolve-tool-version tool-name version))
   (if resolved-version
       (let* ([versions-hash (hash-ref TOOLS tool-name #f)]

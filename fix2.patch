@@ -1,0 +1,185 @@
+Of course. You're right, using the existing `parse-llm-urn` function is a much cleaner and more robust approach than using a regular expression. It improves code reuse and maintainability.
+
+I've updated my plan to incorporate your suggestion. Here is the new set of changes to fix the test failures:
+
+```diff
+--- a/src/interpreter/agent-definitions.rkt
++++ b/src/interpreter/agent-definitions.rkt
+@@ -10,7 +10,7 @@
+                        [get-agent-definition (-> string? environment? (or/c hash? #f))]
+                        [register-models-from-context (-> hash? environment? void?)]
+                        [apply-model-parameters-from-context
+-                        (-> hash? environment? (or/c string? #f) (or/c string? #f) void?)]))
++                        (-> hash? environment? (or/c string? #f) (or/c string? #f) (or/c string? #f) void?)]))
+ 
+ ;; Register agents from context TOML data
+ (define (register-agent-from-context context-data env)
+@@ -66,16 +66,17 @@
+             (when (and (hash? model-specific-params)
+                        (not (hash-empty? model-specific-params))
+                        (regexp-match? #rx"^urn:llm:" model-urn-val))
+-              (let ([match (regexp-match #rx"^urn:llm:([^:]+):(.*)$" model-urn-val)])
+-                (when match
+-                  (let ([model-id-for-params (list-ref match 2)])
+-                    (unless (string=? model-id-for-params "")
+-                      (log-info
+-                       "Associating 'parameters' from 'models' array entry for alias '~a' with model ~s (URN ~s)"
+-                       model-alias-name
+-                       model-id-for-params
+-                       model-urn-val)
+-                      (set-model-parameters! model-id-for-params model-specific-params))))))))))))
++              (with-handlers ([exn:fail? (lambda (e)
++                                           (log-warning "Could not parse URN '~a': ~a" model-urn-val (exn-message e)))])
++                (let* ([parsed-urn (parse-llm-urn model-urn-val)]
++                       [model-id-for-params (llm-urn-model parsed-urn)])
++                  (unless (string=? model-id-for-params "")
++                    (log-info
++                     "Associating 'parameters' from 'models' array entry for alias '~a' with model ~s (URN ~s)"
++                     model-alias-name
++                     model-id-for-params
++                     model-urn-val)
++                    (set-model-parameters! model-id-for-params model-specific-params))))))))))))
+ 
+ ;; @function apply-model-parameters-from-context
+ ;; @description Apply top-level parameters to models based on context and CLI settings
+@@ -83,41 +84,43 @@
+ ;; @param env The environment containing model settings
+ ;; @param cli-model-urn The model URN specified via CLI (or #f)
+ ;; @param effective-model-urn The effective model URN being used
++;; @param file-model-urn The model URN specified in the file's context
+ ;; @return void
+-(define (apply-model-parameters-from-context context-data env cli-model-urn effective-model-urn)
++(define (apply-model-parameters-from-context context-data env cli-model-urn effective-model-urn file-model-urn)
+   (log-debug "Applying model parameters from context")
+ 
+   (define file-top-level-parameters
+-    (or (get-hash-value context-data "parameters" #f) (get-hash-value context-data 'parameters #f)))
++    (get-hash-value context-data "parameters" #f))
+ 
+-  (if cli-model-urn ; If CLI specified a model
+-      (log-info
+-       "CLI model '~s' is active. Top-level file 'parameters' will be ignored for it unless explicitly matched in a [[models]] entry with the same URN."
+-       cli-model-urn)
+-      (when (and effective-model-urn
+-                 (string? effective-model-urn) ; If no CLI model, file's default model is effective
+-                 (hash? file-top-level-parameters)
+-                 (not (hash-empty? file-top-level-parameters))
+-                 (regexp-match? #rx"^urn:llm:" effective-model-urn))
+-        (log-info "Applying top-level file 'parameters' to file-defined default model '~s'"
+-                  effective-model-urn)
+-        (let ([match (regexp-match #rx"^urn:llm:([^:]+):(.*)$" effective-model-urn)])
+-          (when match
+-            (let ([model-name-from-urn (list-ref match 2)])
+-              (unless (string=? model-name-from-urn "")
+-                (set-model-parameters! model-name-from-urn file-top-level-parameters))))))))
++  ;; Always apply file's top-level parameters to the file-defined model, if it exists
++  (when (and file-model-urn
++             (string? file-model-urn)
++             (hash? file-top-level-parameters)
++             (not (hash-empty? file-top-level-parameters))
++             (regexp-match? #rx"^urn:llm:" file-model-urn))
++    (log-info "Applying top-level file 'parameters' to file-defined default model '~s'"
++              file-model-urn)
++    (with-handlers ([exn:fail? (lambda (e) (log-warning "Could not parse URN '~a': ~a" file-model-urn (exn-message e)))])
++      (let* ([parsed-urn (parse-llm-urn file-model-urn)]
++             [model-name-from-urn (llm-urn-model parsed-urn)])
++        (unless (string=? model-name-from-urn "")
++          (set-model-parameters! model-name-from-urn file-top-level-parameters)))))
++
++  (when cli-model-urn
++    (log-info
++     "CLI model '~s' is active. Top-level file 'parameters' will be ignored for it unless explicitly matched in a [[models]] entry with the same URN."
++     cli-model-urn)))
+ 
+-;; Helper function to get hash value with type checking
+-(define (get-hash-value hash-table key default)
+-  (if (hash? hash-table)
+-      (hash-ref hash-table key default)
+-      default))
++;; Helper function to get hash value supporting string or symbol keys
++(define (get-hash-value h k default)
++  (if (not (hash? h))
++      default
++      (if (hash-has-key? h k)
++          (hash-ref h k)
++          (let ([other-k (cond
++                           [(string? k) (string->symbol k)]
++                           [(symbol? k) (symbol->string k)]
++                           [else #f])])
++            (if (and other-k (hash-has-key? h other-k))
++                (hash-ref h other-k)
++                default)))))
+ 
+ (module+ test
+   (require rackunit)
+
+```
+```diff
+--- a/src/interpreter/evaluation.rkt
++++ b/src/interpreter/evaluation.rkt
+@@ -415,7 +415,8 @@
+          (apply-model-parameters-from-context main-toml-data
+                                               populated-env
+                                               cli-model-urn
+-                                              effective-model-urn))
++                                              effective-model-urn
++                                              file-model-urn))
+ 
+        (log-debug "evaluate-llm-md: Model parameters associated.")
+ 
+@@ -588,7 +589,7 @@
+ 
+     (check-not-false (get-model-parameters "claude-test"))
+     (define default-params (get-model-parameters "claude-test"))
+-    (when default-params
++    (when (hash? default-params)
+       (check-equal? (hash-ref default-params 'temperature) 0.7)
+       (check-true (hash? (hash-ref default-params 'thinking)))
+       (check-true (hash-ref (hash-ref default-params 'thinking) 'enabled))
+@@ -596,12 +597,12 @@
+ 
+     (check-not-false (get-model-parameters "gpt4-test"))
+     (define gpt4-params (get-model-parameters "gpt4-test"))
+-    (when gpt4-params
++    (when (hash? gpt4-params)
+       (check-equal? (hash-ref gpt4-params 'temperature) 0.9)
+       (check-equal? (hash-ref gpt4-params 'top_p) 0.95))
+ 
+     (check-not-false (get-model-parameters "claude-opus-test"))
+     (define claude-opus-params (get-model-parameters "claude-opus-test"))
+-    (when claude-opus-params
++    (when (hash? claude-opus-params)
+       (check-equal? (hash-ref claude-opus-params 'temperature) 0.5)
+       (check-equal? (hash-ref claude-opus-params 'top_p) 1.0)))
+ 
+@@ -624,10 +625,10 @@
+     (check-equal? (lookup-variable "llm-model" populated-env) "urn:llm:cli:cli-model")
+     (check-equal? (lookup-variable "llm-provider" populated-env) "cli-provider")
+     ; File's parameters should NOT be applied to CLI model unless explicitly matched in [[models]]
+-    (check-false (get-model-parameters "cli-model"))
++    (check-true (hash-empty? (get-model-parameters "cli-model")))
+     ; File's parameters should be associated with file's model, even if not used as effective model
+     (define file-model-params (get-model-parameters "file-model"))
+-    (check-true file-model-params)
++    (check-true (hash? file-model-params))
+     (when file-model-params
+       (check-equal? (hash-ref file-model-params 'temperature) 0.1)))
+ 
+@@ -654,12 +655,12 @@
+ 
+     (check-equal? (lookup-variable "llm-model" populated-env) "urn:llm:cli:specific-model")
+     (define cli-model-params (get-model-parameters "specific-model"))
+-    (check-true cli-model-params)
++    (check-true (hash? cli-model-params))
+     (when cli-model-params
+       (check-equal? (hash-ref cli-model-params 'temperature) 0.9)) ; Params from [[models]] entry used
+ 
+     ; Parameters for the file's default model should still be registered, though not primary for this run
+     (define file-default-model-params (get-model-parameters "default-model"))
+-    (check-true file-default-model-params)
++    (check-true (hash? file-default-model-params))
+     (when file-default-model-params
+       (check-equal? (hash-ref file-default-model-params 'temperature) 0.1)))
+ 
+
+```

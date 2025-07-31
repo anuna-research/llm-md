@@ -1,0 +1,65 @@
+anuna-01@Anunas-Mac-mini llm-md % llm-md patch llm-md/conversations/debug.md -d 
+[INFO] llm-md: Applying changes from conversation: llm-md/conversations/debug.md
+[DEBUG] llm-md: Starting parse-llm-md
+[DEBUG] llm-md: Read file content, length: 17100 characters
+[DEBUG] llm-md: Found 4 message headers
+[DEBUG] llm-md: Split into 4 messages
+[DEBUG] llm-md: Parsing message 1 of type context
+[DEBUG] llm-md: parse-context-message: Received content (first 200 chars): "lang = \"llm-md\"\nsystem = \"You are an expert racket lang developer.\"\nmodel = \"urn:llm:anthropic:claude-sonnet-4-20250514\"\nparameters = { temperature = 1, max_tokens = 22000, thinking = { type = \"enable"
+[DEBUG] llm-md: parse-context-message: Processed TOML string for parsing (first 200): "lang = \"llm-md\"\nsystem = \"You are an expert racket lang developer.\"\nmodel = \"urn:llm:anthropic:claude-sonnet-4-20250514\"\nparameters = { temperature = 1, max_tokens = 22000, thinking = { type = \"enable"
+[DEBUG] llm-md: parse-context-message: Successfully parsed TOML. Result keys: (system model parameters lang patch context root-dir)
+[DEBUG] llm-md: Parsing message 2 of type user
+[DEBUG] llm-md: Parsing agent chain from header: "### user >>> \n"
+[DEBUG] llm-md: Extracted chain part: "user >>>"
+[DEBUG] llm-md: Successfully parsed agent chain with 2 elements
+[DEBUG] llm-md: Parsing user message content (length: 530)
+[DEBUG] llm-md: Successfully parsed user message content with 38 items
+[DEBUG] llm-md: Parsing message 3 of type agent
+[DEBUG] llm-md: Parsing agent chain from header: "### assistant >>>\n"
+[DEBUG] llm-md: Extracted chain part: "assistant >>>"
+[DEBUG] llm-md: Successfully parsed agent chain with 2 elements
+[DEBUG] llm-md: Parsing message 4 of type user
+[DEBUG] llm-md: Parsing agent chain from header: "### user >>>\n"
+[DEBUG] llm-md: Extracted chain part: "user >>>"
+[DEBUG] llm-md: Successfully parsed agent chain with 2 elements
+[DEBUG] llm-md: Parsing user message content (length: 1)
+[DEBUG] llm-md: Successfully parsed user message content with 1 items
+[DEBUG] llm-md: Successfully parsed LLM-MD file
+[DEBUG] llm-md: Found 2 patch blocks in text
+[DEBUG] llm-md: Patch 1: 7678 chars
+[DEBUG] llm-md: Patch 2: 4438 chars
+[DEBUG] llm-md: Converting patch 1 to git diff format (type: Update, file: ./src/interpreter/agent-chain.rkt)
+[DEBUG] llm-md: Converting patch 2 to git diff format (type: Update, file: ./src/interpreter/agent-chain.rkt)
+[INFO] llm-md: Found 2 patch(es) in the last patch-containing message of llm-md/conversations/debug.md.
+[INFO] llm-md: Applying patch 1 to ./src/interpreter/agent-chain.rkt...
+[DEBUG] llm-md: Patch 1: Detected simplified diff format
+[DEBUG] llm-md: Applying simplified diff to ./src/interpreter/agent-chain.rkt
+[DEBUG] llm-md: File has 1331 lines, diff has 161 operations
+[DEBUG] llm-md: Starting apply-diff-operations with 1331 file lines and 161 operations
+[DEBUG] llm-md: Last operations: (add add add)
+[DEBUG] llm-md: Processing context operation at file pos 0: ';; ---------------------------'
+[DEBUG] llm-md: Found context at position 153
+[DEBUG] llm-md: Added 154 lines (needed 154, available 1331)
+[DEBUG] llm-md: Processing context operation at file pos 154: ';; resolve-llm-md-source'
+[DEBUG] llm-md: Found context at position 154
+[DEBUG] llm-md: Added 1 lines (needed 1, available 1177)
+[DEBUG] llm-md: Processing context operation at file pos 155: ';; ---------------------------'
+[DEBUG] llm-md: Found context at position 155
+[DEBUG] llm-md: Added 1 lines (needed 1, available 1176)
+[DEBUG] llm-md: Processing context operation at file pos 156: ';; Read a file/URL that contai'
+[DEBUG] llm-md: Found context at position 156
+[DEBUG] llm-md: Added 1 lines (needed 1, available 1175)
+[DEBUG] llm-md: Processing context operation at file pos 157: ';; can in turn register models'
+[DEBUG] llm-md: Found context at position 157
+[DEBUG] llm-md: Added 1 lines (needed 1, available 1174)
+[DEBUG] llm-md: Processing context operation at file pos 158: ';;'
+[DEBUG] llm-md: Found context at position 158
+[DEBUG] llm-md: Added 1 lines (needed 1, available 1173)
+[DEBUG] llm-md: Processing context operation at file pos 159: ';; NOTE:  Requires 'parse-llm-'
+✗ Failed to apply patch 1 to ./src/interpreter/agent-chain.rkt
+[DEBUG] llm-md: Found context at position #<void>
+[ERROR] llm-md: Error: -: contract violation
+  expected: number?
+  given: #<void>
+[ERROR] llm-md: Failed to apply diff operations to ./src/interpreter/agent-chain.rkt
+[ERROR] llm-md: FAILED: Could not apply patch 1 to ./src/interpreter/agent-chain.rkt

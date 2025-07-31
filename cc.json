@@ -1,0 +1,56 @@
+{
+  "daily": [
+    {
+      "date": "2025-07-23",
+      "inputTokens": 24985,
+      "outputTokens": 40704,
+      "cacheCreationTokens": 1428444,
+      "cacheReadTokens": 42128121,
+      "totalTokens": 43622254,
+      "totalCost": 18.68061629999999,
+      "modelsUsed": [
+        "claude-sonnet-4-20250514"
+      ],
+      "modelBreakdowns": [
+        {
+          "modelName": "claude-sonnet-4-20250514",
+          "inputTokens": 24985,
+          "outputTokens": 40704,
+          "cacheCreationTokens": 1428444,
+          "cacheReadTokens": 42128121,
+          "cost": 18.68061629999999
+        }
+      ]
+    },
+    {
+      "date": "2025-07-29",
+      "inputTokens": 452,
+      "outputTokens": 28984,
+      "cacheCreationTokens": 518399,
+      "cacheReadTokens": 18410386,
+      "totalTokens": 18958221,
+      "totalCost": 7.903228049999998,
+      "modelsUsed": [
+        "claude-sonnet-4-20250514"
+      ],
+      "modelBreakdowns": [
+        {
+          "modelName": "claude-sonnet-4-20250514",
+          "inputTokens": 452,
+          "outputTokens": 28984,
+          "cacheCreationTokens": 518399,
+          "cacheReadTokens": 18410386,
+          "cost": 7.903228049999998
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "inputTokens": 25437,
+    "outputTokens": 69688,
+    "cacheCreationTokens": 1946843,
+    "cacheReadTokens": 60538507,
+    "totalCost": 26.58384434999999,
+    "totalTokens": 62580475
+  }
+}

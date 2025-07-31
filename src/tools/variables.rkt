@@ -1,7 +1,19 @@
 #lang racket
 
-;; @file tools/variables.rkt
-;; @brief Variable scoping system for tool commands
+#|
+ @title{Variable Scoping System}
+ @author{LLM-MD Development Team}
+ @date{2025-01-31}
+
+ This module provides a hierarchical variable scoping system for tool commands,
+ supporting local, agent, session, and global scopes with proper variable
+ substitution and lifecycle management.
+|#
+
+(require racket/contract
+         racket/string
+         racket/logging
+         "../parser/ast.rkt")
 
 (provide (contract-out [initialize-variable-scopes! (-> hash? void?)]
                        [lookup-variable-scoped (-> string? symbol? hash? any/c)]
@@ -16,11 +28,6 @@
                        [list-variables-in-scope (-> symbol? hash? (listof string?))]
                        [variable-exists? (-> string? symbol? hash? boolean?)]))
 
-(require racket/contract
-         racket/string
-         racket/logging
-         "../parser/ast.rkt")
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Scope Management
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -28,8 +35,12 @@
 ;; Scope hierarchy: local -> agent -> session -> global
 (define SCOPE-HIERARCHY '(local agent session global))
 
+;; @function{scope-variable-name}
+;; @description{Get the internal variable name for a given scope}
+;; @param[scope]{symbol?} The scope level (global, session, agent, local)
+;; @returns{string?} The internal variable name for the scope
+;; @example{(scope-variable-name 'global) ; => "__global_vars"}
 (define (scope-variable-name scope)
-  "Get the internal variable name for a scope."
   (case scope
     ['global "__global_vars"]
     ['session "__session_vars"]
