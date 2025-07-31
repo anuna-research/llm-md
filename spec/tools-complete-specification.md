@@ -1699,6 +1699,366 @@ jobs:
   (format "Lint check for ~a with rules: ~a" file-path rules))
 ```
 
+# Part 4: Tool Distribution and Package Management
+
+## Tool Package Format
+
+### Tool Manifest (tool.json)
+```json
+{
+  "name": "git-utils",
+  "version": "1.2.0",
+  "description": "Git workflow automation tools",
+  "author": "jane.dev@example.com",
+  "license": "MIT",
+  "homepage": "https://github.com/jane/llm-md-git-utils",
+  "keywords": ["git", "vcs", "automation", "workflow"],
+  
+  "llm-md": {
+    "min-version": "2.0.0",
+    "max-version": "3.0.0"
+  },
+  
+  "effects": ["read-fs", "write-fs", "exec-shell"],
+  "category": "development",
+  "safe-mode-compatible": false,
+  "requires-confirmation": true,
+  
+  "operations": {
+    "commit": {
+      "description": "Create a commit with conventional commit format",
+      "command": "./scripts/commit.sh",
+      "args": ["message", "type?"],
+      "flags": ["--scope", "--breaking", "--dry-run"],
+      "examples": [
+        "@git-utils:commit $ 'add new feature' --type=feat --scope=auth"
+      ]
+    },
+    "branch": {
+      "description": "Create and switch to a new branch",
+      "command": "./scripts/branch.sh", 
+      "args": ["branch-name"],
+      "flags": ["--from", "--push"],
+      "idempotent": false
+    },
+    "status": {
+      "description": "Get detailed git status with suggestions",
+      "command": "./scripts/status.sh",
+      "args": [],
+      "flags": ["--suggestions", "--short"],
+      "output-type": "structured",
+      "idempotent": true
+    }
+  },
+  
+  "dependencies": {
+    "shell-utils": "^1.0.0",
+    "text-processing": ">=2.1.0 <3.0.0"
+  },
+  
+  "files": [
+    "scripts/",
+    "templates/",
+    "README.md",
+    "LICENSE"
+  ],
+  
+  "install": {
+    "pre-install": "./scripts/check-git.sh",
+    "post-install": "./scripts/setup-hooks.sh"
+  }
+}
+```
+
+### Package Directory Structure
+```
+git-utils/
+├── tool.json                  # Tool manifest
+├── scripts/                   # Executable scripts
+│   ├── commit.sh
+│   ├── branch.sh
+│   ├── status.sh
+│   ├── check-git.sh          # Pre-install check
+│   └── setup-hooks.sh        # Post-install setup
+├── templates/                 # Template files
+│   ├── commit-template.txt
+│   └── pr-template.md
+├── tests/                     # Tool tests
+│   ├── test-commit.sh
+│   └── test-branch.sh
+├── README.md                  # Documentation
+├── LICENSE                    # License file
+└── .llm-md-ignore            # Files to exclude from package
+```
+
+## Tool Registry and Discovery
+
+### Public Tool Registry
+```
+Registry URL: https://registry.llm-md.org
+API Endpoints:
+  GET  /tools                     # List all tools
+  GET  /tools/search?q=git        # Search tools
+  GET  /tools/{name}              # Get tool metadata
+  GET  /tools/{name}/{version}    # Get specific version
+  POST /tools                     # Publish tool (authenticated)
+```
+
+### Tool Discovery Commands
+```markdown
+<!-- Search for tools -->
+{{@registry:search $ "git workflow"}}
+{{@registry:search $ "file processing" --category=file-system}}
+
+<!-- Get tool information -->
+{{@registry:info $ "git-utils"}}
+{{@registry:versions $ "git-utils"}}
+
+<!-- Browse by category -->
+{{@registry:browse $ --category=development}}
+{{@registry:trending $ --period=week}}
+```
+
+## Local Tool Management
+
+### Installation Commands
+```markdown
+<!-- Install from registry -->
+{{@tools:install $ "git-utils"}}
+{{@tools:install $ "git-utils@1.2.0"}}
+{{@tools:install $ "git-utils" --global}}
+
+<!-- Install from URL -->
+{{@tools:install $ "https://github.com/jane/llm-md-git-utils.git"}}
+{{@tools:install $ "file:///path/to/local/tool"}}
+
+<!-- Install from archive -->
+{{@tools:install $ "git-utils-1.2.0.tar.gz"}}
+```
+
+### Local Tool Management
+```markdown
+<!-- List installed tools -->
+{{@tools:list $ --local}}
+{{@tools:list $ --global}}
+
+<!-- Update tools -->
+{{@tools:update $ "git-utils"}}
+{{@tools:update $ --all}}
+
+<!-- Remove tools -->
+{{@tools:remove $ "git-utils"}}
+{{@tools:remove $ "git-utils@1.0.0"}}
+
+<!-- Tool information -->
+{{@tools:info $ "git-utils" --local}}
+{{@tools:deps $ "git-utils"}}  # Show dependencies
+
+<!-- Enable/disable tools -->
+{{@tools:enable $ "git-utils"}}
+{{@tools:disable $ "git-utils"}}
+```
+
+## Tool Storage and Scopes
+
+### Installation Scopes
+```
+~/.llm-md/tools/              # User-local tools
+  ├── git-utils@1.2.0/
+  ├── text-processing@2.1.5/
+  └── registry/               # Registry cache
+      └── index.json
+
+/usr/local/llm-md/tools/      # System-global tools (requires sudo)
+  └── system-utils@1.0.0/
+
+./project/.llm-md/tools/      # Project-local tools  
+  └── project-specific@1.0.0/
+```
+
+### Tool Resolution Order
+1. **Project-local** (`./project/.llm-md/tools/`)
+2. **User-local** (`~/.llm-md/tools/`)  
+3. **System-global** (`/usr/local/llm-md/tools/`)
+4. **Built-in** (core LLM-MD tools)
+
+## Agent Integration and Configuration
+
+### Agent Tool Configuration
+```markdown
+<!-- Configure agent with specific tools -->
+{{@agent:configure $ --tools="git-utils,file-ops,search" --scope=project}}
+
+<!-- Create agent profile with tool set -->
+{{@profile:create $ "dev-agent" 
+    --tools="git-utils@1.2.0,diagnostics,shell" 
+    --permissions="read-fs,write-fs,exec-shell"
+    --safe-mode=false}}
+
+<!-- Use profile for agent -->
+{{@agent:start $ "dev-assistant" --profile="dev-agent"}}
+
+<!-- Runtime tool management -->
+{{@agent:load-tool $ "git-utils"}}
+{{@agent:unload-tool $ "git-utils"}}
+{{@agent:list-tools $}}
+```
+
+### Project Tool Configuration (.llm-md/config.json)
+```json
+{
+  "tools": {
+    "enabled": [
+      "git-utils@1.2.0",
+      "file-ops@latest", 
+      "diagnostics@^2.0.0"
+    ],
+    "disabled": [
+      "network-tools"
+    ],
+    "auto-install": true,
+    "update-policy": "minor"
+  },
+  
+  "agent-profiles": {
+    "developer": {
+      "tools": ["git-utils", "diagnostics", "file-ops"],
+      "permissions": ["read-fs", "write-fs", "exec-shell"],
+      "safe-mode": false
+    },
+    "reviewer": {
+      "tools": ["file-ops", "search", "diagnostics"],
+      "permissions": ["read-fs"],
+      "safe-mode": true
+    }
+  }
+}
+```
+
+## Tool Development and Publishing
+
+### Development Workflow
+```bash
+# Initialize new tool
+llm-md tool init my-tool
+cd my-tool
+
+# Test tool locally  
+llm-md tool test
+llm-md tool lint
+
+# Install locally for testing
+llm-md tool install . --dev
+
+# Test with agent
+llm-md agent test --tools=my-tool
+
+# Package for distribution
+llm-md tool pack
+
+# Publish to registry
+llm-md tool publish --registry=https://registry.llm-md.org
+```
+
+### Tool Template Generator
+```markdown
+<!-- Generate tool template -->
+{{@dev:init-tool $ "my-awesome-tool" 
+    --type=shell 
+    --category=development
+    --effects="read-fs,exec-shell"}}
+
+<!-- Generates: -->
+my-awesome-tool/
+├── tool.json
+├── scripts/template.sh
+├── tests/basic-test.sh  
+├── README.md
+└── LICENSE
+```
+
+## Security and Trust Model
+
+### Tool Verification
+```markdown
+<!-- Verify tool integrity -->
+{{@tools:verify $ "git-utils@1.2.0"}}
+
+<!-- Check tool security -->
+{{@tools:audit $ "git-utils" --security-scan}}
+
+<!-- Show tool permissions -->
+{{@tools:permissions $ "git-utils"}}
+```
+
+### Trust Levels
+```json
+{
+  "trust-policy": {
+    "official": {
+      "auto-install": true,
+      "auto-update": true,
+      "requires-confirmation": false
+    },
+    "verified": {
+      "auto-install": false,
+      "auto-update": false, 
+      "requires-confirmation": true
+    },
+    "community": {
+      "auto-install": false,
+      "auto-update": false,
+      "requires-confirmation": true,
+      "security-scan": true
+    },
+    "unknown": {
+      "auto-install": false,
+      "blocked": true
+    }
+  }
+}
+```
+
+### Digital Signatures
+```bash
+# Sign tool package
+llm-md tool sign my-tool-1.0.0.tar.gz --key=~/.llm-md/keys/private.pem
+
+# Verify signature
+llm-md tool verify my-tool-1.0.0.tar.gz --trust-store=~/.llm-md/trusted-keys/
+```
+
+## Implementation Architecture
+
+### Tool Manager Service (src/tools/manager.rkt)
+```racket
+(define (install-tool tool-spec #:scope [scope 'user] #:force? [force? #f])
+  "Install tool from registry, URL, or local path"
+  (define resolved-spec (resolve-tool-spec tool-spec))
+  (define install-path (get-install-path resolved-spec scope))
+  
+  ;; Download and verify
+  (define package (download-tool-package resolved-spec))
+  (verify-tool-package package)
+  
+  ;; Check dependencies
+  (resolve-dependencies package)
+  
+  ;; Install
+  (extract-package package install-path)
+  (run-install-hooks package)
+  (register-installed-tool package scope))
+
+(define (load-agent-tools agent-id profile-name)
+  "Load tools for specific agent based on profile"
+  (define profile (get-agent-profile profile-name))
+  (define enabled-tools (profile-tools profile))
+  
+  (for ([tool-spec enabled-tools])
+    (define tool-path (resolve-installed-tool tool-spec))
+    (load-tool-for-agent agent-id tool-path)))
+```
+
 ## Conclusion
 
 This enhanced specification provides a comprehensive, production-ready tools system for LLM-MD with:
