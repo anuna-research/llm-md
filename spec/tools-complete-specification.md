@@ -163,6 +163,140 @@ This specification defines a comprehensive tools system for LLM-MD that supports
 [#rx"--[a-zA-Z][a-zA-Z0-9_-]*(?:=[^\\s]*)?" 'FLAG]
 ```
 
+## Variable Assignment Integration
+
+### Tool Return Type Contracts
+
+Tools integrate with the existing variable assignment system and declare return types for type safety:
+
+**Standard Tool Execution:**
+```
+{{@search:text $ "function_name"}}
+```
+
+**Variable Assignment (using existing syntax):**
+```
+search_results = {{@search:text $ "function_name"}}
+file_count = {{@file:list $ "/src" --details}}  
+has_ripgrep = {{@rg:available $}}
+```
+
+**Tool Chaining Through Variables:**
+```
+search_results = {{@search:text $ "TODO"}}
+first_file = {{@extract $ search_results "file" 0}}
+file_content = {{@file:read $ first_file}}
+edited_content = {{@edit:range $ first_file "1:10" "Updated TODO"}}
+```
+
+### Return Type System
+
+Tools declare return types in their metadata for validation and tooling support:
+
+```racket
+;; Enhanced tool metadata with return type contracts
+(define SEARCH-METADATA
+  (hash 'name "search"
+        'description "Codebase search functionality" 
+        'operations (hash
+          "text" (hash 'description "Search for text in codebase"
+                       'return-type 'list-of-matches
+                       'return-schema (hash 'file 'string
+                                           'line 'integer
+                                           'column 'integer
+                                           'text 'string
+                                           'context 'string))
+          "function" (hash 'description "Search for function definitions"
+                          'return-type 'list-of-functions
+                          'return-schema (hash 'name 'string
+                                              'file 'string
+                                              'line 'integer
+                                              'signature 'string))
+          "available" (hash 'description "Check if search is available"
+                           'return-type 'boolean
+                           'return-schema 'boolean))
+        'requires-external #f
+        'safe-mode-compatible #t
+        'category "search"))
+
+;; Return type validation
+(define (validate-tool-return-type result expected-type schema)
+  (case expected-type
+    ['boolean (boolean? result)]
+    ['integer (integer? result)]
+    ['string (string? result)]
+    ['list (list? result)]
+    ['hash (hash? result)]
+    ['list-of-matches (and (list? result)
+                          (andmap (lambda (item) (validate-match-schema item schema)) result))]
+    ['list-of-functions (and (list? result)
+                            (andmap (lambda (item) (validate-function-schema item schema)) result))]
+    [else #t])) ; Unknown types pass validation
+
+;; Schema validation helpers
+(define (validate-match-schema item schema)
+  (and (hash? item)
+       (hash-has-key? item 'file)
+       (hash-has-key? item 'line)
+       (hash-has-key? item 'text)
+       (string? (hash-ref item 'file))
+       (integer? (hash-ref item 'line))))
+```
+
+**Standard Return Types:**
+- `boolean` - True/false values
+- `integer` - Numeric values  
+- `string` - Text content
+- `list` - Array of items
+- `hash` - Key-value structure
+- `list-of-matches` - Search results with file/line/text
+- `list-of-files` - File information with path/size/modified
+- `list-of-diagnostics` - Code issues with severity/message
+
+**Custom Type Definitions:**
+```racket
+;; Define custom return types for specific domains
+(define FILE-INFO-SCHEMA
+  (hash 'path 'string
+        'size 'integer
+        'modified 'timestamp
+        'type 'string))
+
+(define DIAGNOSTIC-SCHEMA
+  (hash 'file 'string
+        'line 'integer
+        'column 'integer
+        'severity 'symbol ; 'error, 'warning, 'info
+        'message 'string
+        'rule 'string))
+```
+
+### Variable Assignment Implementation
+
+Enhanced command interpretation with type-safe tool result assignment:
+
+```racket
+;; Variable assignment with type checking
+(define (assign-tool-result variable-name tool-result env)
+  (when (tool-result-success? tool-result)
+    (define data (tool-result-data tool-result))
+    ;; Variable assignment respects tool's return type contract
+    (set-variable! variable-name data env)))
+
+;; Enhanced interpret-command for variable operations
+[(? variable-operation? vo)
+ (define var-name (variable-operation-name vo))
+ (define var-value (variable-operation-value vo))
+ 
+ ;; If value is a tool command, execute it and use the result
+ (cond
+   [(llm-md-command? var-value)
+    (define tool-result (interpret-command var-value #f env))
+    (assign-tool-result var-name tool-result env)]
+   [else
+    (set-variable! var-name var-value env)])]
+```
+
 ## Tool Registry System
 
 ### Core Registry (src/tools/registry.rkt)
@@ -267,7 +401,7 @@ This specification defines a comprehensive tools system for LLM-MD that supports
 (provide (contract-out
   [register-search-tool! (-> void?)]))
 
-;; Clean operation functions - no regex parsing needed!
+;; Clean operation functions with return type validation
 (define (text-operation args flags env)
   (unless (>= (length args) 1)
     (error 'search-text "Missing search query"))
@@ -277,7 +411,17 @@ This specification defines a comprehensive tools system for LLM-MD that supports
   (define context (string->number (hash-ref flags 'context "0")))
   
   (log-info "Text search: ~a (type: ~a, context: ~a)" query file-type context)
-  (perform-text-search query file-type context))
+  (define result (perform-text-search query file-type context))
+  
+  ;; Validate return type matches contract
+  (define operation-meta (hash-ref (hash-ref SEARCH-METADATA 'operations) "text"))
+  (define expected-type (hash-ref operation-meta 'return-type))
+  (define expected-schema (hash-ref operation-meta 'return-schema))
+  
+  (unless (validate-tool-return-type result expected-type expected-schema)
+    (log-warning "Search text operation returned data that doesn't match contract"))
+  
+  result)
 
 (define (pattern-operation args flags env)
   (unless (>= (length args) 1)
@@ -317,7 +461,7 @@ This specification defines a comprehensive tools system for LLM-MD that supports
           'function function-operation
           'symbols symbols-operation)))
 
-;; Implementation functions
+;; Implementation functions with structured return data
 (define (perform-text-search query file-type context)
   (define base-dir (current-directory))
   (define files (find-files-by-type base-dir file-type))
@@ -329,11 +473,23 @@ This specification defines a comprehensive tools system for LLM-MD that supports
       (define lines (string-split content "\n"))
       (for ([line lines] [line-num (in-naturals 1)])
         (when (string-contains? line query)
-          (set! matches (cons (format "~a:~a: ~a" file line-num line) matches))))))
+          ;; Return structured data matching the schema
+          (set! matches (cons (hash 'file (path->string file)
+                                   'line line-num
+                                   'column (string-contains line query)
+                                   'text (string-trim line)
+                                   'context (get-context-lines lines line-num context))
+                             matches))))))
   
-  (if (null? matches)
-      (format "No matches found for: ~a" query)
-      (string-join (reverse matches) "\n")))
+  ;; Return list-of-matches as per contract
+  (reverse matches))
+
+(define (get-context-lines lines line-num context)
+  (if (= context 0)
+      ""
+      (let ([start (max 0 (- line-num context 1))]
+            [end (min (length lines) (+ line-num context))])
+        (string-join (take (drop lines start) (- end start)) "\n"))))
 
 (define (find-files-by-type base-dir file-type)
   (if (string=? file-type "")
@@ -366,6 +522,27 @@ This specification defines a comprehensive tools system for LLM-MD that supports
 
 (provide (contract-out
   [register-file-tool! (-> void?)]))
+
+;; File tool metadata with return contracts
+(define FILE-METADATA
+  (hash 'name "file"
+        'description "File system operations"
+        'operations (hash
+          "list" (hash 'description "List directory contents"
+                       'return-type 'list-of-files
+                       'return-schema FILE-INFO-SCHEMA)
+          "read" (hash 'description "Read file contents"
+                       'return-type 'string
+                       'return-schema 'string)
+          "create" (hash 'description "Create new file"
+                         'return-type 'string
+                         'return-schema 'string)
+          "metadata" (hash 'description "Get file metadata"
+                          'return-type 'hash
+                          'return-schema FILE-INFO-SCHEMA))
+        'requires-external #f
+        'safe-mode-compatible #t
+        'category "file-system"))
 
 (define (list-operation args flags env)
   (unless (>= (length args) 1)
@@ -1049,19 +1226,40 @@ output_file = "README.md"
 {{@docs:readme $ "My Project" "A cool tool" "cargo install"}}
 ```
 
+### Variable Assignment Examples
+```markdown
+search_results = {{@search:text $ "TODO" --type=racket}}
+file_count = {{@file:list $ "src/" --details}}
+has_errors = {{@diag:check $ "main.rkt"}}
+
+first_match = {{@extract $ search_results "file" 0}}
+file_content = {{@file:read $ first_match}}
+backup_created = {{@edit:backup $ first_match}}
+```
+
 ## Testing Strategy
 
 ### Unit Tests
-Each tool module includes comprehensive tests:
+Each tool module includes comprehensive tests with return type validation:
 
 ```racket
 (module+ test
   (require rackunit)
   
-  (test-case "Tool operation execution"
+  (test-case "Tool operation execution with return type validation"
     (define env (make-environment))
     (define result (text-operation '("hello") (hash 'type "racket") env))
-    (check-string? result))
+    (check-true (list? result)) ; Should return list-of-matches
+    (when (not (null? result))
+      (check-true (hash? (first result)))
+      (check-true (hash-has-key? (first result) 'file))
+      (check-true (hash-has-key? (first result) 'line))))
+    
+  (test-case "Return type contract validation"
+    (define env (make-environment))
+    (define result (text-operation '("nonexistent") (hash) env))
+    (check-true (list? result)) ; Should return empty list, not string
+    (check-equal? (length result) 0))
     
   (test-case "Error handling"
     (define env (make-environment))
@@ -1071,12 +1269,28 @@ Each tool module includes comprehensive tests:
 
 ### Integration Tests
 ```racket
-(test-case "Tool command AST integration"
+(test-case "Tool command AST integration with variable assignment"
   (define env (make-environment))
   (define tc (tool-command "search" "text" '("hello") (hash 'type "racket")))
   (define cmd (llm-md-command #f tc))
   (define result (interpret-command cmd #f env))
-  (check-string? result))
+  (check-true (list? result))) ; Should return structured data
+
+(test-case "Variable assignment with tool results"
+  (define env (make-environment))
+  (define tc (tool-command "search" "text" '("hello") (hash)))
+  (define cmd (llm-md-command #f tc))
+  (define vo (variable-operation "search_results" cmd))
+  (interpret-command vo #f env)
+  (define assigned-value (lookup-variable "search_results" env))
+  (check-true (list? assigned-value)))
+
+(test-case "Return type validation in variable assignment"
+  (define env (make-environment)) 
+  (define tc (tool-command "search" "text" '("hello") (hash)))
+  (define result (interpret-command (llm-md-command #f tc) #f env))
+  (check-true (validate-tool-return-type result 'list-of-matches 
+                                        (hash 'file 'string 'line 'integer))))
 
 (test-case "Custom tool registration"
   (define env (make-environment))
@@ -1120,10 +1334,28 @@ Each phase maintains backward compatibility and can be deployed independently.
 1. **First-Class Language Support**: Tools are proper AST nodes, not string hacks
 2. **DRY Architecture**: Single parsing logic, no regex repetition
 3. **Extensibility**: Users can define custom tools without code changes
-4. **Type Safety**: Structured args/flags with validation
-5. **Security**: Sandbox integration and access control
-6. **Performance**: Parsed structure eliminates runtime regex
-7. **Developer Experience**: Clear error messages and proper tooling support
-8. **Flexibility**: Supports shell commands, scripts, APIs, and templates
+4. **Type Safety**: Structured args/flags with validation and return type contracts
+5. **Variable Integration**: Seamless integration with existing variable assignment system
+6. **Tool Chaining**: Enable complex workflows through variable-based tool composition
+7. **Security**: Sandbox integration and access control
+8. **Performance**: Parsed structure eliminates runtime regex
+9. **Developer Experience**: Clear error messages, proper tooling support, and type validation
+10. **Data Consistency**: Return type contracts ensure predictable tool outputs
+11. **Flexibility**: Supports shell commands, scripts, APIs, and templates
 
-This specification provides a complete, production-ready tools system that makes LLM-MD truly extensible while maintaining security and performance.
+## Key Enhancements from Variable Assignment Integration
+
+**Clean Separation**: Variable assignment uses existing syntax, tools focus on their core functionality
+
+**Type Safety**: Return type contracts provide compile-time and runtime validation
+
+**Tool Chaining**: Variables enable complex multi-step workflows:
+```
+search_results = {{@search:text $ "TODO"}}
+files_to_fix = {{@extract $ search_results "file"}}
+backup_results = {{@edit:backup $ files_to_fix}}
+```
+
+**Backward Compatibility**: All existing tool functionality preserved while adding new capabilities
+
+This specification provides a complete, production-ready tools system that makes LLM-MD truly extensible while maintaining security, performance, and type safety through clean integration with the existing variable system.

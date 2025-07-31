@@ -25,6 +25,25 @@ Following the existing llm-md-command pattern, all new tools will use the `{{@to
 
 This creates an `llm-md-command` AST node with `session-command` content that gets handled by `interpret-command` in `commands.rkt`.
 
+### Variable Assignment Integration
+
+Tools integrate with the existing variable assignment system:
+
+**Standard Tool Execution:**
+```
+{{@search:text $ "function_name"}}
+```
+
+**Variable Assignment (using existing syntax):**
+```
+search_results = {{@search:text $ "function_name"}}
+file_count = {{@file:list $ "/src" --details}}
+has_ripgrep = {{@rg:available $}}
+```
+
+**Tool Return Type Contracts:**
+Tools declare their return types in metadata to enable proper variable assignment and type checking.
+
 ## Required New Tools
 
 ### 1. codebase-search.rkt
@@ -334,9 +353,63 @@ Tools are registered through a unified dispatcher in `commands.rkt`:
   (format-tool-result result))
 ```
 
+### Tool Return Type Contracts
+
+Tools declare their return types in metadata for proper variable assignment:
+
+```racket
+;; Enhanced tool metadata with return type contracts
+(define SEARCH-METADATA
+  (hash 'name "search"
+        'description "Codebase search functionality"
+        'operations (hash
+          "text" (hash 'description "Search for text in codebase"
+                       'return-type 'list-of-matches
+                       'return-schema (hash 'file 'string
+                                           'line 'integer
+                                           'column 'integer
+                                           'text 'string
+                                           'context 'string))
+          "function" (hash 'description "Search for function definitions"
+                          'return-type 'list-of-functions
+                          'return-schema (hash 'name 'string
+                                              'file 'string
+                                              'line 'integer
+                                              'signature 'string))
+          "available" (hash 'description "Check if search is available"
+                           'return-type 'boolean
+                           'return-schema 'boolean))
+        'requires-external #f
+        'safe-mode-compatible #t
+        'category "search"))
+
+;; Return type validation
+(define (validate-tool-return-type result expected-type schema)
+  (case expected-type
+    ['boolean (boolean? result)]
+    ['integer (integer? result)]
+    ['string (string? result)]
+    ['list (list? result)]
+    ['hash (hash? result)]
+    ['list-of-matches (and (list? result)
+                          (andmap (lambda (item) (validate-match-schema item schema)) result))]
+    ['list-of-functions (and (list? result)
+                            (andmap (lambda (item) (validate-function-schema item schema)) result))]
+    [else #t])) ; Unknown types pass validation
+
+;; Schema validation helpers
+(define (validate-match-schema item schema)
+  (and (hash? item)
+       (hash-has-key? item 'file)
+       (hash-has-key? item 'line)
+       (hash-has-key? item 'text)
+       (string? (hash-ref item 'file))
+       (integer? (hash-ref item 'line))))
+```
+
 ### Tool Implementation Pattern
 
-Each tool module implements the standardized interface:
+Tools implement structured return types with validation:
 
 ```racket
 ;; Example: codebase-search.rkt
@@ -347,53 +420,58 @@ Each tool module implements the standardized interface:
          "../logging.rkt")
 
 (provide (contract-out
-  [use-tool (-> string? string? (listof string?) environment? tool-result?)]
+  [use-tool (-> string? string? (listof any/c) environment? tool-result?)]
   [tool-available? (-> boolean?)]
   [tool-metadata (-> hash?)]))
 
-;; Tool metadata
-(define SEARCH-METADATA
-  (hash 'name "search"
-        'description "Codebase search functionality"
-        'operations (list "text" "pattern" "function" "class")
-        'requires-external #f
-        'safe-mode-compatible #t
-        'category "search"))
-
-;; Availability check
-(define (tool-available?)
-  #t) ; Search is always available
-
-;; Metadata accessor
-(define (tool-metadata)
-  SEARCH-METADATA)
+;; Tool metadata with return type contracts (defined above)
+(define (tool-metadata) SEARCH-METADATA)
 
 ;; Main tool interface
 (define (use-tool tool-name operation args env)
   (unless (equal? tool-name "search")
     (error 'use-tool "Tool mismatch: expected 'search', got '~a'" tool-name))
   
-  (case operation
-    ["text"] 
-     (define query (car args))
-     (define options (parse-args (cdr args)))
-     (search-text-implementation query options env)]
-    
-    ["pattern"]
-     (define pattern (car args))
-     (define options (parse-args (cdr args)))
-     (search-pattern-implementation pattern options env)]
-    
-    [else
-     (tool-error (format "Unknown operation: ~a" operation))]))
+  (define operation-metadata (hash-ref (hash-ref SEARCH-METADATA 'operations) operation #f))
+  (unless operation-metadata
+    (error 'use-tool "Unknown operation: ~a" operation))
+  
+  (define result-data
+    (case operation
+      ["text"] (search-text-implementation (car args) (get-options args) env)]
+      ["function"] (search-function-implementation (car args) (get-options args) env)]
+      ["available"] (search-available-implementation)]
+      [else (error 'use-tool "Unimplemented operation: ~a" operation)]))
+  
+  ;; Validate return type matches contract
+  (define expected-type (hash-ref operation-metadata 'return-type))
+  (define expected-schema (hash-ref operation-metadata 'return-schema))
+  
+  (unless (validate-tool-return-type result-data expected-type expected-schema)
+    (log-warning "Tool ~a:~a returned data that doesn't match contract" tool-name operation))
+  
+  (tool-success result-data))
 
-;; Implementation functions
+;; Implementation functions with proper return types
 (define (search-text-implementation query options env)
-  (with-handlers ([exn:fail? (λ (e) (tool-error (exn-message e)))])
-    (define results (perform-text-search query options))
-    (tool-success results 
-                  (format "Found ~a matches" (length results))
-                  'json)))
+  ;; Returns list-of-matches as per contract
+  (define results (perform-text-search query options))
+  (map (lambda (match)
+         (hash 'file (match-file match)
+               'line (match-line match)
+               'column (match-column match)
+               'text (match-text match)
+               'context (match-context match)))
+       results))
+
+(define (search-available-implementation)
+  ;; Returns boolean as per contract
+  #t)
+
+(define (get-options args)
+  (if (and (> (length args) 1) (hash? (last args)))
+      (last args)
+      (hash)))
 ```
 
 ### Argument Parsing
@@ -635,6 +713,83 @@ Test tool integration with command system:
   (define cmd (session-command #f "@tool:operation"))
   (define result (interpret-command cmd #f env))
   (check-not-false result))
+```
+
+### Variable Assignment Integration
+
+Tools work with the existing variable assignment system:
+
+**Basic Usage:**
+```racket
+;; Direct tool execution (displays result)
+{{@search:text $ "TODO"}}
+
+;; Variable assignment (saves result to variable)
+search_results = {{@search:text $ "TODO"}}
+file_count = {{@file:list $ "/src" --details}}
+has_ripgrep = {{@rg:available $}}
+```
+
+**Type-Safe Variable Assignment:**
+```racket
+;; Variable assignment with type checking
+(define (assign-tool-result variable-name tool-result env)
+  (when (tool-result-success? tool-result)
+    (define data (tool-result-data tool-result))
+    ;; Variable assignment respects tool's return type contract
+    (set-variable! variable-name data env)))
+
+;; Enhanced interpret-command for variable operations
+[(? variable-operation? vo)
+ (define var-name (variable-operation-name vo))
+ (define var-value (variable-operation-value vo))
+ 
+ ;; If value is a tool command, execute it and use the result
+ (cond
+   [(llm-md-command? var-value)
+    (define tool-result (interpret-command var-value #f env))
+    (assign-tool-result var-name tool-result env)]
+   [else
+    (set-variable! var-name var-value env)])]
+```
+
+**Tool Chaining Through Variables:**
+```racket
+;; Multi-step workflow using variables
+search_results = {{@search:text $ "TODO"}}
+first_file = {{@extract $ search_results "file" 0}}
+file_content = {{@file:read $ first_file}}
+edited_content = {{@edit:range $ first_file "1:10" "Updated TODO"}}
+```
+
+### Return Type System
+
+**Standard Return Types:**
+- `boolean` - True/false values
+- `integer` - Numeric values  
+- `string` - Text content
+- `list` - Array of items
+- `hash` - Key-value structure
+- `list-of-matches` - Search results with file/line/text
+- `list-of-files` - File information with path/size/modified
+- `list-of-diagnostics` - Code issues with severity/message
+
+**Custom Type Definitions:**
+```racket
+;; Define custom return types for specific domains
+(define FILE-INFO-SCHEMA
+  (hash 'path 'string
+        'size 'integer
+        'modified 'timestamp
+        'type 'string))
+
+(define DIAGNOSTIC-SCHEMA
+  (hash 'file 'string
+        'line 'integer
+        'column 'integer
+        'severity 'symbol ; 'error, 'warning, 'info
+        'message 'string
+        'rule 'string))
 ```
 
 ## Agent Integration
