@@ -21,6 +21,7 @@
          "pipe-engine.rkt"
          "permissions.rkt"
          "non-monotonic.rkt"
+         "agent-belief-system.rkt"
          "../parser/ast.rkt"
          "../interpreter/environment.rkt")
 
@@ -46,6 +47,9 @@
 
   ;; Register non-monotonic logic tools
   (register-non-monotonic-tools!)
+
+  ;; Register agent belief system tools
+  (register-agent-belief-tools!)
 
   (set! tools-system-initialized? #t)
   (log-info "Tools system initialized successfully"))
