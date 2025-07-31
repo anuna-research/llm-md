@@ -1,15 +1,106 @@
 # LLM-MD Tools System Complete Specification
 
+## Document Organization
+
+This specification is organized into three main parts:
+
+1. **Language Reference** (Sections 1-4): Formal grammar, semantics, syntax rules, and core concepts
+2. **Implementation Guide** (Sections 5-8): Racket-specific AST structures, parser rules, and runtime design
+3. **Reference Implementation** (Sections 9-12): Complete code examples, built-in tools, and testing approaches
+
 ## Overview
 
 This specification defines a comprehensive, unified tools system for LLM-MD that supports:
 - Built-in tools for common operations (search, file ops, diagnostics, etc.)
-- User-defined custom tools via context messages
+- User-defined custom tools via context messages with versioning
 - First-class AST integration with proper parsing
 - Elegant, DRY implementation without regex repetition
-- Powerful pipe operator for functional composition
+- Powerful pipe operator with advanced dataflow options
 - Clear variable assignment and scoping system
-- Security and sandbox integration
+- Comprehensive security and permission model
+- Resource controls (timeouts, memory limits, concurrency)
+- Error handling modes (fail-fast, continue, retry)
+- Tool introspection and discovery
+- Robust testing and validation framework
+
+# Part 1: Language Reference
+
+## Formal Grammar (EBNF)
+
+### Core Constants
+```ebnf
+IDENTIFIER     = [a-zA-Z][a-zA-Z0-9_.-]*
+TOOL_NAME      = [a-zA-Z][a-zA-Z0-9_-]*
+OPERATION      = [a-zA-Z][a-zA-Z0-9_-]*
+STRING_LITERAL = '"' [^"]* '"' | "'" [^']* "'"
+FLAG_NAME      = [a-zA-Z][a-zA-Z0-9_-]*
+SCOPE_KEYWORD  = "global" | "session" | "agent" | "local"
+ERROR_MODE     = "fail-fast" | "continue" | "retry:" INTEGER ":" DURATION
+DURATION       = INTEGER ("s" | "ms" | "m" | "h")
+```
+
+### Command Structure
+```ebnf
+command_body     ::= "{{" ws* command_content ws* "}}"
+command_content  ::= assignment | pipe_expression | tool_call | variable_reference
+
+assignment       ::= scope_assignment | simple_assignment
+scope_assignment ::= SCOPE_KEYWORD ws+ IDENTIFIER ws* "=" ws* tool_expression
+simple_assignment::= IDENTIFIER ws* "=" ws* tool_expression
+
+pipe_expression  ::= tool_expression (pipe_operator tool_expression)+
+pipe_operator    ::= "|>" | "||>"  ; regular pipe | soft pipe (error-tolerant)
+
+tool_expression  ::= tool_call | variable_reference
+tool_call        ::= "@" tool_spec "$" ws* arguments? ws* flags?
+tool_spec        ::= tool_name ":" operation version_spec?
+tool_name        ::= TOOL_NAME
+operation        ::= OPERATION
+version_spec     ::= "@" semver
+
+variable_reference ::= "@" IDENTIFIER | "@{" IDENTIFIER "}"
+
+arguments        ::= argument (ws+ argument)*
+argument         ::= STRING_LITERAL | placeholder | variable_substitution | bare_word
+placeholder      ::= "_"  ; receives piped input
+variable_substitution ::= "@{" IDENTIFIER "}"
+bare_word        ::= [^@\s{}|>$]+
+
+flags            ::= flag (ws+ flag)*
+flag             ::= long_flag | resource_flag
+long_flag        ::= "--" FLAG_NAME ("=" flag_value)?
+resource_flag    ::= "--timeout=" DURATION | "--memory=" memory_spec | "--error-mode=" ERROR_MODE
+flag_value       ::= STRING_LITERAL | bare_word | variable_substitution
+
+memory_spec      ::= INTEGER ("B" | "KB" | "MB" | "GB")
+semver           ::= INTEGER "." INTEGER "." INTEGER ("-" pre_release)?
+```
+
+### Escaping and Quoting Rules
+```ebnf
+escaped_sequence ::= "\@" | "\{" | "\}" | "\$" | "\|" | "\\" | "\""
+quoted_string    ::= '"' (escaped_sequence | [^"\\])* '"'
+multiline_pipe   ::= tool_expression (ws* "\\" ws* newline ws* "|>" tool_expression)+
+```
+
+## Language Semantics
+
+### Variable Scoping Hierarchy
+1. **local** (default): Available only within current command context
+2. **agent**: Available only to current agent throughout its lifecycle  
+3. **session**: Available within current session across all agents
+4. **global**: Available to all agents and sessions
+
+### Pipe Dataflow Semantics
+1. **Regular Pipe** (`|>`): Fail-fast on first error, pass output as input to next stage
+2. **Soft Pipe** (`||>`): Continue on errors, pass error objects downstream
+3. **Input Positioning**: Use `_` placeholder for custom positioning, otherwise prepend as first argument
+4. **Type Preservation**: Keep native Racket types internally, serialize only at boundaries
+
+### Error Handling Modes
+- **fail-fast** (default): Abort pipeline on first `success? = #f`
+- **continue**: Propagate error objects downstream for handling
+- **retry:N:Δt**: Retry idempotent operations N times with Δt delay
 
 ## Architecture
 
@@ -17,8 +108,11 @@ This specification defines a comprehensive, unified tools system for LLM-MD that
 
 1. **Unified Command Model**: Shell operations are treated as a built-in tool, eliminating conceptual separation
 2. **Clear Variable Disambiguation**: Explicit syntax prevents parsing conflicts
-3. **Functional Composition**: Pipe operator enables powerful data transformation pipelines
+3. **Functional Composition**: Pipe operator enables powerful data transformation pipelines with error handling
 4. **Extensibility**: Users can define custom tools without modifying core code
+5. **Type Safety**: Structured data flows with contract validation
+6. **Resource Control**: Built-in timeouts, memory limits, and concurrency management
+7. **Security by Design**: Permission-based access control with effect tracking
 
 ### Command Flow
 1. LLM emits: `{{@tool:operation $ args --flags}}` or `{{var = @tool:op $ args |> @tool2:op $}}`
@@ -150,6 +244,41 @@ This specification defines a comprehensive, unified tools system for LLM-MD that
   (tool-result #f data message type metadata))
 ```
 
+## Security and Permission Model
+
+### Tool Effects and Categories
+Tools declare their potential effects for permission validation:
+
+```racket
+(define TOOL-EFFECTS
+  '(read-fs write-fs delete-fs exec-shell net-in net-out env-read env-write process-spawn))
+
+(define TOOL-CATEGORIES  
+  '(file-system network process security development diagnostics))
+```
+
+### Permission Manifests
+Custom tools must declare their effects and requirements:
+
+```json
+{
+  "name": "custom-deploy",
+  "version": "1.0.0", 
+  "description": "Deploy application to staging",
+  "effects": ["net-out", "exec-shell", "read-fs"],
+  "category": "deployment",
+  "safe-mode-compatible": false,
+  "requires-confirmation": true,
+  "idempotent": false
+}
+```
+
+### Session Permission Policies
+```markdown
+{{@session:configure $ --allow="read-fs,diagnostics" --deny="net-out,delete-fs"}}
+{{@session:interactive $ "exec-shell"}}  <!-- prompt for shell access -->
+```
+
 ## Variable System and Assignment
 
 ### Variable Assignment Syntax
@@ -192,55 +321,84 @@ This specification defines a comprehensive, unified tools system for LLM-MD that
 {{local temp = @shell:exec $ "mktemp"}}               ← Local scope (default)
 ```
 
-## Pipe Operator
+## Enhanced Pipe Operator
 
-### Pipe Syntax
+### Pipe Syntax with Input Positioning
 
-**Simple Pipe Chain:**
+**Simple Pipe Chain (input prepended):**
 ```markdown
 {{@search:text $ "TODO" |> @extract:field $ "file" |> @file:read $}}
 ```
 
-**Pipe with Assignment:**
+**Custom Input Positioning with Placeholder:**
 ```markdown
-{{content = @search:text $ "TODO" |> @extract:field $ "file" |> @file:read $}}
+{{@search:text $ "TODO" |> @grep:pattern $ _ --file="README.md"}}  ← input replaces _
+{{@file:list $ "src/" |> @filter:by $ "size" _ "1MB"}}             ← input at position 2
 ```
 
-**Multi-line Pipes:**
+**Soft Pipes (Error-Tolerant):**
 ```markdown
-{{result = @search:text $ "TODO" --structured
-           |> @filter:by $ "severity" "high" 
-           |> @extract:field $ "file"
-           |> @file:read $ --encoding=utf-8}}
+{{@network:fetch $ "api.com" ||> @parse:json $ ||> @extract:field $ "data"}}
+<!-- Continues even if fetch fails, passes error object downstream -->
 ```
 
-### Data Flow Semantics
+**Pipe with Assignment and Error Handling:**
+```markdown
+{{content = @search:text $ "TODO" --error-mode=retry:3:1s
+            |> @extract:field $ "file" --error-mode=continue
+            |> @file:read $ --timeout=5s}}
+```
 
-**Left-to-Right Evaluation:**
-1. Execute leftmost tool
-2. Pass output as **first argument** to next tool
-3. Continue until pipeline completes
-4. Return final result
+**Multi-line Pipes with Resource Controls:**
+```markdown
+{{result = @search:text $ "TODO" --structured \
+           |> @filter:by $ "severity" "high" --timeout=10s \
+           |> @extract:field $ "file" \
+           |> @file:read $ --encoding=utf-8 --memory=64MB}}
+```
 
-**Implicit Argument Passing:**
+### Enhanced Data Flow Semantics
+
+**Input Positioning Rules:**
+1. If `_` placeholder present: replace placeholder with piped input
+2. If no placeholder: prepend input as first argument
+3. Multiple placeholders: replace all with same input value
+
+**Error Propagation Modes:**
+- **Regular Pipe** (`|>`): Fail-fast, abort on first error
+- **Soft Pipe** (`||>`): Continue, pass error objects downstream
+- **Error Objects**: `{type: 'error', message: '...', original-input: ...}`
+
+**Type-Aware Data Flow:**
 ```markdown
 <!-- This pipe chain: -->
 {{@search:text $ "TODO" |> @extract:field $ "file" |> @file:read $}}
 
-<!-- Is equivalent to: -->
-{{temp1 = @search:text $ "TODO"}}
-{{temp2 = @extract:field $ "@{temp1}" "file"}}  
-{{temp3 = @file:read $ "@{temp2}"}}
+<!-- Internally flows as: -->
+{{temp1 = @search:text $ "TODO"}}          ; → list-of-matches
+{{temp2 = @extract:field $ temp1 "file"}}  ; → string (preserved as Racket value)
+{{temp3 = @file:read $ temp2}}             ; → string
 {{@temp3}}
 ```
 
 ## Lexer and Parser Updates
 
-### Enhanced Lexer Rules
+# Part 2: Implementation Guide
+
+## Enhanced Lexer Rules
 
 ```racket
-;; Pipe operator
+;; Core token patterns
+(define IDENTIFIER-PATTERN "[a-zA-Z][a-zA-Z0-9_.-]+")
+(define TOOL-NAME-PATTERN "[a-zA-Z][a-zA-Z0-9_-]+")
+(define FLAG-NAME-PATTERN "[a-zA-Z][a-zA-Z0-9_-]+")
+
+;; Pipe operators
 ["|>" 'PIPE-OP]
+["||>" 'SOFT-PIPE-OP]
+
+;; Input placeholder
+["_" 'PLACEHOLDER]
 
 ;; Assignment with scope: {{global var = @tool:op $ args}}
 [#rx"(global|session|agent|local)\\s+([a-zA-Z][a-zA-Z0-9_.-]+)\\s*=\\s*@" 
@@ -250,6 +408,13 @@ This specification defines a comprehensive, unified tools system for LLM-MD that
 ;; Simple assignment: {{var = @tool:op $ args}}
 [#rx"([a-zA-Z][a-zA-Z0-9_.-]+)\\s*=\\s*@"
  (token 'ASSIGNMENT (first-match))]
+
+;; Tool command with version: @tool:operation@1.2.0
+[#rx"@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)@([0-9]+\.[0-9]+\.[0-9]+)" 
+ (token 'VERSIONED-TOOL-COMMAND 
+        (list (substring lexeme 1 (string-index lexeme #\:))
+              (substring lexeme (+ (string-index lexeme #\:) 1) (string-rindex lexeme #\@))
+              (substring lexeme (+ (string-rindex lexeme #\@) 1))))]
 
 ;; Tool command: @tool:operation
 [#rx"@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)" 
@@ -268,7 +433,12 @@ This specification defines a comprehensive, unified tools system for LLM-MD that
 ;; Dollar separator
 ["$" 'DOLLAR]
 
-;; Flags: --key=value or --flag
+;; Resource control flags
+[#rx"--timeout=([0-9]+)(s|ms|m|h)" 'TIMEOUT-FLAG]
+[#rx"--memory=([0-9]+)(B|KB|MB|GB)" 'MEMORY-FLAG]
+[#rx"--error-mode=(fail-fast|continue|retry:[0-9]+:[0-9]+[smh])" 'ERROR-MODE-FLAG]
+
+;; Regular flags: --key=value or --flag
 [#rx"--[a-zA-Z][a-zA-Z0-9_-]*(?:=[^\\s]*)?" 'FLAG]
 ```
 
@@ -673,6 +843,152 @@ This specification defines a comprehensive, unified tools system for LLM-MD that
     result))
 ```
 
+## Tool Introspection System
+
+### Built-in Tools Introspection (@tools:*)
+
+```markdown
+<!-- List all available tools -->
+{{@tools:list $}}
+<!-- Output: ["file@1.0.0", "search@1.2.1", "shell@2.0.0", ...] -->
+
+<!-- Describe a specific tool -->
+{{@tools:describe $ "file"}}
+<!-- Output: {name: "file", operations: {...}, effects: [...], ...} -->
+
+<!-- Get usage examples -->
+{{@tools:usage $ "file:read"}}
+<!-- Output: "@file:read $ 'path/to/file' --encoding=utf-8" -->
+
+<!-- Check tool compatibility -->
+{{@tools:compatible $ "file:read" "extract:field"}}
+<!-- Output: {compatible: true, output-type: "string", input-types: [...]} -->
+
+<!-- List tools by category -->
+{{@tools:by-category $ "file-system"}}
+<!-- Output: ["file", "path", "archive", ...] -->
+
+<!-- List tools by permission requirement -->
+{{@tools:by-effect $ "read-fs"}}
+<!-- Output: ["file", "search", "diagnostics", ...] -->
+```
+
+### Introspection Tool Implementation (src/tools/introspection.rkt)
+
+```racket
+(define (list-operation args flags env)
+  (define include-versions? (hash-ref flags 'versions #f))
+  (define filter-category (hash-ref flags 'category ""))
+  
+  (define tools 
+    (if (string=? filter-category "")
+        (get-all-registered-tools)
+        (filter-tools-by-category filter-category)))
+  
+  (if include-versions?
+      (map format-tool-with-version tools)
+      (map tool-name tools)))
+
+(define (describe-operation args flags env)
+  (unless (>= (length args) 1)
+    (error 'tools-describe "Missing tool name"))
+  
+  (define tool-name (first args))
+  (define include-examples? (hash-ref flags 'examples #f))
+  
+  (get-tool-metadata tool-name include-examples?))
+
+(define (register-introspection-tool!)
+  (register-tool! "tools"
+    (hash 'list list-operation
+          'describe describe-operation
+          'usage usage-operation
+          'compatible compatible-operation
+          'by-category by-category-operation
+          'by-effect by-effect-operation)))
+```
+
+## Registry Versioning and Robustness
+
+### Versioned Tool Registration
+
+```racket
+;; Enhanced registry with versioning
+(define TOOLS (make-hash))  ; tool-name -> versions-hash
+(define TOOL-METADATA (make-hash))  ; (tool-name . version) -> metadata
+
+(define (register-tool! tool-name operations #:version [version "1.0.0"] #:force? [force? #f])
+  (define versions-hash (hash-ref TOOLS tool-name (hash)))
+  
+  ;; Check for shadowing unless forced
+  (when (and (hash-has-key? versions-hash version) (not force?))
+    (log-warning "Tool ~a@~a already registered, use #:force? #t to override" 
+                 tool-name version))
+  
+  ;; Register tool version
+  (hash-set! versions-hash version operations)
+  (hash-set! TOOLS tool-name versions-hash)
+  
+  (log-info "Registered tool: ~a@~a with ~a operations" 
+            tool-name version (length (hash-keys operations))))
+
+(define (resolve-tool-version tool-name version-spec)
+  (define versions-hash (hash-ref TOOLS tool-name #f))
+  (unless versions-hash
+    (error 'resolve-tool "Unknown tool: ~a" tool-name))
+  
+  (cond
+    [(string=? version-spec "") ; No version specified, use latest
+     (find-latest-compatible-version versions-hash)]
+    [(string=? version-spec "latest")
+     (find-latest-version versions-hash)]
+    [(hash-has-key? versions-hash version-spec)
+     version-spec]
+    [else
+     (find-compatible-version versions-hash version-spec)]))
+
+(define (find-latest-compatible-version versions-hash)
+  (define sorted-versions (sort (hash-keys versions-hash) semver-compare))
+  (last sorted-versions))
+```
+
+## Error Handling and Resource Controls
+
+### Enhanced Tool Execution with Error Modes
+
+```racket
+(define (execute-tool-with-controls tool-name operation args flags env)
+  (define error-mode (parse-error-mode (hash-ref flags 'error-mode "fail-fast")))
+  (define timeout (parse-timeout (hash-ref flags 'timeout "")))
+  (define memory-limit (parse-memory-limit (hash-ref flags 'memory "")))
+  
+  (with-resource-limits timeout memory-limit
+    (case (error-mode-type error-mode)
+      ['fail-fast 
+       (execute-tool tool-name operation args flags env)]
+      ['continue
+       (with-handlers ([exn:fail? (λ (e) (tool-error (exn-message e) #f 'recoverable-error))])
+         (execute-tool tool-name operation args flags env))]
+      ['retry
+       (execute-with-retry tool-name operation args flags env 
+                          (error-mode-attempts error-mode)
+                          (error-mode-delay error-mode))])))
+
+(define (execute-with-retry tool-name operation args flags env attempts delay)
+  (define (try-execution attempt)
+    (with-handlers ([exn:fail? 
+                     (λ (e) 
+                       (if (< attempt attempts)
+                           (begin
+                             (log-debug "Retry ~a/~a for ~a:~a after ~a" 
+                                       (+ attempt 1) attempts tool-name operation delay)
+                             (sleep (/ delay 1000))  ; delay in ms
+                             (try-execution (+ attempt 1)))
+                           (tool-error (exn-message e) #f 'retry-exhausted)))])
+      (execute-tool tool-name operation args flags env)))
+  (try-execution 1))
+```
+
 ## Tool Registry System
 
 ### Core Registry (src/tools/registry.rkt)
@@ -881,6 +1197,273 @@ This specification defines a comprehensive, unified tools system for LLM-MD that
 
 (define (perform-symbol-search symbol-name scope)
   (format "Symbol search for: ~a (scope: ~a)" symbol-name scope))
+```
+
+## Reserved Words and Migration Guide
+
+### Reserved Words
+The following identifiers are reserved and cannot be used as variable names:
+- **Scope keywords**: `global`, `session`, `agent`, `local`
+- **Boolean literals**: `true`, `false`
+- **Error modes**: `fail-fast`, `continue`, `retry`
+- **Special symbols**: `_` (placeholder), `latest` (version specifier)
+
+### Migration Path from Legacy Tools
+
+**Step 1: Map existing tools to unified registry**
+```racket
+;; OLD: Direct shell commands
+{{shell $ "ls -la"}}
+
+;; NEW: Via unified registry  
+{{@shell:exec $ "ls -la"}}
+```
+
+**Step 2: Update variable references**
+```racket
+;; OLD: Direct variable syntax
+{{shell $ "cat {file}"}}
+
+;; NEW: Explicit variable substitution
+{{@shell:exec $ "cat @{file}"}}
+```
+
+**Step 3: Migrate to typed operations**
+```racket
+;; OLD: Generic search command
+{{search "TODO"}}
+
+;; NEW: Typed search with explicit operation
+{{@search:text $ "TODO" --type=racket}}
+```
+
+**Step 4: Adopt error handling and resource controls**
+```racket
+;; OLD: No error handling
+{{network_fetch "http://api.com"}}
+
+;; NEW: With comprehensive error handling
+{{@network:fetch $ "http://api.com" --timeout=10s --error-mode=retry:3:2s}}
+```
+
+**Deprecation Schedule:**
+- **Phase 1** (v2.0): Both old and new syntax supported, warnings for old syntax
+- **Phase 2** (v2.1): Old syntax deprecated, migration guide provided
+- **Phase 3** (v3.0): Old syntax removed, only unified tools system supported
+
+# Part 3: Testing and Validation Framework
+
+## Comprehensive Testing Strategy
+
+### 1. Parser Golden File Tests
+
+**Test Structure (tests/parser/golden/):**
+```
+golden/
+├── basic-tool-calls.md          → basic-tool-calls.expected.sexp
+├── pipe-expressions.md          → pipe-expressions.expected.sexp
+├── variable-assignments.md      → variable-assignments.expected.sexp
+├── error-handling-modes.md      → error-handling-modes.expected.sexp
+├── resource-controls.md         → resource-controls.expected.sexp
+└── complex-combinations.md      → complex-combinations.expected.sexp
+```
+
+**Example Golden Test (tests/parser/golden/pipe-expressions.md):**
+```markdown
+{{@search:text $ "TODO" |> @extract:field $ "file" |> @file:read $}}
+
+{{result = @search:text $ "TODO" --error-mode=retry:3:1s 
+           |> @extract:field $ "file" --error-mode=continue
+           |> @file:read $ --timeout=5s}}
+
+{{@network:fetch $ "api.com" ||> @parse:json $ ||> @extract:field $ "data"}}
+```
+
+**Expected AST (tests/parser/golden/pipe-expressions.expected.sexp):**
+```racket
+((pipe-expression
+  ((tool-command "search" "text" ("TODO") (hash) #f #f #f)
+   (tool-command "extract" "field" ("file") (hash) #f #f #f)
+   (tool-command "file" "read" () (hash) #f #f #f))
+  #f #f)
+ 
+ (pipe-expression
+  ((tool-command "search" "text" ("TODO") (hash 'error-mode "retry:3:1s") #f #f #f)
+   (tool-command "extract" "field" ("file") (hash 'error-mode "continue") #f #f #f)
+   (tool-command "file" "read" () (hash 'timeout "5s") #f #f #f))
+  "result" 'local)
+  
+ (soft-pipe-expression
+  ((tool-command "network" "fetch" ("api.com") (hash) #f #f #f)
+   (tool-command "parse" "json" () (hash) #f #f #f)
+   (tool-command "extract" "field" ("data") (hash) #f #f #f))
+  #f #f))
+```
+
+### 2. Tool Contract Validation Tests
+
+**Automated Tool Validation (tests/tools/contract-validation.rkt):**
+```racket
+(define (test-all-registered-tools)
+  "Test every registered tool with valid/invalid inputs to ensure proper tool-result contracts"
+  (for ([tool-name (list-available-tools)])
+    (test-tool-contracts tool-name)))
+
+(define (test-tool-contracts tool-name)
+  (define tool-metadata (get-tool-metadata tool-name))
+  (define operations (hash-ref tool-metadata 'operations))
+  
+  (for ([(op-name op-metadata) (in-hash operations)])
+    ;; Test with valid inputs
+    (test-valid-inputs tool-name op-name op-metadata)
+    ;; Test with invalid inputs  
+    (test-invalid-inputs tool-name op-name op-metadata)
+    ;; Test return type contracts
+    (test-return-contracts tool-name op-name op-metadata)))
+
+(define (test-valid-inputs tool-name op-name op-metadata)
+  (define sample-args (generate-sample-args op-metadata))
+  (define sample-flags (generate-sample-flags op-metadata))
+  
+  (with-handlers ([exn:fail? (λ (e) 
+                               (fail (format "~a:~a failed with valid inputs: ~a" 
+                                           tool-name op-name (exn-message e))))])
+    (define result (execute-tool tool-name op-name sample-args sample-flags (test-env)))
+    (check-pred tool-result? result "Must return tool-result struct")
+    (check-return-type-contract result op-metadata)))
+```
+
+### 3. Integration Test Suite
+
+**Tool Pipeline Integration Tests (tests/integration/pipeline-tests.rkt):**
+```racket
+(define integration-tests
+  '(;; File operations pipeline
+    (test-name "file-search-read-pipeline"
+     commands ("{{files = @file:list $ 'src/' --filter='*.rkt'}}"
+               "{{content = @file:read $ '@{files}' --lines='1-10'}}"))
+    
+    ;; Error handling pipeline
+    (test-name "error-recovery-pipeline" 
+     commands ("{{result = @network:fetch $ 'invalid-url' ||> @default:value $ 'fallback'}}")
+     expected-type 'string)
+    
+    ;; Resource control pipeline
+    (test-name "timeout-memory-limits"
+     commands ("{{@shell:exec $ 'sleep 10' --timeout=2s}}")
+     expected-error 'timeout)))
+
+(define (run-integration-test test-spec)
+  (match test-spec
+    [`(test-name ,name commands ,commands . ,rest)
+     (printf "Running integration test: ~a\n" name)
+     (for ([cmd commands])
+       (test-command-execution cmd rest))]))
+```
+
+### 4. Security and Sandboxing Tests
+
+**Permission Validation Tests (tests/security/permission-tests.rkt):**
+```racket
+(define (test-permission-enforcement)
+  ;; Test that tools respect permission boundaries
+  (define restricted-env (create-test-env #:permissions '(read-fs)))
+  
+  ;; Should succeed
+  (check-no-exn (λ () (execute-tool "file" "read" '("test.txt") (hash) restricted-env)))
+  
+  ;; Should fail with permission error
+  (check-exn exn:fail:permission? 
+             (λ () (execute-tool "shell" "exec" '("rm test.txt") (hash) restricted-env)))
+  
+  ;; Test custom tool manifests
+  (define custom-tool (custom-tool "deploy" "Deploy app" "shell" #f 
+                                  (hash 'deploy (custom-operation "deploy.sh" '() '() (hash)))))
+  (check-exn exn:fail:permission?
+             (λ () (register-custom-tool! custom-tool restricted-env))))
+```
+
+### 5. Performance and Load Tests
+
+**Concurrency and Resource Tests (tests/performance/load-tests.rkt):**
+```racket
+(define (test-concurrent-pipelines)
+  "Test that multiple pipelines can run concurrently without interference"
+  (define futures
+    (for/list ([i (in-range 10)])
+      (future (λ () 
+                (execute-command 
+                  (format "{{result~a = @search:text $ 'function' |> @extract:field $ 'file'}}" i)
+                  (test-env))))))
+  
+  (define results (map touch futures))
+  (check-equal? (length results) 10)
+  (check-true (andmap tool-result? results)))
+
+(define (test-memory-limits)
+  "Test that memory limits are properly enforced"
+  (check-exn exn:fail:resource?
+             (λ () (execute-tool "shell" "exec" 
+                                '("python -c \"x='a'*1000000000\"") 
+                                (hash 'memory "10MB") 
+                                (test-env)))))
+```
+
+### 6. Build Integration and CI
+
+**Makefile/CI Integration:**
+```makefile
+# Testing targets
+test-parser-golden:
+	raco test tests/parser/golden/ --verbose
+
+test-tool-contracts:
+	raco test tests/tools/contract-validation.rkt
+
+test-integration:
+	raco test tests/integration/ --timeout 30
+
+test-security: 
+	raco test tests/security/ --verbose
+
+test-performance:
+	raco test tests/performance/ --timeout 60
+
+test-all: test-parser-golden test-tool-contracts test-integration test-security
+	@echo "All tool system tests passed"
+
+# CI-specific target with coverage
+ci-test-tools: test-all
+	raco cover tests/
+	raco cover --format html --dest coverage-html
+```
+
+**GitHub Actions Integration (.github/workflows/tools-tests.yml):**
+```yaml
+name: Tools System Tests
+on: [push, pull_request]
+
+jobs:
+  test-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Setup Racket
+        uses: Bogdanp/setup-racket@v1.9
+        with:
+          version: '8.10'
+      - name: Install dependencies
+        run: raco pkg install --auto
+      - name: Run parser golden tests
+        run: make test-parser-golden
+      - name: Run tool contract validation
+        run: make test-tool-contracts  
+      - name: Run integration tests
+        run: make test-integration
+      - name: Run security tests
+        run: make test-security
+      - name: Generate coverage report
+        run: raco cover tests/ --format json
 ```
 
 ### 2. File Operations Tool (src/tools/file-operations.rkt)
@@ -1115,6 +1698,27 @@ This specification defines a comprehensive, unified tools system for LLM-MD that
 (define (run-lint-check file-path rules)
   (format "Lint check for ~a with rules: ~a" file-path rules))
 ```
+
+## Conclusion
+
+This enhanced specification provides a comprehensive, production-ready tools system for LLM-MD with:
+
+✅ **Formal grammar and clear semantics**  
+✅ **Advanced pipe operations with error handling**  
+✅ **Comprehensive security and permission model**  
+✅ **Tool versioning and introspection**  
+✅ **Resource controls and timeout management**  
+✅ **Extensive testing and validation framework**  
+✅ **Clear migration path for existing tools**
+
+The system is designed to be:
+- **Type-safe** with structured data flows and contract validation
+- **Secure** with effect-based permissions and sandboxing
+- **Robust** with comprehensive error handling and resource limits
+- **Extensible** with custom tools and versioning support
+- **Maintainable** with clear separation of concerns and extensive testing
+
+Implementation can proceed incrementally, with each component building on the previous ones while maintaining backward compatibility during migration.
 
 ### 4. Edit Operations Tool (src/tools/edit-operations.rkt)
 
