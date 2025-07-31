@@ -17,6 +17,7 @@
 
 (provide (contract-out [register-tool!
                         (->* (string? hash?) (#:version string? #:force? boolean?) void?)]
+                       [unregister-tool! (-> string? void?)]
                        [lookup-tool (->* (string? string?) (#:version string?) (or/c procedure? #f))]
                        [resolve-tool-version (-> string? string? string?)]
                        [get-tool-metadata (-> string? boolean? hash?)]
@@ -77,6 +78,26 @@
             tool-name
             version
             (length (hash-keys operations))))
+
+;; @function{unregister-tool!}
+;; @description{Unregister a tool and all its versions}
+;; @param[tool-name]{string?} The name of the tool to unregister
+;; @returns{void?} Removes tool from registry
+;; @example{(unregister-tool! "obsolete-tool")}
+(define (unregister-tool! tool-name)
+  "Unregister a tool and all its versions."
+  (when (hash-has-key? TOOLS tool-name)
+    (define versions-hash (hash-ref TOOLS tool-name))
+    
+    ;; Remove metadata for all versions
+    (for ([version (hash-keys versions-hash)])
+      (define metadata-key (cons tool-name version))
+      (hash-remove! TOOL-METADATA metadata-key))
+    
+    ;; Remove tool from registry
+    (hash-remove! TOOLS tool-name)
+    
+    (log-info "Unregistered tool: ~a" tool-name)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tool Lookup and Resolution

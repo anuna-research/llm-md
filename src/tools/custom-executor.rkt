@@ -4,6 +4,7 @@
          racket/string
          racket/system
          racket/port
+         "http-client.rkt"
          "../logging.rkt"
          "../parser/ast.rkt"
          "../interpreter/environment.rkt"
@@ -63,14 +64,8 @@
 
 (define (execute-http-operation operation args flags)
   "Execute HTTP request operation"
-  (define method (hash-ref (custom-operation-config operation) 'method "GET"))
-  (define path (hash-ref (custom-operation-config operation) 'path ""))
-  (define base-url (hash-ref flags 'base-url ""))
-  
-  (define full-url (string-append base-url (expand-template path args)))
-  
-  (log-debug "HTTP ~a: ~a" method full-url)
-  (format "HTTP ~a request to: ~a\n(HTTP operations not yet implemented)" method full-url))
+  (define operation-config (custom-operation-config operation))
+  (execute-http-operation operation-config args flags))
 
 (define (execute-template-operation operation args flags)
   "Execute template expansion operation"
