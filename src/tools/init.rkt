@@ -10,8 +10,8 @@
 |#
 
 (provide (contract-out [initialize-tools-system! (-> void?)]
-[execute-tool-command (-> tool-command? any/c tool-result?)]
-[tool-system-ready? (-> boolean?)]))
+                       [execute-tool-command (-> tool-command? any/c tool-result?)]
+                       [tool-system-ready? (-> boolean?)]))
 
 (require racket/contract
          racket/logging
@@ -20,6 +20,7 @@
          "introspection.rkt"
          "pipe-engine.rkt"
          "permissions.rkt"
+         "non-monotonic.rkt"
          "../parser/ast.rkt"
          "../interpreter/environment.rkt")
 
@@ -42,6 +43,9 @@
 
   ;; Register introspection tools
   (register-introspection-tool!)
+
+  ;; Register non-monotonic logic tools
+  (register-non-monotonic-tools!)
 
   (set! tools-system-initialized? #t)
   (log-info "Tools system initialized successfully"))
@@ -106,12 +110,13 @@
        (define attempts (string->number (second match)))
        (define delay-amount (string->number (third match)))
        (define delay-unit (fourth match))
-       (define delay-ms (case delay-unit
-                          [("ms") delay-amount]
-                          [("s") (* delay-amount 1000)]
-                          [("m") (* delay-amount 60000)]
-                          [("h") (* delay-amount 3600000)]
-                          [else delay-amount]))
+       (define delay-ms
+         (case delay-unit
+           [("ms") delay-amount]
+           [("s") (* delay-amount 1000)]
+           [("m") (* delay-amount 60000)]
+           [("h") (* delay-amount 3600000)]
+           [else delay-amount]))
        (hash 'type 'retry 'attempts attempts 'delay delay-ms))]
     [else (hash 'type 'fail-fast)]))
 
@@ -126,27 +131,24 @@
 ;; @returns{tool-result?} The result of tool execution
 (define (execute-with-error-mode tool-name operation args flags env error-mode)
   (define error-type (hash-ref error-mode 'type 'fail-fast))
-  
+
   (case error-type
-    ['fail-fast
-     ;; Default behavior - let errors propagate
-     (execute-tool-basic tool-name operation args flags env)]
-    
+    ;; Default behavior - let errors propagate
+    ['fail-fast (execute-tool-basic tool-name operation args flags env)]
+
     ['continue
      ;; Catch errors and return error result instead of throwing
-     (with-handlers ([exn:fail? (λ (e)
-                                  (tool-error (exn-message e) #f 'recoverable-error))])
+     (with-handlers ([exn:fail? (λ (e) (tool-error (exn-message e) #f 'recoverable-error))])
        (execute-tool-basic tool-name operation args flags env))]
-    
+
     ['retry
      ;; Retry with specified attempts and delay
      (define attempts (hash-ref error-mode 'attempts 3))
      (define delay-ms (hash-ref error-mode 'delay 1000))
      (execute-with-retry tool-name operation args flags env attempts delay-ms)]
-    
-    [else
-     ;; Unknown error mode - fall back to fail-fast
-     (execute-tool-basic tool-name operation args flags env)]))
+
+    ;; Unknown error mode - fall back to fail-fast
+    [else (execute-tool-basic tool-name operation args flags env)]))
 
 ;; @function{execute-with-retry}
 ;; @description{Execute tool with retry logic}
@@ -160,15 +162,18 @@
 ;; @returns{tool-result?} The result of tool execution
 (define (execute-with-retry tool-name operation args flags env attempts delay-ms)
   (define (try-execution attempt)
-    (with-handlers ([exn:fail? 
-                     (λ (e) 
-                       (if (< attempt attempts)
-                           (begin
-                             (log-debug "Retry ~a/~a for ~a:~a after ~ams" 
-                                       (+ attempt 1) attempts tool-name operation delay-ms)
-                             (sleep (/ delay-ms 1000.0))  ; sleep takes seconds
-                             (try-execution (+ attempt 1)))
-                           (tool-error (exn-message e) #f 'retry-exhausted)))])
+    (with-handlers ([exn:fail? (λ (e)
+                                 (if (< attempt attempts)
+                                     (begin
+                                       (log-debug "Retry ~a/~a for ~a:~a after ~ams"
+                                                  (+ attempt 1)
+                                                  attempts
+                                                  tool-name
+                                                  operation
+                                                  delay-ms)
+                                       (sleep (/ delay-ms 1000.0)) ; sleep takes seconds
+                                       (try-execution (+ attempt 1)))
+                                     (tool-error (exn-message e) #f 'retry-exhausted)))])
       (execute-tool-basic tool-name operation args flags env)))
   (try-execution 1))
 
@@ -185,10 +190,13 @@
 (define (execute-with-controls tool-name operation args flags env error-mode resource-controls)
   (define timeout (hash-ref resource-controls 'timeout #f))
   (define memory-limit (hash-ref resource-controls 'memory #f))
-  
-  (log-debug "Executing ~a:~a with timeout: ~a, memory limit: ~a" 
-             tool-name operation timeout memory-limit)
-  
+
+  (log-debug "Executing ~a:~a with timeout: ~a, memory limit: ~a"
+             tool-name
+             operation
+             timeout
+             memory-limit)
+
   (if timeout
       ;; Execute with timeout
       (execute-with-timeout tool-name operation args flags env error-mode timeout)
@@ -210,27 +218,29 @@
   ;; In production, this could be enhanced with more sophisticated resource controls
   (define result-box (box #f))
   (define error-box (box #f))
-  
+
   (define worker-thread
     (thread (lambda ()
               (with-handlers ([exn:fail? (λ (e) (set-box! error-box e))])
-                (define result (execute-with-error-mode tool-name operation args flags env error-mode))
+                (define result
+                  (execute-with-error-mode tool-name operation args flags env error-mode))
                 (set-box! result-box result)))))
-  
+
   (define completed? (sync/timeout timeout-seconds worker-thread))
-  
+
   (if completed?
       ;; Tool completed within timeout
       (if (unbox error-box)
-          (raise (unbox error-box))  ; Re-raise the error
-          (unbox result-box))        ; Return the result
+          (raise (unbox error-box)) ; Re-raise the error
+          (unbox result-box)) ; Return the result
       ;; Tool timed out
       (begin
         (kill-thread worker-thread)
-        (tool-error (format "Tool ~a:~a timed out after ~a seconds" tool-name operation timeout-seconds)
-                    #f
-                    'timeout
-                    (hash 'tool tool-name 'operation operation 'timeout timeout-seconds)))))
+        (tool-error
+         (format "Tool ~a:~a timed out after ~a seconds" tool-name operation timeout-seconds)
+         #f
+         'timeout
+         (hash 'tool tool-name 'operation operation 'timeout timeout-seconds)))))
 
 ;; @function{execute-tool-basic}
 ;; @description{Basic tool execution without error handling}
@@ -243,27 +253,28 @@
 (define (execute-tool-basic tool-name operation args flags env)
   ;; Get current agent ID (defaulting to "system" if not specified)
   (define agent-id (lookup-variable/default "current-agent-id" env "system"))
-  
+
   ;; Get required effects for this tool
   (define required-effects (get-tool-effects tool-name))
-  
+
   ;; Check permissions before execution (this will raise an exception if denied)
   (check-tool-permissions agent-id tool-name operation required-effects env)
-  
+
   ;; Check if tool requires user confirmation
   (when (requires-confirmation? tool-name operation)
     (define confirmation (lookup-variable/default "user-confirmations" env (hash)))
     (define tool-key (format "~a:~a" tool-name operation))
     (unless (hash-ref confirmation tool-key #f)
-      (log-warning "Tool ~a:~a requires user confirmation (not implemented in this context)" 
-                   tool-name operation)))
-  
+      (log-warning "Tool ~a:~a requires user confirmation (not implemented in this context)"
+                   tool-name
+                   operation)))
+
   (define tool-proc (lookup-tool tool-name operation))
   (with-handlers ([exn:fail? (λ (e)
                                (tool-error (exn-message e)
-                                          #f
-                                          'execution-error
-                                          (hash 'tool tool-name 'operation operation)))])
+                                           #f
+                                           'execution-error
+                                           (hash 'tool tool-name 'operation operation)))])
     ;; Execute the tool with substituted arguments
     (define substituted-args (substitute-variables-in-args args env))
     (define result-data (tool-proc substituted-args flags env))
@@ -294,12 +305,12 @@
   ;; Parse error mode if specified
   (define error-mode-str (hash-ref flags 'error-mode "fail-fast"))
   (define error-mode (parse-error-mode error-mode-str))
-  
+
   ;; Parse resource controls if specified
   (define timeout-str (hash-ref flags 'timeout #f))
   (define memory-str (hash-ref flags 'memory #f))
-  (define resource-controls (hash 'timeout (parse-timeout timeout-str)
-                                  'memory (parse-memory-limit memory-str)))
+  (define resource-controls
+    (hash 'timeout (parse-timeout timeout-str) 'memory (parse-memory-limit memory-str)))
 
   ;; Look up the tool operation
   (define tool-proc
