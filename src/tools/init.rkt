@@ -22,6 +22,8 @@
          "permissions.rkt"
          "non-monotonic.rkt"
          "agent-belief-system.rkt"
+         "advanced-agent-reasoning.rkt"
+         "reasoning-orchestrator.rkt"
          "../parser/ast.rkt"
          "../interpreter/environment.rkt")
 
@@ -50,6 +52,12 @@
 
   ;; Register agent belief system tools
   (register-agent-belief-tools!)
+
+  ;; Register advanced reasoning tools
+  (register-advanced-reasoning-tools!)
+
+  ;; Register reasoning orchestrator tools
+  (register-orchestrator-tools!)
 
   (set! tools-system-initialized? #t)
   (log-info "Tools system initialized successfully"))
