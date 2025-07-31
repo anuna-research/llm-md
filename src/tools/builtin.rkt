@@ -22,6 +22,8 @@
          "registry.rkt"
          "permissions.rkt"
          "planner.rkt"
+         "http-client.rkt"
+         "installer.rkt"
          "../parser/ast.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -268,6 +270,51 @@
 (define (diagnostics-version-wrapper args flags env)
   (diagnostics-version-operation))
 
+;; Tool installation operation wrappers
+(define (install-tool-wrapper args flags env)
+  "Install a tool from URL, Git, or file"
+  (unless (>= (length args) 1)
+    (error 'install-tool "Missing tool source argument"))
+  (define source (first args))
+
+  (cond
+    [(string-prefix? source "http://") (install-tool-from-url source env)]
+    [(string-prefix? source "https://")
+     (if (string-contains? source ".git")
+         (install-tool-from-git source env)
+         (install-tool-from-url source env))]
+    [(string-prefix? source "file://") (install-tool-from-file (substring source 7) env)]
+    [(directory-exists? source) (install-tool-from-file source env)]
+    [else (error 'install-tool "Unsupported tool source: ~a" source)]))
+
+(define (uninstall-tool-wrapper args flags env)
+  "Uninstall a tool"
+  (unless (>= (length args) 1)
+    (error 'uninstall-tool "Missing tool name argument"))
+  (define tool-name (first args))
+  (if (uninstall-tool tool-name env)
+      (format "Tool ~a uninstalled successfully" tool-name)
+      (format "Tool ~a not found" tool-name)))
+
+(define (list-installed-tools-wrapper args flags env)
+  "List installed tools"
+  (define tools (list-installed-tools env))
+  (if (null? tools)
+      "No tools installed"
+      (string-join (for/list ([tool tools])
+                     (format "~a@~a (~a)"
+                             (hash-ref tool 'name)
+                             (hash-ref tool 'version)
+                             (hash-ref tool 'install-path)))
+                   "\n")))
+
+(define (update-tool-wrapper args flags env)
+  "Update an installed tool"
+  (unless (>= (length args) 1)
+    (error 'update-tool "Missing tool name argument"))
+  (define tool-name (first args))
+  (update-tool tool-name env))
+
 ;; @function{register-builtin-tools!}
 ;; @description{Register all built-in tools with the registry}
 ;; @returns{void?} Registers file, search, shell, extract, and diagnostics tools
@@ -351,6 +398,41 @@
   (mark-tool-safe-mode-compatible! "planner" #t) ; Planning is safe
 
   (log-info "Registered built-in tools: file, search, shell, extract, diagnostics, planner"))
+;; HTTP operations
+(register-tool! "http"
+                (hash 'get
+                      http-get-wrapper
+                      'post
+                      http-post-wrapper
+                      'put
+                      http-put-wrapper
+                      'delete
+                      http-delete-wrapper
+                      'fetch
+                      fetch-webpage-wrapper)
+                #:version "1.0.0")
+
+;; Register HTTP tool effects
+(set-tool-effects! "http" '(net-out net-in))
+(mark-tool-safe-mode-compatible! "http" #f) ; HTTP is not safe
+
+;; Tool installation operations
+(register-tool! "pkg"
+                (hash 'install
+                      install-tool-wrapper
+                      'uninstall
+                      uninstall-tool-wrapper
+                      'list
+                      list-installed-tools-wrapper
+                      'update
+                      update-tool-wrapper)
+                #:version "1.0.0")
+
+;; Register package management effects
+(set-tool-effects! "pkg" '(read-fs write-fs net-out exec-shell))
+(mark-tool-safe-mode-compatible! "pkg" #f) ; Package management is not safe
+
+(log-info "Registered built-in tools: file, search, shell, extract, diagnostics, http, pkg")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tests
