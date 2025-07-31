@@ -1,11 +1,18 @@
 #lang racket
 
-;; @file tools/builtin.rkt
-;; @brief Built-in tools for file operations, search, shell commands, and diagnostics
+#|
+ @title{Built-in Tools}
+ @author{LLM-MD Development Team}
+ @date{2025-01-31}
 
-(provide register-builtin-tools!)
+ This module provides built-in tools for file operations, search functionality,
+ shell command execution, data extraction, and system diagnostics.
+|#
 
-(require racket/file
+(provide (contract-out [register-builtin-tools! (-> void?)]))
+
+(require racket/contract
+         racket/file
          racket/system
          racket/string
          racket/logging
@@ -19,8 +26,12 @@
 ;; File Operations Tool
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; @function{file-read-operation}
+;; @description{Read the contents of a file}
+;; @param[path]{string?} Path to the file to read
+;; @returns{string?} Contents of the file
+;; @example{(file-read-operation "config.json")}
 (define (file-read-operation path)
-  "Read the contents of a file."
   (if (file-exists? path)
       (file->string path)
       (error 'file-read "File not found: ~a" path)))
@@ -177,8 +188,12 @@
 ;; Tool Registration
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; @function{register-builtin-tools!}
+;; @description{Register all built-in tools with the registry}
+;; @returns{void?} Registers file, search, shell, extract, and diagnostics tools
+;; @example{(register-builtin-tools!)}
+;; @note{Must be called during system initialization}
 (define (register-builtin-tools!)
-  "Register all built-in tools with the registry."
 
   ;; File operations
   (register-tool! "file"

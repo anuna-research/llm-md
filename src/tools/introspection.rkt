@@ -1,11 +1,18 @@
 #lang racket
 
-;; @file tools/introspection.rkt
-;; @brief Tool introspection and discovery system
+#|
+ @title{Tool Introspection System}
+ @author{LLM-MD Development Team}
+ @date{2025-01-31}
 
-(provide register-introspection-tool!)
+ This module provides tool introspection and discovery capabilities,
+ including help systems, tool listing, and compatibility checking.
+|#
 
-(require racket/string
+(provide (contract-out [register-introspection-tool! (-> void?)]))
+
+(require racket/contract
+         racket/string
          racket/logging
          json
          "registry.rkt"
@@ -15,8 +22,13 @@
 ;; Tool Introspection Operations
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; @function{list-operation}
+;; @description{List all available tools, optionally with version information}
+;; @param[versions?]{boolean?} Whether to include version information
+;; @param[category]{string?} Filter by category (empty string for all)
+;; @returns{(listof string?)} List of tool names or tool@version strings
+;; @example{(list-operation #:versions #t #:category "file-system")}
 (define (list-operation #:versions [versions? #f] #:category [category ""])
-  "List all available tools."
   (define tools
     (if (string=? category "")
         (get-all-registered-tools)
@@ -142,8 +154,12 @@
 ;; Tool Registration
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; @function{register-introspection-tool!}
+;; @description{Register the tools introspection tool with the registry}
+;; @returns{void?} Registers the "tools" tool with introspection operations
+;; @example{(register-introspection-tool!)}
+;; @note{Provides list, describe, usage, help, and compatibility checking operations}
 (define (register-introspection-tool!)
-  "Register the tools introspection tool."
   (register-tool! "tools"
                   (hash 'list
                         list-operation

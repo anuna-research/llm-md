@@ -1,7 +1,13 @@
 #lang racket
 
-;; @file tools/pipe-engine.rkt
-;; @brief Pipe execution engine for tool composition
+#|
+ @title{Pipe Execution Engine}
+ @author{LLM-MD Development Team}
+ @date{2025-01-31}
+
+ This module provides a comprehensive pipe execution engine for tool composition,
+ supporting data flow, type validation, and input positioning in tool chains.
+|#
 
 (provide (contract-out [execute-pipe-expression (-> pipe-expression? hash? tool-result?)]
                        [execute-pipe-chain (-> (listof tool-command?) hash? tool-result?)]
@@ -51,8 +57,13 @@
 ;; Pipe Expression Execution
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; @function{execute-pipe-expression}
+;; @description{Execute a pipe expression with data flow and variable assignment}
+;; @param[pipe-expr]{pipe-expression?} The pipe expression AST node to execute
+;; @param[env]{hash?} The execution environment with variables and tools
+;; @returns{tool-result?} The final result of the pipe chain execution
+;; @example{(execute-pipe-expression pipe-expr env)}
 (define (execute-pipe-expression pipe-expr env)
-  "Execute a pipe expression with data flow and variable assignment."
   (define commands (pipe-expression-commands pipe-expr))
   (define target-var (pipe-expression-target-variable pipe-expr))
   (define scope (pipe-expression-scope pipe-expr))
@@ -69,8 +80,13 @@
 
   final-result)
 
+;; @function{execute-pipe-chain}
+;; @description{Execute a chain of tool commands with piped data flow}
+;; @param[commands]{(listof tool-command?)} List of tool commands to execute in sequence
+;; @param[env]{hash?} The execution environment
+;; @returns{tool-result?} The final result after executing all commands
+;; @example{(execute-pipe-chain commands env)}
 (define (execute-pipe-chain commands env)
-  "Execute a chain of tool commands with piped data flow."
   (define first-command (first commands))
   (define rest-commands (rest commands))
 
@@ -87,8 +103,13 @@
 ;; Tool Command Execution
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; @function{execute-tool-command}
+;; @description{Execute a single tool command without piped input}
+;; @param[cmd]{tool-command?} The tool command to execute
+;; @param[env]{hash?} The execution environment
+;; @returns{tool-result?} The result of executing the tool command
+;; @example{(execute-tool-command cmd env)}
 (define (execute-tool-command cmd env)
-  "Execute a single tool command without piped input."
   (define tool-name (tool-command-tool-name cmd))
   (define operation (tool-command-operation cmd))
   (define args (tool-command-arguments cmd))

@@ -1,13 +1,20 @@
 #lang racket
 
-;; @file tools/init.rkt
-;; @brief Initialize the complete tools system
+#|
+ @title{Tools System Initialization}
+ @author{LLM-MD Development Team}
+ @date{2025-01-31}
 
-(provide initialize-tools-system!
-         execute-tool-command
-         tool-system-ready?)
+ This module provides initialization and management for the complete LLM-MD
+ tools system, coordinating all components and providing a unified interface.
+|#
 
-(require racket/logging
+(provide (contract-out [initialize-tools-system! (-> void?)]
+                       [execute-tool-command (-> tool-command? hash? tool-result?)]
+                       [tool-system-ready? (-> boolean?)]))
+
+(require racket/contract
+         racket/logging
          "registry.rkt"
          "builtin.rkt"
          "introspection.rkt"
@@ -21,8 +28,12 @@
 
 (define tools-system-initialized? #f)
 
+;; @function{initialize-tools-system!}
+;; @description{Initialize the complete tools system with all built-in tools}
+;; @returns{void?} Initializes global state
+;; @example{(initialize-tools-system!)}
+;; @note{This function must be called before using any tools}
 (define (initialize-tools-system!)
-  "Initialize the complete tools system with all built-in tools."
   (log-info "Initializing LLM-MD tools system...")
 
   ;; Register built-in tools
