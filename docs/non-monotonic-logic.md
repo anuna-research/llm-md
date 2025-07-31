@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Non-Monotonic Logic Tool implements McCarthy's circumscription for handling default reasoning and exceptions in logical systems. This tool allows you to record logical propositions, define predicates, and evaluate circumscribed theories to find minimal models.
+The Non-Monotonic Logic Tool implements McCarthy's circumscription for handling default reasoning and exceptions in logical systems. It provides a practical foundation for agent knowledge management with belief revision capabilities.
 
 ## Core Concepts
 

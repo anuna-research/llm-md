@@ -21,9 +21,7 @@
          "pipe-engine.rkt"
          "permissions.rkt"
          "non-monotonic.rkt"
-         "agent-belief-system.rkt"
-         "advanced-agent-reasoning.rkt"
-         "reasoning-orchestrator.rkt"
+         "agent-knowledge.rkt"
          "../parser/ast.rkt"
          "../interpreter/environment.rkt")
 
@@ -50,14 +48,8 @@
   ;; Register non-monotonic logic tools
   (register-non-monotonic-tools!)
 
-  ;; Register agent belief system tools
-  (register-agent-belief-tools!)
-
-  ;; Register advanced reasoning tools
-  (register-advanced-reasoning-tools!)
-
-  ;; Register reasoning orchestrator tools
-  (register-orchestrator-tools!)
+  ;; Register agent knowledge tools
+  (register-agent-knowledge-tools!)
 
   (set! tools-system-initialized? #t)
   (log-info "Tools system initialized successfully"))
