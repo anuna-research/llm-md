@@ -2,37 +2,48 @@
 
 ## Overview
 
-This specification defines a comprehensive tools system for LLM-MD that supports:
+This specification defines a comprehensive, unified tools system for LLM-MD that supports:
 - Built-in tools for common operations (search, file ops, diagnostics, etc.)
 - User-defined custom tools via context messages
 - First-class AST integration with proper parsing
 - Elegant, DRY implementation without regex repetition
+- Powerful pipe operator for functional composition
+- Clear variable assignment and scoping system
 - Security and sandbox integration
 
 ## Architecture
 
+### Core Principles
+
+1. **Unified Command Model**: Shell operations are treated as a built-in tool, eliminating conceptual separation
+2. **Clear Variable Disambiguation**: Explicit syntax prevents parsing conflicts
+3. **Functional Composition**: Pipe operator enables powerful data transformation pipelines
+4. **Extensibility**: Users can define custom tools without modifying core code
+
 ### Command Flow
-1. LLM emits: `{{@tool:operation $ args --flags}}`
-2. Parser creates: `(llm-md-command #f (tool-command "tool" "operation" '("args") (hash 'flags values)))`
-3. Interpreter matches `tool-command?` and dispatches to tool registry
-4. Tool executes operation with clean args/flags interface
+1. LLM emits: `{{@tool:operation $ args --flags}}` or `{{var = @tool:op $ args |> @tool2:op $}}`
+2. Parser creates: `tool-command` or `pipe-expression` AST nodes
+3. Interpreter matches command type and dispatches to appropriate handler
+4. Tools execute with clean args/flags interface and structured output
 
 ### System Components
-- **AST Node**: `tool-command` first-class AST node
-- **Parser**: Handles tool command syntax parsing
+- **AST Nodes**: `tool-command`, `pipe-expression`, `variable-reference` 
+- **Parser**: Handles tool syntax, assignment, and pipe parsing
 - **Registry**: Maps tool names to operation procedures
-- **Executor**: Executes operations with proper error handling
+- **Executor**: Executes operations with proper error handling and type validation
+- **Pipe Engine**: Manages data flow through tool pipelines
+- **Variable System**: Scoped variable management with type safety
 - **Custom Tools**: User-defined tools from context messages
 
 ## AST Integration
 
-### New AST Node (src/parser/ast.rkt)
+### Enhanced AST Nodes (src/parser/ast.rkt)
 
 ```racket
-;; Tool Command
-;; Represents a tool command (@tool:operation $ args --flags).
-(struct tool-command ([tool-name] [operation] [arguments] [flags])
-  #:guard (lambda (tool-name operation arguments flags name)
+;; Unified tool command with assignment and pipe support
+(struct tool-command ([tool-name] [operation] [arguments] [flags] 
+                      [target-variable] [scope] [pipe-input-type])
+  #:guard (lambda (tool-name operation arguments flags target-variable scope pipe-input-type name)
             (unless (string? tool-name)
               (error 'tool-command "tool-name must be a string"))
             (unless (string? operation)
@@ -41,7 +52,37 @@ This specification defines a comprehensive tools system for LLM-MD that supports
               (error 'tool-command "arguments must be a list of strings"))
             (unless (hash? flags)
               (error 'tool-command "flags must be a hash"))
-            (values tool-name operation arguments flags))
+            (unless (or (string? target-variable) (not target-variable))
+              (error 'tool-command "target-variable must be a string or #f"))
+            (unless (or (symbol? scope) (not scope))
+              (error 'tool-command "scope must be a symbol or #f"))
+            (unless (or (symbol? pipe-input-type) (not pipe-input-type))
+              (error 'tool-command "pipe-input-type must be a symbol or #f"))
+            (values tool-name operation arguments flags target-variable scope pipe-input-type))
+  #:transparent)
+
+;; Pipe expression for functional composition
+(struct pipe-expression ([commands] [target-variable] [scope])
+  #:guard (lambda (commands target-variable scope name)
+            (unless (and (list? commands) 
+                         (andmap tool-command? commands)
+                         (>= (length commands) 2))
+              (error 'pipe-expression "commands must be a list of at least 2 tool-commands"))
+            (unless (or (string? target-variable) (not target-variable))
+              (error 'pipe-expression "target-variable must be a string or #f"))
+            (unless (or (symbol? scope) (not scope))
+              (error 'pipe-expression "scope must be a symbol or #f"))
+            (values commands target-variable scope))
+  #:transparent)
+
+;; Variable reference with explicit scope
+(struct variable-reference ([name] [scope])
+  #:guard (lambda (name scope struct-name)
+            (unless (string? name)
+              (error 'variable-reference "name must be a string"))
+            (unless (or (symbol? scope) (not scope))
+              (error 'variable-reference "scope must be a symbol or #f"))
+            (values name scope))
   #:transparent)
 
 ;; Custom Tool Definition (for context message tools)
@@ -74,14 +115,12 @@ This specification defines a comprehensive tools system for LLM-MD that supports
             (values command args flags config))
   #:transparent)
 
-;; Update command-content? predicate
+;; Simplified command content predicate
 (define (command-content? x)
   "Checks if x is a valid command content."
-  (or (shell-command? x)
-      (session-command? x)
-      (tool-command? x)        ; Add this line
-      (variable-operation? x)
-      (assignment? x)
+  (or (tool-command? x)
+      (pipe-expression? x)        ; Add pipe expressions
+      (variable-reference? x)
       (return-statement? x)
       (break-statement? x)
       (continue-statement? x)
@@ -89,20 +128,159 @@ This specification defines a comprehensive tools system for LLM-MD that supports
       (pending-response? x)
       (eval-command? x)
       (comment? x)
-      (text-content? x)
-      (variable? x)))
+      (text-content? x)))
+
+;; Structured tool result for type safety
+(struct tool-result ([success?] [data] [message] [type] [metadata])
+  #:guard (lambda (success? data message type metadata name)
+            (unless (boolean? success?)
+              (error 'tool-result "success? must be a boolean"))
+            (unless (symbol? type)
+              (error 'tool-result "type must be a symbol"))
+            (unless (hash? metadata)
+              (error 'tool-result "metadata must be a hash"))
+            (values success? data message type metadata))
+  #:transparent)
+
+;; Tool result constructors
+(define (tool-success data type [message ""] [metadata (hash)])
+  (tool-result #t data message type metadata))
+
+(define (tool-error message [data #f] [type 'error] [metadata (hash)])
+  (tool-result #f data message type metadata))
 ```
 
-### Parser Integration (src/parser/parser.rkt)
+## Variable System and Assignment
+
+### Variable Assignment Syntax
+
+**Direct Tool Execution (no assignment):**
+```markdown
+{{@shell:exec $ "ls -la"}}                    ← Execute and display output
+{{@search:text $ "TODO" --type=racket}}       ← Execute and display results
+```
+
+**Variable Assignment:**
+```markdown
+{{files = @file:list $ "src/" --details}}     ← Assign tool output to variable
+{{results = @search:text $ "function"}}       ← Capture search results
+{{status = @shell:exec $ "git status"}}       ← Capture command output
+```
+
+**Variable Reference:**
+```markdown
+{{@files}}                                    ← Display variable content
+{{@shell:exec $ "cat @{first_file}"}}         ← Use variable in tool argument
+```
+
+### Variable Scoping
+
+**Scope Hierarchy:**
+```racket
+(define-scope-levels
+  'global     ; Available to all agents and sessions
+  'session    ; Available within current session
+  'agent      ; Available only to current agent
+  'local)     ; Available only within current command context (default)
+```
+
+**Scoped Variable Assignment:**
+```markdown
+{{global search_results = @search:text $ "TODO"}}    ← Global scope
+{{session build_dir = @shell:exec $ "pwd"}}          ← Session scope  
+{{agent config = @file:read $ "config.json"}}        ← Agent scope
+{{local temp = @shell:exec $ "mktemp"}}               ← Local scope (default)
+```
+
+## Pipe Operator
+
+### Pipe Syntax
+
+**Simple Pipe Chain:**
+```markdown
+{{@search:text $ "TODO" |> @extract:field $ "file" |> @file:read $}}
+```
+
+**Pipe with Assignment:**
+```markdown
+{{content = @search:text $ "TODO" |> @extract:field $ "file" |> @file:read $}}
+```
+
+**Multi-line Pipes:**
+```markdown
+{{result = @search:text $ "TODO" --structured
+           |> @filter:by $ "severity" "high" 
+           |> @extract:field $ "file"
+           |> @file:read $ --encoding=utf-8}}
+```
+
+### Data Flow Semantics
+
+**Left-to-Right Evaluation:**
+1. Execute leftmost tool
+2. Pass output as **first argument** to next tool
+3. Continue until pipeline completes
+4. Return final result
+
+**Implicit Argument Passing:**
+```markdown
+<!-- This pipe chain: -->
+{{@search:text $ "TODO" |> @extract:field $ "file" |> @file:read $}}
+
+<!-- Is equivalent to: -->
+{{temp1 = @search:text $ "TODO"}}
+{{temp2 = @extract:field $ "@{temp1}" "file"}}  
+{{temp3 = @file:read $ "@{temp2}"}}
+{{@temp3}}
+```
+
+## Lexer and Parser Updates
+
+### Enhanced Lexer Rules
 
 ```racket
-;; Add to command parsing rules
+;; Pipe operator
+["|>" 'PIPE-OP]
+
+;; Assignment with scope: {{global var = @tool:op $ args}}
+[#rx"(global|session|agent|local)\\s+([a-zA-Z][a-zA-Z0-9_.-]+)\\s*=\\s*@" 
+ (token 'SCOPED-ASSIGNMENT 
+        (list (string->symbol (first-match)) (second-match)))]
+
+;; Simple assignment: {{var = @tool:op $ args}}
+[#rx"([a-zA-Z][a-zA-Z0-9_.-]+)\\s*=\\s*@"
+ (token 'ASSIGNMENT (first-match))]
+
+;; Tool command: @tool:operation
+[#rx"@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)" 
+ (token 'TOOL-COMMAND 
+        (cons (substring lexeme 1 (string-index lexeme #\:))
+              (substring lexeme (+ (string-index lexeme #\:) 1))))]
+
+;; Variable reference: @variable (only when not followed by :)
+[#rx"@([a-zA-Z][a-zA-Z0-9_.-]+)(?!:)" 
+ (token 'VARIABLE-REF (substring lexeme 1))]
+
+;; Variable substitution: @{variable}
+[#rx"@\\{([a-zA-Z][a-zA-Z0-9_.-]+)\\}" 
+ (token 'VAR-SUBST (substring lexeme 2 (- (string-length lexeme) 1)))]
+
+;; Dollar separator
+["$" 'DOLLAR]
+
+;; Flags: --key=value or --flag
+[#rx"--[a-zA-Z][a-zA-Z0-9_-]*(?:=[^\\s]*)?" 'FLAG]
+```
+
+### Enhanced Parser Rules
+
+```racket
+;; Command parsing with assignment and pipe support
 (command
-  [shell-command]
-  [session-command]  
-  [tool-command]     ; Add this line
-  [variable-operation]
-  [assignment]
+  [pipe-expression]           ; Add pipe expressions
+  [assignment-command]
+  [tool-command]
+  [variable-reference]
   [return-statement]
   [break-statement]
   [continue-statement]
@@ -110,7 +288,63 @@ This specification defines a comprehensive tools system for LLM-MD that supports
   [eval-command]
   [comment])
 
-;; Tool command parsing rule - single regex, no repetition
+;; Pipe expression parsing
+(pipe-expression
+  ;; Simple pipe: {{@tool |> @tool |> @tool}}
+  [(TOOL-COMMAND DOLLAR tool-args pipe-chain)
+   (let ([first-cmd (parse-tool-command $1 $3)]
+         [rest-commands (parse-pipe-chain $4)])
+     (pipe-expression (cons first-cmd rest-commands) #f #f))]
+  
+  ;; Assignment pipe: {{var = @tool |> @tool}}
+  [(ASSIGNMENT TOOL-COMMAND DOLLAR tool-args pipe-chain)
+   (let ([var-name $1]
+         [first-cmd (parse-tool-command $2 $4)]
+         [rest-commands (parse-pipe-chain $5)])
+     (pipe-expression (cons first-cmd rest-commands) var-name 'local))]
+  
+  ;; Scoped assignment pipe: {{global var = @tool |> @tool}}
+  [(SCOPED-ASSIGNMENT TOOL-COMMAND DOLLAR tool-args pipe-chain)
+   (let ([scope-info $1]
+         [scope (first scope-info)]
+         [var-name (second scope-info)]
+         [first-cmd (parse-tool-command $2 $4)]
+         [rest-commands (parse-pipe-chain $5)])
+     (pipe-expression (cons first-cmd rest-commands) var-name scope))])
+
+;; Assignment command: {{var = @tool:op $ args}}
+(assignment-command
+  [(ASSIGNMENT TOOL-COMMAND DOLLAR tool-args)
+   (let* ([var-name $1]
+          [tool-info $2]
+          [tool-name (car tool-info)]
+          [operation (cdr tool-info)]
+          [parsed-args (parse-tool-arguments $4)])
+     (tool-command tool-name 
+                   operation
+                   (mark-variable-substitutions (first parsed-args))
+                   (mark-flag-substitutions (second parsed-args))
+                   var-name
+                   'local      ; Default scope
+                   #f))]       ; No pipe input
+
+  [(SCOPED-ASSIGNMENT TOOL-COMMAND DOLLAR tool-args)
+   (let* ([scope-info $1]
+          [scope (first scope-info)]
+          [var-name (second scope-info)]
+          [tool-info $2]
+          [tool-name (car tool-info)]
+          [operation (cdr tool-info)]
+          [parsed-args (parse-tool-arguments $4)])
+     (tool-command tool-name 
+                   operation
+                   (mark-variable-substitutions (first parsed-args))
+                   (mark-flag-substitutions (second parsed-args))
+                   var-name
+                   scope
+                   #f))])      ; No pipe input
+
+;; Direct tool command: {{@tool:op $ args}}
 (tool-command
   [(TOOL-COMMAND DOLLAR tool-args)
    (let* ([tool-info $1]
@@ -119,11 +353,25 @@ This specification defines a comprehensive tools system for LLM-MD that supports
           [parsed-args (parse-tool-arguments $3)])
      (tool-command tool-name 
                    operation
-                   (first parsed-args)   ; arguments list
-                   (second parsed-args)  ; flags hash
-                   ))])
+                   (mark-variable-substitutions (first parsed-args))
+                   (mark-flag-substitutions (second parsed-args))
+                   #f    ; No assignment
+                   #f    ; No scope
+                   #f))])  ; No pipe input
 
-;; Elegant argument parsing - handles quoted strings and flags
+;; Variable reference: {{@variable}}
+(variable-reference
+  [(VARIABLE-REF) (variable-reference $1 'local)])
+
+;; Pipe chain parsing
+(pipe-chain
+  [(PIPE-OP TOOL-COMMAND DOLLAR tool-args)
+   (list (parse-tool-command $2 $4))]
+  
+  [(PIPE-OP TOOL-COMMAND DOLLAR tool-args pipe-chain)
+   (cons (parse-tool-command $2 $4) $5)])
+
+;; Argument parsing
 (tool-args
   [() (list '() (hash))]
   [(STRING tool-args-rest) 
@@ -131,11 +379,27 @@ This specification defines a comprehensive tools system for LLM-MD that supports
      (list (cons $1 (first rest-parsed)) (second rest-parsed)))]
   [(tool-flags) (list '() $1)])
 
+;; Flag parsing
 (tool-flags
   [(FLAG) (parse-single-flag $1)]
   [(FLAG tool-flags) (hash-union (parse-single-flag $1) $2)])
 
-;; Helper function for flag parsing
+;; Helper functions
+(define (mark-variable-substitutions args)
+  (map mark-string-variables args))
+
+(define (mark-flag-substitutions flags)
+  (for/hash ([(k v) (in-hash flags)])
+    (values k (if (string? v) (mark-string-variables v) v))))
+
+(define (mark-string-variables str)
+  ;; Mark @{variable} for later substitution, leave literal @ alone
+  (regexp-replace* 
+    #rx"@\\{([a-zA-Z][a-zA-Z0-9_.-]+)\\}"
+    str
+    (lambda (match var-name)
+      (format "VAR_SUBST:~a" var-name))))
+
 (define (parse-single-flag flag-token)
   (cond
     [(regexp-match #rx"^--([^=]+)=(.+)$" flag-token)
@@ -145,156 +409,268 @@ This specification defines a comprehensive tools system for LLM-MD that supports
      => (lambda (match)
           (hash (string->symbol (cadr match)) #t))]
     [else (hash)]))
+
+(define (parse-tool-command tool-info args)
+  (let ([tool-name (car tool-info)]
+        [operation (cdr tool-info)]
+        [parsed-args (parse-tool-arguments args)])
+    (tool-command tool-name operation
+                  (first parsed-args)
+                  (second parsed-args)
+                  #f #f #f)))  ; No assignment, scope, or pipe input type
 ```
 
-### Lexer Updates (src/parser/lexer.rkt)
+## Type System for Tools and Pipes
+
+### Tool Input/Output Type Declarations
 
 ```racket
-;; Tool command pattern: @tool:operation
-[#rx"@([a-zA-Z][a-zA-Z0-9_-]*):([a-zA-Z][a-zA-Z0-9_-]*)" 
- (token 'TOOL-COMMAND 
-        (cons (substring lexeme 1 (string-index lexeme #\:))
-              (substring lexeme (+ (string-index lexeme #\:) 1))))]
-
-;; Dollar separator
-["$" 'DOLLAR]
-
-;; Flags: --key=value or --flag
-[#rx"--[a-zA-Z][a-zA-Z0-9_-]*(?:=[^\\s]*)?" 'FLAG]
-```
-
-## Variable Assignment Integration
-
-### Tool Return Type Contracts
-
-Tools integrate with the existing variable assignment system and declare return types for type safety:
-
-**Standard Tool Execution:**
-```
-{{@search:text $ "function_name"}}
-```
-
-**Variable Assignment (using existing syntax):**
-```
-search_results = {{@search:text $ "function_name"}}
-file_count = {{@file:list $ "/src" --details}}  
-has_ripgrep = {{@rg:available $}}
-```
-
-**Tool Chaining Through Variables:**
-```
-search_results = {{@search:text $ "TODO"}}
-first_file = {{@extract $ search_results "file" 0}}
-file_content = {{@file:read $ first_file}}
-edited_content = {{@edit:range $ first_file "1:10" "Updated TODO"}}
-```
-
-### Return Type System
-
-Tools declare return types in their metadata for validation and tooling support:
-
-```racket
-;; Enhanced tool metadata with return type contracts
+;; Enhanced tool metadata with input/output types
 (define SEARCH-METADATA
   (hash 'name "search"
-        'description "Codebase search functionality" 
+        'description "Codebase search functionality"
         'operations (hash
-          "text" (hash 'description "Search for text in codebase"
-                       'return-type 'list-of-matches
-                       'return-schema (hash 'file 'string
-                                           'line 'integer
-                                           'column 'integer
-                                           'text 'string
-                                           'context 'string))
-          "function" (hash 'description "Search for function definitions"
-                          'return-type 'list-of-functions
-                          'return-schema (hash 'name 'string
-                                              'file 'string
-                                              'line 'integer
-                                              'signature 'string))
-          "available" (hash 'description "Check if search is available"
-                           'return-type 'boolean
-                           'return-schema 'boolean))
-        'requires-external #f
-        'safe-mode-compatible #t
-        'category "search"))
+          'text (hash 'description "Search for text in codebase"
+                      'input-types '()  ; No pipe input
+                      'output-type 'list-of-matches
+                      'output-schema (hash 'file 'string
+                                          'line 'integer
+                                          'text 'string))
+          'function (hash 'description "Search for function definitions"
+                         'input-types '()
+                         'output-type 'list-of-functions))))
 
-;; Return type validation
-(define (validate-tool-return-type result expected-type schema)
-  (case expected-type
-    ['boolean (boolean? result)]
-    ['integer (integer? result)]
-    ['string (string? result)]
-    ['list (list? result)]
-    ['hash (hash? result)]
-    ['list-of-matches (and (list? result)
-                          (andmap (lambda (item) (validate-match-schema item schema)) result))]
-    ['list-of-functions (and (list? result)
-                            (andmap (lambda (item) (validate-function-schema item schema)) result))]
-    [else #t])) ; Unknown types pass validation
+(define EXTRACT-METADATA
+  (hash 'name "extract"
+        'description "Data extraction utilities"
+        'operations (hash
+          'field (hash 'description "Extract field from structured data"
+                       'input-types '(list-of-matches list-of-functions hash)
+                       'output-type 'any
+                       'output-schema 'any)
+          'item (hash 'description "Extract item at index from list"
+                      'input-types '(list)
+                      'output-type 'any))))
 
-;; Schema validation helpers
-(define (validate-match-schema item schema)
-  (and (hash? item)
-       (hash-has-key? item 'file)
-       (hash-has-key? item 'line)
-       (hash-has-key? item 'text)
-       (string? (hash-ref item 'file))
-       (integer? (hash-ref item 'line))))
+(define FILE-METADATA
+  (hash 'name "file"
+        'description "File operations"
+        'operations (hash
+          'read (hash 'description "Read file contents"
+                      'input-types '(string)  ; Accepts file path as pipe input
+                      'output-type 'string
+                      'output-schema 'string))))
 ```
 
-**Standard Return Types:**
-- `boolean` - True/false values
-- `integer` - Numeric values  
-- `string` - Text content
-- `list` - Array of items
-- `hash` - Key-value structure
-- `list-of-matches` - Search results with file/line/text
-- `list-of-files` - File information with path/size/modified
-- `list-of-diagnostics` - Code issues with severity/message
+### Type Validation for Pipe Chains
 
-**Custom Type Definitions:**
 ```racket
-;; Define custom return types for specific domains
-(define FILE-INFO-SCHEMA
-  (hash 'path 'string
-        'size 'integer
-        'modified 'timestamp
-        'type 'string))
+;; Validate pipe chain type compatibility
+(define (validate-pipe-chain commands)
+  (for ([cmd commands] [next-cmd (rest commands)])
+    (define current-output-type (get-tool-output-type cmd))
+    (define next-input-types (get-tool-input-types next-cmd))
+    
+    (unless (or (null? next-input-types)  ; Tool accepts any input
+                (member current-output-type next-input-types)
+                (type-compatible? current-output-type next-input-types))
+      (error 'pipe-validation 
+             "Type mismatch: ~a outputs ~a but ~a expects ~a"
+             (format-tool-name cmd) current-output-type
+             (format-tool-name next-cmd) next-input-types))))
 
-(define DIAGNOSTIC-SCHEMA
-  (hash 'file 'string
-        'line 'integer
-        'column 'integer
-        'severity 'symbol ; 'error, 'warning, 'info
-        'message 'string
-        'rule 'string))
+(define (type-compatible? output-type input-types)
+  (or (member 'any input-types)           ; Tool accepts any type
+      (member output-type input-types)     ; Direct type match
+      (subtype? output-type input-types))) ; Subtype relationship
+
+(define (subtype? output-type input-types)
+  (case output-type
+    ['list-of-matches (member 'list input-types)]
+    ['list-of-files (member 'list input-types)]
+    ['list-of-diagnostics (member 'list input-types)]
+    [else #f]))
 ```
 
-### Variable Assignment Implementation
+## Pipe Execution Engine
 
-Enhanced command interpretation with type-safe tool result assignment:
+### Pipe Expression Interpreter
 
 ```racket
-;; Variable assignment with type checking
-(define (assign-tool-result variable-name tool-result env)
-  (when (tool-result-success? tool-result)
-    (define data (tool-result-data tool-result))
-    ;; Variable assignment respects tool's return type contract
-    (set-variable! variable-name data env)))
+;; Execute pipe expression
+(define (interpret-pipe-expression pipe-expr env)
+  (define commands (pipe-expression-commands pipe-expr))
+  (define target-var (pipe-expression-target-variable pipe-expr))
+  (define scope (pipe-expression-scope pipe-expr))
+  
+  ;; Validate pipe chain types
+  (validate-pipe-chain commands)
+  
+  ;; Execute pipe chain
+  (define final-result (execute-pipe-chain commands env))
+  
+  ;; Assign result if target variable specified
+  (when target-var
+    (set-variable-scoped! target-var (tool-result-data final-result) scope env))
+  
+  final-result)
 
-;; Enhanced interpret-command for variable operations
-[(? variable-operation? vo)
- (define var-name (variable-operation-name vo))
- (define var-value (variable-operation-value vo))
- 
- ;; If value is a tool command, execute it and use the result
- (cond
-   [(llm-md-command? var-value)
-    (define tool-result (interpret-command var-value #f env))
-    (assign-tool-result var-name tool-result env)]
-   [else
-    (set-variable! var-name var-value env)])]
+;; Execute pipe chain with data flow
+(define (execute-pipe-chain commands env)
+  (define first-command (first commands))
+  (define rest-commands (rest commands))
+  
+  ;; Execute first command
+  (define current-result (execute-tool-command first-command env))
+  
+  ;; Pipe through remaining commands
+  (for/fold ([result current-result])
+            ([cmd rest-commands])
+    (execute-tool-command-with-input cmd (tool-result-data result) env)))
+
+;; Execute tool command with piped input
+(define (execute-tool-command-with-input cmd input env)
+  (define tool-name (tool-command-tool-name cmd))
+  (define operation (tool-command-operation cmd))
+  (define args (tool-command-arguments cmd))
+  (define flags (tool-command-flags cmd))
+  
+  ;; Prepend piped input to arguments
+  (define input-str (serialize-for-pipe input))
+  (define full-args (cons input-str args))
+  
+  (log-debug "Piping ~a to ~a:~a" (type-of input) tool-name operation)
+  (execute-tool tool-name operation full-args flags env))
+
+;; Serialize data for piping between tools
+(define (serialize-for-pipe data)
+  (cond
+    [(string? data) data]
+    [(list? data) (serialize-list-for-pipe data)]
+    [(hash? data) (serialize-hash-for-pipe data)]
+    [(number? data) (number->string data)]
+    [(boolean? data) (if data "true" "false")]
+    [else (format "~a" data)]))
+
+(define (serialize-list-for-pipe lst)
+  (cond
+    [(null? lst) ""]
+    [(andmap hash? lst) (jsexpr->string lst)]  ; Structured data as JSON
+    [(andmap string? lst) (string-join lst "\n")]  ; String list as lines
+    [else (string-join (map (lambda (x) (format "~a" x)) lst) "\n")]))
+
+(define (serialize-hash-for-pipe hsh)
+  (jsexpr->string hsh))
+```
+
+## Variable Substitution and Scoping
+
+### Scoped Variable Resolution
+
+```racket
+;; Enhanced variable lookup with scope resolution
+(define (lookup-variable-scoped name scope env)
+  (define search-scopes
+    (case scope
+      ['global '(global)]
+      ['session '(session global)]
+      ['agent '(agent session global)]
+      ['local '(local agent session global)]
+      [else '(local agent session global)]))
+  
+  (for/or ([search-scope search-scopes])
+    (lookup-variable-in-scope name search-scope env)))
+
+(define (lookup-variable-in-scope name scope env)
+  (define scope-vars (lookup-variable (scope-variable-name scope) env (hash)))
+  (hash-ref scope-vars name #f))
+
+(define (scope-variable-name scope)
+  (case scope
+    ['global '__global_vars]
+    ['session '__session_vars]
+    ['agent '__agent_vars]
+    ['local '__local_vars]))
+
+;; Assignment with scope management
+(define (set-variable-scoped! name value scope env)
+  (define scope-var-name (scope-variable-name scope))
+  (define scope-vars (lookup-variable scope-var-name env (hash)))
+  (define updated-vars (hash-set scope-vars name value))
+  (set-variable! scope-var-name updated-vars env))
+
+;; Variable substitution in tool commands
+(define (substitute-variables tc env)
+  (define substituted-args 
+    (map (lambda (arg) (substitute-string-variables arg env))
+         (tool-command-arguments tc)))
+  
+  (define substituted-flags
+    (for/hash ([(k v) (in-hash (tool-command-flags tc))])
+      (values k (if (string? v) 
+                    (substitute-string-variables v env)
+                    v))))
+  
+  (tool-command (tool-command-tool-name tc)
+                (tool-command-operation tc)
+                substituted-args
+                substituted-flags
+                (tool-command-target-variable tc)
+                (tool-command-scope tc)
+                (tool-command-pipe-input-type tc)))
+
+(define (substitute-string-variables str env)
+  (regexp-replace* 
+    #rx"VAR_SUBST:([a-zA-Z][a-zA-Z0-9_.-]+)"
+    str
+    (lambda (match var-name)
+      (define value (lookup-variable var-name env))
+      (if value
+          (if (string? value) value (format "~a" value))
+          (error 'variable-substitution "Undefined variable: ~a" var-name)))))
+```
+
+## Command Interpretation
+
+### Enhanced interpret-command
+
+```racket
+;; Update interpret-command for unified tool system
+[(? tool-command? tc)
+ (dispatch-tool-command (substitute-variables tc env) env)]
+
+[(? pipe-expression? pe)
+ (interpret-pipe-expression pe env)]
+
+[(? variable-reference? vr)
+ (lookup-variable-scoped (variable-reference-name vr) 
+                        (variable-reference-scope vr) env)]
+
+;; Tool command dispatcher
+(define (dispatch-tool-command tc env)
+  (define tool-name (tool-command-tool-name tc))
+  (define operation (tool-command-operation tc))
+  (define args (tool-command-arguments tc))
+  (define flags (tool-command-flags tc))
+  (define target-var (tool-command-target-variable tc))
+  (define scope (tool-command-scope tc))
+  
+  ;; Security checks
+  (validate-tool-access (lookup-variable/default "__current_agent" env #f) 
+                        tool-name operation env)
+  (validate-tool-safety tool-name operation env)
+  
+  (with-handlers ([exn:fail? (λ (e) 
+                               (log-error "Tool error [~a:~a]: ~a" 
+                                         tool-name operation (exn-message e))
+                               (format "Tool Error: ~a" (exn-message e)))])
+    (define result (execute-tool tool-name operation args flags env))
+    
+    ;; Assign result if target variable specified
+    (when target-var
+      (set-variable-scoped! target-var (tool-result-data result) scope env))
+    
+    result))
 ```
 
 ## Tool Registry System
@@ -1343,19 +1719,134 @@ Each phase maintains backward compatibility and can be deployed independently.
 10. **Data Consistency**: Return type contracts ensure predictable tool outputs
 11. **Flexibility**: Supports shell commands, scripts, APIs, and templates
 
-## Key Enhancements from Variable Assignment Integration
+## Usage Examples
 
-**Clean Separation**: Variable assignment uses existing syntax, tools focus on their core functionality
+### Variable Assignment Patterns
 
-**Type Safety**: Return type contracts provide compile-time and runtime validation
+```markdown
+<!-- Direct execution (no assignment) -->
+{{@shell:exec $ "ls -la"}}
+{{@search:text $ "TODO" --type=racket}}
 
-**Tool Chaining**: Variables enable complex multi-step workflows:
+<!-- Local variable assignment (default) -->
+{{files = @file:list $ "src/" --details}}
+{{results = @search:text $ "function" --structured}}
+
+<!-- Scoped variable assignment -->
+{{global project_root = @shell:exec $ "pwd"}}
+{{session build_status = @shell:exec $ "make" --return-code}}
+{{agent user_config = @file:read $ "~/.config/app.json"}}
+
+<!-- Variable reference and substitution -->
+{{@files}}                                           ← Display variable
+{{@shell:exec $ "cd @{project_root} && make"}}       ← Use variable in command
+{{content = @file:read $ "@{first_file}"}}           ← Variable in argument
 ```
-search_results = {{@search:text $ "TODO"}}
-files_to_fix = {{@extract $ search_results "file"}}
-backup_results = {{@edit:backup $ files_to_fix}}
+
+### Pipe Operator Examples
+
+```markdown
+<!-- Simple data pipelines -->
+{{content = @search:text $ "TODO" --structured 
+            |> @extract:field $ "file" 
+            |> @file:read $}}
+
+<!-- Complex data processing -->
+{{urgent_todos = @search:text $ "TODO" --structured
+                 |> @filter:by $ "priority" "high"
+                 |> @transform:sort $ "line" --desc
+                 |> @extract:item $ "0"}}
+
+<!-- Multi-step file analysis -->
+{{analysis = @file:list $ "src/" --recursive --details
+             |> @filter:regex $ "name" "\\.rkt$"
+             |> @transform:sort $ "size" --desc
+             |> @extract:item $ "0"}}
 ```
 
-**Backward Compatibility**: All existing tool functionality preserved while adding new capabilities
+### Enhanced Shell Operations
 
-This specification provides a complete, production-ready tools system that makes LLM-MD truly extensible while maintaining security, performance, and type safety through clean integration with the existing variable system.
+```markdown
+<!-- Session management -->
+{{@shell:session $ "main" "cd /project && pwd"}}
+{{@shell:session $ "build" "cargo build --release"}}
+
+<!-- Command piping -->
+{{@shell:pipe $ "ps aux" "grep racket" "head -5"}}
+
+<!-- Background execution -->
+{{@shell:background $ "npm run dev" --detach --log}}
+
+<!-- Script execution -->
+{{@shell:script $ "./deploy.sh" "staging" "force" --interpreter=bash --cwd=/project}}
+```
+
+### Built-in Tools
+
+```markdown
+<!-- Search operations -->
+{{@search:text $ "function main" --type=racket --context=3}}
+{{@search:function $ "interpret-command" --exact --calls}}
+
+<!-- File operations -->
+{{@file:list $ "src/" --details --recursive --sort=date}}
+{{@file:read $ "@{config_file}" --lines=1-50 --encoding=utf-8}}
+
+<!-- Diagnostics -->
+{{@diag:check $ "src/" --tool=raco --recursive}}
+{{@diag:all $ "problematic-file.rkt"}}
+```
+
+### Custom Tools
+
+```markdown
+<!-- Context-defined tools -->
+{{@myproject:build $ --production --verbose}}
+{{@myproject:deploy $ "staging" --force}}
+{{@git:smart-commit $ "Fix parser bug" "origin" "main"}}
+```
+
+### Complex Workflows
+
+```markdown
+<!-- Build and deploy pipeline -->
+{{global project_status = @shell:exec $ "git status --porcelain" 
+                          |> @filter:regex $ "line" "^\\s*$"
+                          |> @extract:field $ "count"}}
+
+{{session build_result = @if $ "@{project_status}" "0"
+                          (@myproject:build $ --production)
+                          "Uncommitted changes - build skipped"}}
+
+{{agent deploy_result = @if $ "@{build_result}" "success"
+                        (@myproject:deploy $ "production")
+                        "Build failed - deploy skipped"}}
+```
+
+## Benefits Summary
+
+1. **Unified Architecture**: Single command type eliminates complexity
+2. **Clear Variable Semantics**: `@{var}` vs `@literal` prevents confusion  
+3. **Functional Composition**: Pipe operator enables powerful data pipelines
+4. **Enhanced Capabilities**: Shell becomes powerful with proper args/flags
+5. **User Extensibility**: Custom tools without code changes
+6. **Security Consistency**: All commands use same security model
+7. **Backward Compatibility**: Existing code continues to work
+8. **Developer Experience**: Clear, predictable syntax
+9. **Performance**: Structured parsing eliminates runtime regex
+10. **Type Safety**: Structured tool results with validation
+11. **Maintainability**: Single code path for all commands
+12. **Future-Proof**: Foundation for advanced tool features
+
+## Conclusion
+
+This specification provides a complete, production-ready unified tools system that transforms LLM-MD into an extensible platform while maintaining clean architecture and full backward compatibility. The system enables:
+
+- **Powerful tool composition** through pipes and variables
+- **Clear syntax** that prevents parsing conflicts
+- **Type-safe data flow** between tools
+- **Extensible architecture** for user-defined tools
+- **Secure execution** with sandbox integration
+- **Excellent developer experience** with structured error handling
+
+The combination of unified commands, variable scoping, pipe operators, and custom tools makes LLM-MD a comprehensive automation and data processing platform suitable for complex workflows and domain-specific toolchains.
