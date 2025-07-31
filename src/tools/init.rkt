@@ -22,6 +22,7 @@
          "permissions.rkt"
          "non-monotonic.rkt"
          "agent-knowledge.rkt"
+         "explanations.rkt"
          "../parser/ast.rkt"
          "../interpreter/environment.rkt")
 
@@ -50,6 +51,9 @@
 
   ;; Register agent knowledge tools
   (register-agent-knowledge-tools!)
+
+  ;; Register explanations tools
+  (register-explanations-tools!)
 
   (set! tools-system-initialized? #t)
   (log-info "Tools system initialized successfully"))
