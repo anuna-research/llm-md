@@ -11,10 +11,10 @@
          (except-in ffi/unsafe ->)
          ffi/unsafe/define
          json
-         "../logging.rkt"
-         "agents.rkt"
-         "types.rkt"
-         "environment.rkt")
+         "../../logging.rkt"
+         "../../interpreter/agents.rkt"
+         "../../interpreter/types.rkt"
+         "../../interpreter/environment.rkt")
 
 (provide (contract-out
           ;; Transport configuration

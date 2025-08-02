@@ -10,11 +10,11 @@
          racket/string
          racket/async-channel
          goblins
-         "../logging.rkt"
-         "agents.rkt"
-         "types.rkt"
-         "environment.rkt"
-         "context.rkt")
+         "../../logging.rkt"
+         "../../interpreter/agents.rkt"
+         "../../interpreter/types.rkt"
+         "../../interpreter/environment.rkt"
+         "../../interpreter/context.rkt")
 
 (provide (contract-out [start-agent-vat (->* (string?) (exact-positive-integer?) agent-vat?)]
                        [stop-agent-vat (-> agent-vat? void?)]
