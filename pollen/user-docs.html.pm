@@ -25,16 +25,16 @@ llm-md is an open-source tool that lets you design and run AI workflows using na
 ◊p{llm-md uses  .md  files to define conversations.  Context, user input, model responses, and agent flow all stay in one version-controllable file.}
 
 ◊h3{Low-friction syntax}
-◊p{The format is minimal and familiar.  Markdown headers define agent turns.  Arrows control message flow.  Variables and commands are embedded with double braces.}
+◊p{The format is minimal and familiar.  Markdown headers define agent turns.  Arrows control message flow.  Variables and commands are embedded with double braces.  Use  @tool:operation  syntax to access tools, and pipe results between operations with  |>  and  ||>.}
 
 ◊h3{Multi-agent support}
-◊p{Define multiple agents and control how messages move between them.  This is useful for splitting tasks or creating role clarity in complex interactions.}
+◊p{Define multiple agents and control how messages move between them.  Chain agents sequentially with  >>>  or use advanced operators: fan-out messages to multiple agents with  >>=, collect results from multiple agents with  =>>, or create agent loops with  !>>.}
 
 ◊h3{Shell command integration}
-◊p{Run shell commands and include their output in your prompts.  Reference real-time system data without manually copying it in.}
+◊p{Run shell commands and include their output in your prompts.  Reference real-time system data without manually copying it in.  Use persistent shell sessions to maintain state across commands.}
 
 ◊h3{Reusable context blocks}
-◊p{Define context inline or load it from files.  Set system messages, model parameters, and shared variables once and reuse them across workflows.}
+◊p{Define context inline or load it from files.  Set system messages, model parameters, and shared variables once and reuse them across workflows.  Use scoped variables (global, session, agent, local) for precise state management.}
 
 ◊h3{Input splicing}
 ◊p{llm-md supports  input to inject external content at runtime.  Pass input from a file or pipe it in through stdin, which helps with automation.}
@@ -43,7 +43,7 @@ llm-md is an open-source tool that lets you design and run AI workflows using na
 ◊p{For supported providers, responses can stream back as they generate.  This is useful for longer outputs or workflows where early feedback matters.}
 
 ◊h3{Provider-agnostic configuration}
-◊p{Set the provider and model in a config block or on the command line.  llm-md supports OpenAI, Anthropic, Mistral, Google, and others through the same interface.}
+◊p{Set the provider and model in a config block or on the command line.  llm-md supports OpenAI, Anthropic, Mistral, Google, and others through the same interface.  Define custom providers or use URN-based model addressing for flexible configurations.}
 
 ◊h3{CLI-based workflow}
 ◊p{Manage everything through the command line: running files, validating them, creating new ones, or parsing output.  llm-md works in scripts or editor integrations.}
@@ -51,9 +51,22 @@ llm-md is an open-source tool that lets you design and run AI workflows using na
 ◊h3{Patch-based editing}
 ◊p{Generate file patches from model suggestions.  Apply them manually or integrate them into your workflow.}
 
+◊h3{Advanced tools ecosystem}
+◊p{Access built-in tools for knowledge management, planning, web fetching, file operations, and more.  Create custom tools or integrate with external services through the Model Context Protocol (MCP).}
+
+◊h3{Knowledge and reasoning systems}
+◊p{Store and manage agent beliefs with confidence levels.  Use the AI planner for goal-based problem solving or apply non-monotonic reasoning for handling exceptions and defaults.}
+
+◊h3{Batch processing}
+◊p{Run workflows in batch mode across supported providers.  Monitor progress and retrieve results for large-scale AI processing tasks.}
+
 ◊h3{Editor-agnostic}
 ◊p{Use llm-md in any text editor.  It fits cleanly into existing developer environments.  No extensions or plugins required.}
   
+◊h2{Getting started}
+
+◊p{llm-md works with simple markdown files and familiar syntax. The expanded toolset and agent operators give you flexibility to build workflows that match your specific needs.}
+
 ◊h2{Additional Resources}
 ◊p{For developers and advanced users who want to explore the API or extend llm-md, please refer to our ◊a[#:href "http://llm.md/tech-docs"]{technical documentation}.}
 

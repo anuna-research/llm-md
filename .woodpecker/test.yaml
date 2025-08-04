@@ -9,6 +9,7 @@ steps:
     image: anunaresearch/llm-md:${CI_COMMIT_SHA}
     commands:
       - raco test ./src
+      - raco test ./tests
 
 depends_on:
   - build

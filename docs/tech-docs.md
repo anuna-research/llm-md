@@ -4057,7 +4057,7 @@ This module requires:
 ### 5.8. llm-md file creation wizard
 
 ```racket
- (require "src/llms/wizard.rkt") package: [base](https://pkgs.racket-lang.org/package/base)
+ (require "src/llms/wizard.rkt") package: [llm-md](https://pkgs.racket-lang.org/package/llm-md)
 ```
 
 The wizard module provides functionality for creating new LLM-MD files,

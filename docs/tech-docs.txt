@@ -3525,7 +3525,7 @@ This module requires:
 
 5.8. llm-md file creation wizard
 
- (require "src/llms/wizard.rkt") package: base
+ (require "src/llms/wizard.rkt") package: llm-md
 
 The wizard module provides functionality for creating new LLM-MD files,
 either programmatically or through an interactive command-line
