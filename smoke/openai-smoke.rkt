@@ -23,7 +23,7 @@
        (not (string-prefix? response "ERROR:"))
        (string-contains? (string-upcase response) "OK")))
 
-(define openai-models '("gpt-4o-mini" "gpt-3.5-turbo"))
+(define openai-models '("gpt-4o-mini" "gpt-5" "gpt-3.5-turbo"))
 
 (module+ test
   (printf "\n🧪 OpenAI Smoke Tests\n")

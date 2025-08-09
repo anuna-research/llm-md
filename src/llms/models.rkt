@@ -32,16 +32,18 @@
         (hash 'temperature 0.7 'max_tokens 4000)
         "gpt-4o-mini"
         (hash 'temperature 0.7 'max_tokens 4000)
+        "gpt-5"
+        (hash 'max_completion_tokens 4000 'reasoning_effort "medium")
         "gpt-3.5-turbo"
         (hash 'temperature 0.7 'max_tokens 4000)
         "o1"
-        (hash 'temperature 0.7 'max_tokens 4000)
+        (hash 'max_completion_tokens 4000 'reasoning_effort "medium")
         "o1-mini-2024-09-12"
-        (hash 'temperature 0.7 'max_tokens 4000)
+        (hash 'max_completion_tokens 4000 'reasoning_effort "medium")
         "o3-mini"
-        (hash 'temperature 0.7 'max_tokens 4000)
+        (hash 'max_completion_tokens 4000 'reasoning_effort "medium")
         "o4-mini-2025-04-16"
-        (hash 'temperature 0.7 'max_tokens 4000)
+        (hash 'max_completion_tokens 4000 'reasoning_effort "medium")
         ;; Anthropic models
         "claude-opus-4-20250514"
         (hash 'temperature 0.7 'max_tokens 4000)
@@ -131,7 +133,9 @@
    8192
    "gpt-4-32k"
    32768
-   "gpt-3.5-turbo"
+   "gpt-5"
+    400000
+    "gpt-3.5-turbo"
    16385
    "gpt-3.5-turbo-16k"
    16385
@@ -237,7 +241,9 @@
    (model-pricing 0.03 0.06 'USD)
    "gpt-4-32k"
    (model-pricing 0.06 0.12 'USD)
-   "gpt-3.5-turbo"
+   "gpt-5"
+    (model-pricing 0.005 0.015 'USD)
+    "gpt-3.5-turbo"
    (model-pricing 0.0005 0.0015 'USD)
    "gpt-3.5-turbo-16k"
    (model-pricing 0.003 0.004 'USD)
@@ -301,7 +307,8 @@
                     "gpt-4-vision-preview"
                     "gpt-4"
                     "gpt-4-32k"
-                    "gpt-3.5-turbo"
+                    "gpt-5"
+                     "gpt-3.5-turbo"
                     "gpt-3.5-turbo-16k"
                     "o4-mini-2025-04-16")
         'azure-openai
@@ -425,16 +432,26 @@
                         "2025-01-31"
                         #f
                         "1.0")
-        "gpt-3.5-turbo"
-        (model-metadata "gpt-3.5-turbo"
-                        'openai
-                        '(text-to-text)
-                        16385
-                        (hash-ref model-pricing-table "gpt-3.5-turbo")
-                        (model-io '(text) '(text) 16385 4096)
-                        "2022-11-15"
-                        #f
-                        "1.0")
+        "gpt-5"
+        (model-metadata "gpt-5"
+        'openai
+        '(text-to-text image-to-text multimodal vision reasoning)
+        400000
+        (hash-ref model-pricing-table "gpt-5")
+        (model-io '(text image) '(text) 400000 4096)
+        "2025-01-09"
+        #f
+        "5.0")
+         "gpt-3.5-turbo"
+         (model-metadata "gpt-3.5-turbo"
+                         'openai
+                         '(text-to-text)
+                         16385
+                         (hash-ref model-pricing-table "gpt-3.5-turbo")
+                         (model-io '(text) '(text) 16385 4096)
+                         "2022-11-15"
+                         #f
+                         "1.0")
         "gpt-4.1-2025-04-14"
         (model-metadata "gpt-4.1-2025-04-14"
                         'openai
@@ -595,7 +612,8 @@
               "gpt-4-turbo-preview"
               "gpt-4"
               "gpt-4-32k"
-              "gpt-3.5-turbo"
+              "gpt-5"
+               "gpt-3.5-turbo"
               "gpt-3.5-turbo-16k"
               "o1"
               "o1-2024-12-17"

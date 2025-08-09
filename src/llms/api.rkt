@@ -392,14 +392,23 @@
         ;; Ensure we have a mutable hash to work with
         (define request-data (make-hash (hash->list original-request-data)))
 
+        ;; Check if this is a reasoning model that doesn't support temperature
+        (define is-reasoning-model?
+          (and effective-model
+               (or (string-prefix? effective-model "gpt-5")
+                   (string-prefix? effective-model "o1")
+                   (string-prefix? effective-model "o3")
+                   (string-prefix? effective-model "o4"))))
+
         ;; Apply explicit parameters if provided, overriding model defaults
-        (when final-temperature
+        (when (and final-temperature (not is-reasoning-model?))
           (log-debug "Setting temperature from parameter to: ~a" final-temperature)
           (hash-set! request-data 'temperature final-temperature))
 
-        ;; Always set max_tokens since it's required by most providers
-        (log-debug "Setting max_tokens from parameter to: ~a" final-max-tokens)
-        (hash-set! request-data 'max_tokens final-max-tokens)
+        ;; Set token limit using appropriate parameter name for model type
+        (define token-key (if is-reasoning-model? 'max_completion_tokens 'max_tokens))
+        (log-debug "Setting ~a from parameter to: ~a" token-key final-max-tokens)
+        (hash-set! request-data token-key final-max-tokens)
 
         ;; Apply custom parameters
         (when (and all-custom-params (not (hash-empty? all-custom-params)))
