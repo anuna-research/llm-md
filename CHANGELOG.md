@@ -1,4 +1,52 @@
 # Changelog
+## 0.1.0-alpha.63 - 2025-08-09
+
+### Added
+- Complete LLM-MD tools system: registry, permissions, versioning (semver), soft pipe operator, data flow, installation, custom tools, and multiple built-ins (planner, explanations, agent-knowledge, advanced reasoning, non-monotonic reasoning, repo map)
+- Interactive Shell Session Management (#63)
+- Safe mode for sandboxed operations (--safe-mode) (#41)
+- Support for GPT-5 family (gpt-5, gpt-5-mini, gpt-5-nano)
+
+### Changed
+- Reorganize source code and align tools modules with Racket style guide
+- Provide cost metadata in responses
+- Refactor agent contracts and planner tool
+- Update and expand documentation (tools specs, planning guide, usage vs MCP, plugin/registry docs)
+
+### Fixed
+- Update OpenAI model pricing
+- Default to assistant when agent name is missing
+- Planner and parsing-related fixes
+
+### Removed
+- Remove dist and coverage folders from repository
+
+## 0.1.0-alpha.62 - 2025-08-04
+
+### Changed
+- Switch alerts to WAV-based playback and simplify sound handling
+- Adjust Dockerfile to remove rsound dependency and related setup
+
+### Fixed
+- Restore audio notifications across platforms
+- Improve fuzzy matching in patch module
+
+## 0.1.0-alpha.61 - 2025-07-31
+
+### Fixed
+- Dynamically require rsound based on system type
+- CI/build fixes (info.rkt adjustment, use CI build hash)
+
+## 0.1.0-alpha.60 - 2025-07-28
+
+### Changed
+- Update Dockerfile for build environment improvements
+
+## 0.1.0-alpha.59 - 2025-07-26
+
+### Changed
+- Add PortAudio dependencies to build environment
+
 ## 0.1.0-alpha.58 - 2025-07-23
 
 ### Added

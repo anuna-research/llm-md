@@ -98,10 +98,12 @@
 ;; @returns (listof string?) List of patch texts
 (define (extract-patches text)
   (let ([matches (regexp-match* PATCH_REGEX text #:match-select values)])
-    (log-debug "Found ~a patch blocks in text" (length matches))
+    (log-debug "extract-patches: Found ~a patch blocks in text of ~a chars" (length matches) (string-length text))
+    (log-debug "DEBUG extract-patches: Input text: '~a'" text)
     (for/list ([match matches]
                [i (in-naturals 1)])
       (log-debug "Patch ~a: ~a chars" i (string-length (second match)))
+      (log-debug "DEBUG extract-patches: Patch ~a content: '~a'" i (second match))
       (second match))))
 
 ;; IMPROVEMENT FUNCTIONS - Integrated from patch-improved.rkt
@@ -243,7 +245,27 @@
          [code-match (regexp-match CODE_BLOCK_REGEX patch-text)]
          [contents (if code-match
                        (second code-match)
-                       "")])
+                       ;; Fallback: if no code block found, extract everything after the header
+                       (let ([after-header (if header-match
+                                               (cadr (regexp-split (regexp-quote (first header-match)) patch-text))
+                                               patch-text)])
+                         (let ([cleaned (string-trim after-header)])
+                           ;; Check if this looks like an empty code block
+                           (cond
+                             [(string=? cleaned "```\n```") ""]  ; Treat empty code block as empty content
+                             ;; Check for language identifiers at the beginning
+                             [(string-prefix? cleaned "markdown\n")
+                              (string-trim (substring cleaned 9))]  ; Remove "markdown\n" and trim
+                             [(string-prefix? cleaned "diff\n")
+                              (substring cleaned 5)]  ; Remove "diff\n", preserve leading spaces  
+                             [(regexp-match #px"^[a-zA-Z][a-zA-Z0-9]*\n" cleaned)
+                              ;; Generic language identifier (word followed by newline)
+                              (let ([match (regexp-match #px"^([a-zA-Z][a-zA-Z0-9]*)\n" cleaned)])
+                                (if match
+                                    (string-trim (substring cleaned (+ (string-length (second match)) 1)))
+                                    cleaned))]
+                             [else cleaned]))))])
+
     (hash 'id
           patch-id
           'type
@@ -660,8 +682,11 @@
            [parsed-diff (parse-simplified-diff diff)])
 
       (log-debug "File has ~a lines, diff has ~a operations" (length file-lines) (length parsed-diff))
+      (log-debug "DEBUG: parsed-diff content: ~a" parsed-diff)
+      (log-debug "DEBUG: file-lines content: ~a" file-lines)
 
       (let ([updated-lines (apply-diff-operations file-lines parsed-diff)])
+        (log-debug "DEBUG: apply-diff-operations returned: ~a" updated-lines)
         (if updated-lines
             (begin
               (log-debug "Successfully applied diff, writing ~a lines to file" (length updated-lines))
@@ -732,6 +757,7 @@
             (log-debug "Create patch ~a: splitting content into ~a lines" patch-id (length lines))
             (let ([result (string-join (map (lambda (line) (string-append "+" line)) lines) "\n")])
               (log-debug "Create patch ~a: converted to simplified diff: '~a'" patch-id result)
+              (log-debug "DEBUG Create: input lines were: ~a" lines)
               result))])]
       ["Delete"
        (if (file-exists? filepath)
@@ -748,26 +774,131 @@
 
       [else (error 'convert-to-git-diff "Unknown patch type: ~a" type)])))
 
+;; @function extract-patches-from-ast
+;; @description Extracts patches directly from AST message content 
+;; @param msg message? The message AST node
+;; @param conversation-file string? Path to conversation file (for patch ID generation)
+;; @returns (listof (list/c string? string? string?)) List of (patch-id filepath diff) triples
+(define (extract-patches-from-ast msg [conversation-file #f])
+  (if (not (agent-message? msg))
+      '()
+      (let ([content-items (agent-message-content msg)])
+        ;; First, reconstruct the full message text from all content items
+        (define full-text "")
+        (for ([item content-items])
+          (cond
+            [(text-content? item)
+             (set! full-text (string-append full-text (text-content-text item)))]
+            [(newline-content? item)
+             (set! full-text (string-append full-text "\n"))]
+            [(llm-md-command? item)
+             (let ([cmd-text (extract-command-text item)])
+               (set! full-text (string-append full-text cmd-text)))]
+            [(string-text? item)
+             (set! full-text (string-append full-text (string-text-text item)))]
+            [(escaped-text? item)
+             (set! full-text (string-append full-text (escaped-text-text item)))]
+            [(comment? item)
+             (set! full-text (string-append full-text (comment-text item)))]
+            [else
+             ;; Skip unknown content types
+             (void)]))
+        
+        ;; Now extract patches from the reconstructed text
+        (log-debug "DEBUG extract-patches-from-ast: calling extract-diffs-from-message")
+        (extract-diffs-from-message full-text conversation-file))))
+
+;; @function extract-command-text
+;; @description Extracts text content from llm-md-command items
+;; @param cmd llm-md-command? The command item
+;; @returns string? The extracted text
+(define (extract-command-text cmd)
+  (let ([content (llm-md-command-content cmd)])
+    (cond
+      [(string? content) content]
+      [else (format "~a" content)])))
+
+;; @function parse-patch-from-text
+;; @description Parses patch information from a text block
+;; @param patch-text string? The patch text block
+;; @param patch-index exact-nonnegative-integer? The patch index
+;; @param conversation-file string? Path to conversation file (for ID generation)
+;; @returns (or/c (list/c string? string? string?) #f) Triple of (patch-id filepath diff) or #f
+(define (parse-patch-from-text patch-text patch-index [conversation-file #f])
+  (with-handlers ([exn:fail? (lambda (e)
+                               (log-error "Failed to parse patch from text: ~a" (exn-message e))
+                               #f)])
+    (let* ([header-match (regexp-match HEADER_REGEX patch-text)]
+           [patch-id (if conversation-file
+                         (generate-patch-id conversation-file patch-index)
+                         (format "patch-~a" patch-index))]
+           [filepath (if header-match (string-trim (third header-match)) #f)]
+           [code-match (regexp-match CODE_BLOCK_REGEX patch-text)]
+           [diff-content (if code-match 
+                             (second code-match)
+                             ;; Fallback: if no code block found, extract everything after the header
+                             (let ([after-header (if header-match
+                                                     (cadr (regexp-split (regexp-quote (first header-match)) patch-text))
+                                                     patch-text)])
+                               ;; Remove language identifier prefix if present (from code block)
+                               (let ([cleaned (string-trim after-header)])
+                                 ;; Check for common language identifiers followed by newline
+                                 (cond
+                                   [(string-prefix? cleaned "diff\n")
+                                    (substring cleaned 5)]  ; Remove "diff\n", preserve leading spaces
+                                   [(string-prefix? cleaned "markdown\n")
+                                    (string-trim (substring cleaned 9))]  ; Remove "markdown\n" and trim
+                                   [(regexp-match #px"^[a-zA-Z][a-zA-Z0-9]*\n" cleaned)
+                                    ;; Generic language identifier (word followed by newline)
+                                    (let ([match (regexp-match #px"^([a-zA-Z][a-zA-Z0-9]*)\n" cleaned)])
+                                      (if match
+                                          (string-trim (substring cleaned (string-length (second match)) 1))
+                                          cleaned))]
+                                   [else cleaned]))))])
+      
+
+      
+      (if (and filepath (not (string=? diff-content "")))
+          (list patch-id filepath diff-content)
+          #f))))
+
 ;; @function extract-diffs-from-message
 ;; @description Extracts and converts patches from message content with improved parsing
 ;; @param message-content string? The message content
 ;; @param conversation-file string? Path to conversation file (for patch ID generation)
 ;; @returns (listof (list/c string? string? string?)) List of (patch-id filepath diff) triples
 (define (extract-diffs-from-message message-content [conversation-file #f])
+  (log-debug "DEBUG extract-diffs-from-message: extracting from message: '~a'" message-content)
   (let* ([patches (extract-patches message-content)]
          [parsed-patches (for/list ([patch patches]
                                     [i (in-naturals 1)])
+                           (log-debug "DEBUG: Processing patch ~a: '~a'" i patch)
                            (parse-patch patch i conversation-file))])
     (filter-map (lambda (patch-hash)
-                  (with-handlers ([exn:fail? (lambda (e)
-                                               (log-error "Failed to convert patch: ~a"
-                                                          (exn-message e))
-                                               #f)])
-                    (let ([patch-id (hash-ref patch-hash 'id)]
-                          [filepath (hash-ref patch-hash 'filepath)]
-                          [diff (convert-to-git-diff patch-hash)])
-                      (when filepath ; Ensure filepath was parsed
-                        (list patch-id filepath diff)))))
+    (with-handlers ([exn:fail? (lambda (e)
+    (log-error "Failed to convert patch: ~a"
+    (exn-message e))
+    #f)])
+    (let ([patch-id (hash-ref patch-hash 'id)]
+    [filepath (hash-ref patch-hash 'filepath)]
+    [contents (hash-ref patch-hash 'contents)]
+        [diff (convert-to-git-diff patch-hash)])
+    ;; Validate that we have meaningful patch content
+    (log-debug "extract-diffs-from-message: validating patch ~a with contents ~a chars, diff ~a chars" 
+             patch-id (string-length contents) (string-length diff))
+    (cond
+    [(not filepath)
+     (log-error "Patch ~a has no filepath" patch-id)
+    #f]
+    [(string=? contents "")
+     (log-error "Patch ~a has empty contents - possible truncation in message parsing" patch-id)
+    #f]
+    [(string=? diff "")
+     (log-error "Patch ~a produced empty diff" patch-id)
+    #f]
+                       [else
+                        (log-debug "extract-diffs-from-message: patch ~a validated successfully" patch-id)
+                        (list patch-id filepath diff)]))))
                 parsed-patches)))
 
 ;; @function apply-patch-improved
@@ -798,6 +929,8 @@
                    (apply-simplified-diff absolute-target-file diff))
                  (begin
                    (log-debug "Patch ~a: Using git apply for unified diff" patch-id)
+                   (log-debug "DEBUG: diff content was: '~a'" diff)
+                   (log-debug "DEBUG: is-simplified-diff? returned: ~a" (is-simplified-diff? diff))
                    (let ([patch-file (make-temporary-file "llm-md-patch-~a.patch")])
                      (sandboxed-with-output-to-file patch-file (lambda () (display diff)))
                      (let* ([options-list (list '("--whitespace=fix")
@@ -1043,6 +1176,30 @@
         legacy-patches)))
 
 ;; Helper to extract text content from a message AST node
+
+;; @function reconstruct-command-source-text
+;; @description Reconstructs the original source text from an llm-md-command AST node
+;; @param cmd llm-md-command? The command to reconstruct
+;; @returns string? The reconstructed source text
+(define (reconstruct-command-source-text cmd)
+  (cond
+    [(llm-md-command? cmd)
+     (let ([content (llm-md-command-content cmd)])
+       (cond
+         ;; Handle variable references (most common case for diff content)
+         [(variable? content)
+          (let ([var-id (variable-id content)])
+            ;; Variables in patches are often just literal text that looks like variable names
+            ;; For patch extraction, we want the literal identifier
+            (if (string? var-id)
+                var-id
+                (format "~a" var-id)))]
+         ;; Handle other command content types
+         [else 
+          ;; For other types, try to convert to string representation
+          (format "~a" content)]))]
+    [else ""]))
+
 (define (extract-text-from-message msg)
   (cond
     [(agent-message? msg)
@@ -1052,6 +1209,12 @@
            [(text-content?     item) (text-content-text  item)]
            [(string-text?      item) (string-text-text   item)]
            [(newline-content?  item) "\n"]              ; PRESERVE new-lines!
+           [(escaped-text?     item) (escaped-text-text item)]  ; Handle escaped text
+           [(comment?          item) (comment-text item)]        ; Handle comments
+           [(llm-md-command?   item) 
+            ;; For patch extraction, we need to reconstruct the source text of commands
+            ;; This is a common case for diff content that gets parsed as variables
+            (reconstruct-command-source-text item)]
            [else ""])))
      (apply string-append parts)]
     [else ""]))
@@ -1085,23 +1248,27 @@
     (log-error "Could not parse AST for ~a. Cannot apply changes." file-path)
     (values 0 1)) ; Early exit with failure count
 
-  (let* ([messages (if ast ; Ensure ast is not #f
-                       (filter (lambda (msg) (not (context-message? msg))) (llm-md-file-messages ast))
+  (let* ([all-messages (if ast (llm-md-file-messages ast) '())]
+         [messages (if ast ; Ensure ast is not #f
+                       (filter (lambda (msg) (not (context-message? msg))) all-messages)
                        '())]
-         [patch-message-text
-          (for/first ([msg (reverse messages)]
-                      #:when (let ([text (extract-text-from-message msg)])
-                               (and text (regexp-match? PATCH_REGEX text)))) ; Ensure text is not #f
-            (extract-text-from-message msg))])
+         [patch-message
+          (begin
+            (log-debug "Searching for patch messages in ~a messages" (length messages))
+            (for ([msg (reverse messages)] [i (in-naturals 1)])
+              (let ([patches (extract-patches-from-ast msg file-path)])
+                (log-debug "Message ~a: found ~a patches" i (length patches))))
+            (for/first ([msg (reverse messages)]
+                        #:when (not (null? (extract-patches-from-ast msg file-path))))
+              msg))])
 
-    (if patch-message-text
-        (let ([diffs (extract-diffs-from-message patch-message-text file-path)])
+    (if patch-message
+        (let ([diffs (extract-patches-from-ast patch-message file-path)])
           (if (null? diffs)
-              (begin
-                (log-info "No valid patches found in the last patch-containing message of ~a."
-                          file-path)
-                (displayln "No valid patches found in the conversation.")
-                (values 0 0))
+          (begin
+          (log-warning "No valid patches found in the last patch-containing message of ~a. This may indicate patch content truncation." file-path)
+          (displayln "No valid patches found in the conversation.")
+          (values 0 1)) ; Report as 1 failure instead of 0
               (begin
                 (log-info "Found ~a patch(es) in the last patch-containing message of ~a."
                           (length diffs)
