@@ -34,6 +34,10 @@
         (hash 'temperature 0.7 'max_tokens 4000)
         "gpt-5"
         (hash 'max_completion_tokens 4000 'reasoning_effort "medium")
+        "gpt-5-mini"
+        (hash 'max_completion_tokens 4000 'reasoning_effort "medium")
+        "gpt-5-nano"
+        (hash 'max_completion_tokens 4000 'reasoning_effort "medium")
         "gpt-3.5-turbo"
         (hash 'temperature 0.7 'max_tokens 4000)
         "o1"
@@ -135,6 +139,10 @@
    32768
    "gpt-5"
     400000
+    "gpt-5-mini"
+    400000
+    "gpt-5-nano"
+    400000
     "gpt-3.5-turbo"
    16385
    "gpt-3.5-turbo-16k"
@@ -188,33 +196,33 @@
 (define model-pricing-table
   (hash ;; OpenAI Pricing - Note: Pricing for preview/unreleased models are estimations
    "gpt-4.1"
-   (model-pricing 0.005 0.015 'USD) ; Estimated
+   (model-pricing 0.002 0.008 'USD)
    "gpt-4.1-mini"
-   (model-pricing 0.00015 0.0006 'USD) ; Estimated
+   (model-pricing 0.0004 0.0016 'USD)
    "gpt-4.1-nano"
-   (model-pricing 0.0001 0.0003 'USD) ; Estimated
+   (model-pricing 0.0001 0.0004 'USD)
    "gpt-4.1-2025-04-14"
-   (model-pricing 0.005 0.015 'USD) ; Estimated
+   (model-pricing 0.002 0.008 'USD)
    "gpt-4.1-mini-2025-04-14"
-   (model-pricing 0.00015 0.0006 'USD) ; Estimated
+   (model-pricing 0.0004 0.0016 'USD)
    "gpt-4.1-nano-2025-04-14"
-   (model-pricing 0.0001 0.0003 'USD) ; Estimated
+   (model-pricing 0.0001 0.0004 'USD)
    "o3-mini"
    (model-pricing 0.0011 0.0044 'USD)
    "o3-mini-2025-01-31"
    (model-pricing 0.0011 0.0044 'USD)
    "o1"
-   (model-pricing 0.0025 0.01 'USD) ; Estimated
+   (model-pricing 0.015 0.06 'USD)
    "o1-2024-12-17"
-   (model-pricing 0.0025 0.01 'USD) ; Estimated
+   (model-pricing 0.015 0.06 'USD)
    "o1-mini-2024-09-12"
    (model-pricing 0.0011 0.0044 'USD)
    "gpt-4o"
-   (model-pricing 0.005 0.015 'USD)
+   (model-pricing 0.0025 0.01 'USD)
    "gpt-4o-2024-11-20"
-   (model-pricing 0.005 0.015 'USD)
+   (model-pricing 0.0025 0.01 'USD)
    "gpt-4o-2024-08-06"
-   (model-pricing 0.025 0.1 'USD)
+   (model-pricing 0.0025 0.01 'USD)
    "gpt-4o-2024-05-13"
    (model-pricing 0.005 0.015 'USD)
    "gpt-4o-mini"
@@ -242,7 +250,11 @@
    "gpt-4-32k"
    (model-pricing 0.06 0.12 'USD)
    "gpt-5"
-    (model-pricing 0.005 0.015 'USD)
+   (model-pricing 0.00125 0.01 'USD)
+   "gpt-5-mini"
+    (model-pricing 0.00025 0.002 'USD)
+    "gpt-5-nano"
+    (model-pricing 0.00005 0.0004 'USD)
     "gpt-3.5-turbo"
    (model-pricing 0.0005 0.0015 'USD)
    "gpt-3.5-turbo-16k"
@@ -308,6 +320,8 @@
                     "gpt-4"
                     "gpt-4-32k"
                     "gpt-5"
+                    "gpt-5-mini"
+                     "gpt-5-nano"
                      "gpt-3.5-turbo"
                     "gpt-3.5-turbo-16k"
                     "o4-mini-2025-04-16")
@@ -613,6 +627,8 @@
               "gpt-4"
               "gpt-4-32k"
               "gpt-5"
+              "gpt-5-mini"
+               "gpt-5-nano"
                "gpt-3.5-turbo"
               "gpt-3.5-turbo-16k"
               "o1"
