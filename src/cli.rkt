@@ -998,6 +998,7 @@
                                       "prompt"
                                       "validate"
                                       "help"
+                                      "create"
                                       "apply"
                                       "patch"
                                       "revert"
@@ -1683,6 +1684,12 @@
     (check-equal? (hash-ref result 'command) 'create)
     (check-equal? (hash-ref result 'input-file) "new-file.md")
     (check-equal? (hash-ref result 'template) "coding"))
+
+  (test-case "process-args recognizes create command without template"
+    (define result (test-process-args '("create" "wizard.md")))
+    (check-equal? (hash-ref result 'command) 'create)
+    (check-equal? (hash-ref result 'input-file) "wizard.md")
+    (check-equal? (hash-ref result 'template) #f))
 
   (test-case "process-args with patch commands"
     (define result1 (test-process-args '("patch" "file.md")))
