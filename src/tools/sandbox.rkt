@@ -151,7 +151,7 @@
               (raise (exn:fail:filesystem 
                       (format "Cannot resolve path: ~a" path-str)
                       (current-continuation-marks))))))
-      (with-output-to-file path-str proc)))
+      (with-output-to-file path-str proc #:exists 'replace)))
 
 ;; Sandboxed delete-file
 (define (sandboxed-delete-file path-str)

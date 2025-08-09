@@ -58,7 +58,7 @@
 (define FUZZY_MATCH_THRESHOLD 0.6)
 
 ;; Regex patterns for patch extraction
-(define PATCH_REGEX #px"#### *-- Begin Patch -- *\n([\\s\\S]*?)#### *-- End Patch --")
+(define PATCH_REGEX #px"#### *-- Begin Patch -- *\\s*([\\s\\S]*?)#### *-- End Patch --")
 (define HEADER_REGEX #px"##### (Update|Create|Delete): ([^\n]+)")
 (define CODE_BLOCK_REGEX #px"```+[^\n]*\n([\\s\\S]*?)\n```+")
 (define PATCH_ID_REGEX #px"<!-- patch-id: ([a-zA-Z0-9-]+) -->")
@@ -1046,13 +1046,14 @@
 (define (extract-text-from-message msg)
   (cond
     [(agent-message? msg)
-     (string-join (filter-map (lambda (item)
-                                (cond
-                                  [(text-content? item) (text-content-text item)]
-                                  [(string-text? item) (string-text-text item)]
-                                  [else #f]))
-                              (agent-message-content msg))
-                  "")]
+     (define parts
+       (for/list ([item (agent-message-content msg)])
+         (cond
+           [(text-content?     item) (text-content-text  item)]
+           [(string-text?      item) (string-text-text   item)]
+           [(newline-content?  item) "\n"]              ; PRESERVE new-lines!
+           [else ""])))
+     (apply string-append parts)]
     [else ""]))
 
 ;; @function apply-changes-from-conversation
