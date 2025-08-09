@@ -327,10 +327,10 @@
        (for ([element all-loop-elements])
          (define agent-ast (agent-element-agent element))
          (define agent-name
-           (cond
-             [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
-             [(node-reference? agent-ast) (agent-id-name (node-reference-identifier agent-ast))]
-             [else "unknown"]))
+         (cond
+         [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
+         [(node-reference? agent-ast) (agent-id-name (node-reference-identifier agent-ast))]
+         [else "assistant"]))
          (define agent-config (resolve-agent-specification agent-ast parent-env))
          (when agent-config
            (hash-set! resolved-agent-configs agent-name agent-config)

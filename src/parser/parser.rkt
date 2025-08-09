@@ -87,9 +87,9 @@
              (define agent-chain (parse-agent-chain header))
              (agent-message agent-chain (parse-user-message-content content))]
             [else
-             (log-warning "Unknown message type, treating as agent message: ~a" msg-type)
-             (agent-message (agent-chain (list (agent-element (agent (agent-id "unknown")) #f #f)))
-                            (parse-user-message-content content))]))))
+            (log-warning "Unknown message type, treating as agent message: ~a" msg-type)
+            (agent-message (agent-chain (list (agent-element (agent (agent-id "assistant")) #f #f)))
+            (parse-user-message-content content))]))))
 
     (define end-pos (file-position input-port))
     (log-debug "Successfully parsed LLM-MD file")
@@ -410,9 +410,9 @@
                  [() (agent-chain (list (agent-element (agent (agent-id "")) #f #f)))])
     (chain-elements [(agent-element-list) $1]
                     [(chain-elements flow-operation optional-agent-element-list)
-                     (let ([target-list (if (null? $3)
-                                            (list (agent-element (agent (agent-id "unknown")) #f #f))
-                                            $3)])
+                    (let ([target-list (if (null? $3)
+                    (list (agent-element (agent (agent-id "assistant")) #f #f))
+                    $3)])
                        (append $1
                                (map (lambda (elem) (struct-copy agent-element elem [operation $2]))
                                     target-list)))]
