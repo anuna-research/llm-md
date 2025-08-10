@@ -661,21 +661,12 @@
 (define (find-context-fuzzy-from-position remaining-lines target start-pos [max-lines 50])
   (let ([best-match #f]
         [best-score 0.0]
-        [threshold 0.5] ; Lower threshold for better fuzzy matching with truncated lines
+        [threshold 0.7] ; Slightly lower threshold for better fuzzy matching
         [lines-to-check (take remaining-lines (min (length remaining-lines) max-lines))])
 
     (for ([line (in-list lines-to-check)]
           [idx (in-naturals)])
-      (let* ([similarity (calculate-line-similarity line target)]
-             ;; Also check for prefix match (for truncated lines)
-             [prefix-match? (and (> (string-length target) 20)
-                                 (string-prefix? line target))]
-             ;; Simple fallback similarity for when fuzzy matching fails
-             [simple-similarity (simple-line-similarity line target)]
-             [final-similarity (if (= similarity 0.0) simple-similarity similarity)]
-             [score (if prefix-match? (max final-similarity 0.8) final-similarity)])
-        (log-debug "fuzzy matching line ~a: similarity=~a, prefix-match=~a, final-score=~a"
-                   idx similarity prefix-match? score)
+      (let ([score (calculate-line-similarity line target)])
         (when (and (> score threshold) (> score best-score))
           (set! best-match idx)
           (set! best-score score))))
