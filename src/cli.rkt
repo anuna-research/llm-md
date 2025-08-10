@@ -250,7 +250,9 @@
     (hash 'timestamp
           timestamp
           'file
-          (path->string file-path)
+          (if (path? file-path)
+              (path->string file-path)
+              file-path)
           'issue
           issue-description
           'dependencies
