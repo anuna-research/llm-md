@@ -33,6 +33,7 @@
           [patch-mode? (parameter/c boolean?)]
           [fuzzy-patch? (parameter/c boolean?)]
           [clear-patches-cache! (-> void?)]
+          [extract-text-from-message (-> any/c string?)]
           [set-patches-cache! (-> hash? void?)]
           [ensure-cache-dir (-> void?)]
           [save-applied-patch
@@ -244,7 +245,7 @@
                        #f)]
          [code-match (regexp-match CODE_BLOCK_REGEX patch-text)]
          [contents (if code-match
-                       (second code-match)
+                       (fix-patch-spacing-issues (second code-match))
                        ;; Fallback: if no code block found, extract everything after the header
                        (let ([after-header (if header-match
                                                (cadr (regexp-split (regexp-quote (first header-match)) patch-text))
@@ -357,16 +358,48 @@
 ;; @param content string? The content to check
 ;; @returns boolean? True if simplified diff, false otherwise
 (define (is-simplified-diff? content)
-  (let* ([lines (string-split content "\n")]
-         ;; Check if all non-empty lines start with space, +, or -
-         [all-lines-formatted (for/and ([line (in-list lines)])
-                                (or (string=? line "")
-                                    (string=? line "```diff")
-                                    (string=? line "```")
-                                    (string-prefix? line " ")
-                                    (string-prefix? line "+")
-                                    (string-prefix? line "-")))])
-    all-lines-formatted))
+  ;; Handle empty content as a simplified diff
+  (if (string=? content "")
+      #t
+      (let* ([lines (string-split content "\n")]
+             ;; Count lines that have proper diff prefixes
+         [diff-prefixed-lines (count (lambda (line)
+                                       (or (string-prefix? line "+")
+                                           (string-prefix? line "-")))
+                                     lines)]
+         ;; Count lines that look like context (start with space) or are empty/delimiters
+         [context-like-lines (count (lambda (line)
+                                      (or (string=? line "")
+                                          (string=? line "```diff")
+                                          (string=? line "```")
+                                          (string-prefix? line " ")))
+                                    lines)]
+         ;; Count lines that might be context but missing space prefix (heuristic)
+         [possible-context-lines (count (lambda (line)
+                                          (and (not (string=? line ""))
+                                               (not (string=? line "```diff"))
+                                               (not (string=? line "```"))
+                                               (not (string-prefix? line " "))
+                                               (not (string-prefix? line "+"))
+                                               (not (string-prefix? line "-"))
+                                               ;; Heuristic: looks like markdown content
+                                               (or (string-prefix? line "#")
+                                                   (string-prefix? line "*")
+                                                   (string-prefix? line "- ")
+                                                   (< (string-length line) 100))))  ; Short lines likely context
+                                        lines)]
+         [total-lines (length lines)]
+         [properly-formatted-lines (+ diff-prefixed-lines context-like-lines)]
+         [total-acceptable-lines (+ properly-formatted-lines possible-context-lines)])
+    
+    ;; Consider it a simplified diff if:
+    ;; 1. It has diff-prefixed lines (+ or -) OR it's mostly well-formatted diff-like content
+    ;; 2. Most lines are properly formatted or could reasonably be context lines
+    (and (> total-acceptable-lines 0)
+         (>= (/ total-acceptable-lines total-lines) 0.8)
+         ;; Either has actual diff lines, or is well-formatted enough to be a diff
+         (or (> diff-prefixed-lines 0)
+             (> context-like-lines 0))))))
 
 ;; @function parse-simplified-diff
 ;; @description Parses a simplified diff and converts to a format suitable for patch application
@@ -385,7 +418,11 @@
     (filter-map (lambda (line)
                   (cond
                     [(string=? line "") #f] ; Skip empty lines
-                    [(string-prefix? line " ") (cons 'context (substring line 1))]
+                    [(string-prefix? line " ") 
+                     (let ([content (substring line 1)])
+                       (when (string-contains? content "Safe mode")
+                         (log-debug "PARSE-SIMPLIFIED-DIFF: Safe mode line parsed as: '~a'" content))
+                       (cons 'context content))]
                     [(string-prefix? line "+") (cons 'add (substring line 1))]
                     [(string-prefix? line "-") (cons 'remove (substring line 1))]
                     [else #f]))
@@ -571,13 +608,48 @@
 ;; @returns (or/c exact-nonnegative-integer? #f) Position or #f
 (define (find-context-from-position lines target start-pos)
   (let ([remaining-lines (drop lines start-pos)])
+    (log-debug "find-context-from-position: searching for ~s starting at pos ~a with ~a remaining lines"
+               (substring target 0 (min 50 (string-length target)))
+               start-pos
+               (length remaining-lines))
     (let loop ([idx 0]
                [lines-to-search remaining-lines])
       (cond
         ;; If not found ahead, try fuzzy matching
-        [(null? lines-to-search) (find-context-fuzzy-from-position lines target start-pos)]
-        [(string=? (car lines-to-search) target) (+ start-pos idx)]
+        [(null? lines-to-search)
+         (log-debug "find-context-from-position: exact search exhausted, trying fuzzy matching")
+         (find-context-fuzzy-from-position remaining-lines target start-pos)]
+        [(string=? (car lines-to-search) target) 
+         (log-debug "find-context-from-position: found exact match at offset ~a" idx)
+         (+ start-pos idx)]
         [else (loop (add1 idx) (cdr lines-to-search))]))))
+
+;; @function simple-line-similarity
+;; @description Simple similarity calculation that doesn't require fuzzy matching
+;; @param line1 string? First line
+;; @param line2 string? Second line  
+;; @returns number? Similarity score between 0 and 1
+(define (simple-line-similarity line1 line2)
+  (let ([line1-clean (string-trim line1)]
+        [line2-clean (string-trim line2)])
+    (cond
+      ;; Exact match
+      [(string=? line1-clean line2-clean) 1.0]
+      ;; One is prefix of the other (for truncated lines)
+      [(or (string-prefix? line1-clean line2-clean)
+           (string-prefix? line2-clean line1-clean))
+       (let ([shorter (min (string-length line1-clean) (string-length line2-clean))]
+             [longer (max (string-length line1-clean) (string-length line2-clean))])
+         (/ shorter longer 1.0))]
+      ;; Basic length-based similarity
+      [else
+       (let* ([len1 (string-length line1-clean)]
+              [len2 (string-length line2-clean)]
+              [max-len (max len1 len2)]
+              [min-len (min len1 len2)])
+         (if (= max-len 0)
+             1.0
+             (/ min-len max-len 1.0)))])))
 
 ;; @function find-context-fuzzy-from-position
 ;; @description Finds a context line using fuzzy matching
@@ -589,12 +661,21 @@
 (define (find-context-fuzzy-from-position remaining-lines target start-pos [max-lines 50])
   (let ([best-match #f]
         [best-score 0.0]
-        [threshold 0.7] ; Slightly lower threshold for better fuzzy matching
+        [threshold 0.5] ; Lower threshold for better fuzzy matching with truncated lines
         [lines-to-check (take remaining-lines (min (length remaining-lines) max-lines))])
 
     (for ([line (in-list lines-to-check)]
           [idx (in-naturals)])
-      (let ([score (calculate-line-similarity line target)])
+      (let* ([similarity (calculate-line-similarity line target)]
+             ;; Also check for prefix match (for truncated lines)
+             [prefix-match? (and (> (string-length target) 20)
+                                 (string-prefix? line target))]
+             ;; Simple fallback similarity for when fuzzy matching fails
+             [simple-similarity (simple-line-similarity line target)]
+             [final-similarity (if (= similarity 0.0) simple-similarity similarity)]
+             [score (if prefix-match? (max final-similarity 0.8) final-similarity)])
+        (log-debug "fuzzy matching line ~a: similarity=~a, prefix-match=~a, final-score=~a"
+                   idx similarity prefix-match? score)
         (when (and (> score threshold) (> score best-score))
           (set! best-match idx)
           (set! best-score score))))
@@ -740,9 +821,15 @@
     (log-debug "Converting patch ~a to git diff format (type: ~a, file: ~a)" patch-id type filepath)
     (match type
       ["Update"
-       (if (is-simplified-diff? contents)
-           contents
-           (fixdiff contents))]
+       (let ([simplified? (is-simplified-diff? contents)])
+         (log-debug "Patch ~a: is-simplified-diff? returned ~a for contents: '~a'" patch-id simplified? (substring contents 0 (min 100 (string-length contents))))
+         (if simplified?
+             (begin
+               (log-debug "Patch ~a: Using simplified diff processor" patch-id)
+               contents)
+             (begin
+               (log-debug "Patch ~a: Using fixdiff processor" patch-id)
+               (fixdiff contents))))]
 
       ["Create"
        ;; For create operations, convert to simplified diff format (all add lines)
@@ -1200,6 +1287,20 @@
           (format "~a" content)]))]
     [else ""]))
 
+;; @function fix-patch-spacing-issues
+;; @description Fixes known spacing issues in patch content caused by AST parsing
+;; @param text string? The raw extracted text
+;; @returns string? The text with spacing issues fixed
+(define (fix-patch-spacing-issues text)
+  (let* ([text1 (regexp-replace* #rx"\\+###([A-Za-z])" text "+### \\1")]  ; Fix +###Fixed -> +### Fixed
+         [text2 (regexp-replace* #rx"###([A-Za-z])" text1 "### \\1")]     ; Fix ###Added -> ### Added  
+         [text3 (regexp-replace* #rx"\\)\\(#" text2 ") (#")]             ; Fix )(#41) -> ) (#41)
+         [text4 (regexp-replace* #rx"-###([A-Za-z])" text3 "-### \\1")]   ; Fix -###Fixed -> -### Fixed
+         [text5 (regexp-replace* #rx" ###([A-Za-z])" text4 " ### \\1")])  ; Fix  ###Fixed ->  ### Fixed
+    (when (not (string=? text text5))
+      (log-debug "SPACING-FIX: Applied fixes to patch content"))
+    text5))
+
 (define (extract-text-from-message msg)
   (cond
     [(agent-message? msg)
@@ -1234,50 +1335,33 @@
   (define patch-results '()) ; List of (patch-id target-file success? error-msg)
   (define applied-patch-data '()) ; For post-processing
 
+  ;; Parse patches directly from conversation file using new parser
+  (define patches '())
   (with-handlers ([exn:fail?
                    (lambda (e)
                      (log-error "Failed to parse conversation file ~a: ~a" file-path (exn-message e))
-                     ;; ast remains #f
+                     ;; patches remains empty
                      )])
     (call-with-input-file file-path
                           (lambda (port)
-                            (let-values ([(parsed-ast _ __) (parse-llm-md port)])
-                              (set! ast parsed-ast)))))
+                            (set! patches (parse-patches-from-file port file-path)))))
 
-  (unless ast
-    (log-error "Could not parse AST for ~a. Cannot apply changes." file-path)
-    (values 0 1)) ; Early exit with failure count
+  (if (null? patches)
+      (begin
+        (log-error "Could not find any patches in ~a. Cannot apply changes." file-path)
+        (values 0 1)) ; Early exit with failure count
+      
+      ;; Process the parsed patches
+      (let ([diffs patches])
+        (log-info "Found ~a patch(es) in ~a."
+                  (length diffs)
+                  file-path)
 
-  (let* ([all-messages (if ast (llm-md-file-messages ast) '())]
-         [messages (if ast ; Ensure ast is not #f
-                       (filter (lambda (msg) (not (context-message? msg))) all-messages)
-                       '())]
-         [patch-message
-          (begin
-            (log-debug "Searching for patch messages in ~a messages" (length messages))
-            (for ([msg (reverse messages)] [i (in-naturals 1)])
-              (let ([patches (extract-patches-from-ast msg file-path)])
-                (log-debug "Message ~a: found ~a patches" i (length patches))))
-            (for/first ([msg (reverse messages)]
-                        #:when (not (null? (extract-patches-from-ast msg file-path))))
-              msg))])
-
-    (if patch-message
-        (let ([diffs (extract-patches-from-ast patch-message file-path)])
-          (if (null? diffs)
-          (begin
-          (log-warning "No valid patches found in the last patch-containing message of ~a. This may indicate patch content truncation." file-path)
-          (displayln "No valid patches found in the conversation.")
-          (values 0 1)) ; Report as 1 failure instead of 0
-              (begin
-                (log-info "Found ~a patch(es) in the last patch-containing message of ~a."
-                          (length diffs)
-                          file-path)
-
-                (for ([diff-triple diffs])
-                  (let ([patch-id (first diff-triple)]
-                        [target-file (second diff-triple)]
-                        [diff-content (third diff-triple)])
+        (for ([patch-hash diffs])
+          (let ([patch-id (hash-ref patch-hash 'id)]
+                [target-file (hash-ref patch-hash 'filepath)]
+                [diff-content (hash-ref patch-hash 'contents)]
+                [patch-type (hash-ref patch-hash 'type)])
 
                     ;; Check for idempotency - skip if already applied
                     (if (check-patch-already-applied file-path patch-id)
@@ -1377,10 +1461,6 @@
                    (eprintf "⚠ Some patches failed. Please review the errors above.\n")])
 
                 (values successful-patches failed-patches))))
-        (begin
-          (log-info "No messages with patch delimiters found in ~a." file-path)
-          (displayln "No patches found in the conversation.")
-          (values 0 0)))))
 
 ;; @function revert-changes-from-conversation
 ;; @description Reverts patches applied from a conversation.
@@ -1399,48 +1479,20 @@
   (define failed-reverts 0)
   (define revert-results '()) ; List of (patch-id target-file success? error-msg)
 
-  ;; 1. Parse the conversation file and find the text of the last message containing patches.
-  (define ast-value #f)
+  ;; 1. Parse patches directly from conversation file using new parser
+  (define patches '())
   (with-handlers ([exn:fail? (lambda (e)
                                (log-error "Failed to parse conversation file ~a for revert: ~a"
                                           file-path
                                           (exn-message e))
-                               ;; ast-value remains #f
+                               ;; patches remains empty
                                )])
     (call-with-input-file
      file-path
      (lambda (port)
-       (let-values ([(parsed-ast _ __) (parse-llm-md port)]) ; Only need the AST part
-         (set! ast-value parsed-ast)))))
+       (set! patches (parse-patches-from-file port file-path)))))
 
-  (unless ast-value
-    (log-error "Could not parse AST for ~a. Cannot determine patches to revert." file-path)
-    (values 0 1)) ; Early exit
-
-  (define last-patch-message-text
-    (let ([messages (if ast-value ; Ensure ast-value is not #f before accessing
-                        (filter (lambda (msg) (not (context-message? msg)))
-                                (llm-md-file-messages ast-value))
-                        '())])
-      (if (null? messages)
-          (begin
-            (log-info "No messages found in parsed AST for ~a" file-path)
-            #f)
-          (for/first ([msg (reverse messages)]
-                      #:when (let ([text (extract-text-from-message msg)])
-                               (and text (regexp-match? PATCH_REGEX text))))
-            (extract-text-from-message msg)))))
-
-  (unless last-patch-message-text
-    (log-info
-     "No messages with patch delimiters found in the current state of ~a. Nothing to revert based on last message."
-     file-path)
-    (values 0 0)) ; Early exit
-
-  ;; 2. Extract diffs (filepath . diff-content) from this last message.
-  (define diffs-from-last-message (extract-diffs-from-message last-patch-message-text))
-
-  (when (null? diffs-from-last-message)
+  (when (null? patches)
     (log-info
      "The last message with patch delimiters in ~a contained no valid/parsable patches. Nothing to revert."
      file-path)
@@ -1460,10 +1512,10 @@
          (if target-file-arg
              (path->string (simplify-path (path->complete-path target-file-arg)))
              #f)])
-    (for ([msg-patch (in-list diffs-from-last-message)])
-      (let ([patch-id (first msg-patch)]
-            [msg-filepath (second msg-patch)] ; Original path string from patch
-            [msg-diff (third msg-patch)])
+    (for ([patch-hash (in-list patches)])
+      (let ([patch-id (hash-ref patch-hash 'id)]
+            [msg-filepath (hash-ref patch-hash 'filepath)] ; Original path string from patch
+            [msg-diff (hash-ref patch-hash 'contents)])
         (let ([normalized-msg-filepath
                (path->string (simplify-path (path->complete-path msg-filepath)))])
           (when (hash-has-key? cached-patches-for-conv normalized-msg-filepath)

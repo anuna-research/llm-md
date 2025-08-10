@@ -22,7 +22,11 @@
 (provide (contract-out
           [parse-llm-md
            (-> input-port?
-               (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))])
+               (values llm-md-file? exact-nonnegative-integer? exact-nonnegative-integer?))]
+          [parse-patches-from-file
+           (->* (input-port?) ((or/c string? #f)) (listof hash?))]
+          [extract-patches-from-content
+           (->* (string?) ((or/c string? #f)) (listof hash?))])
          exn:fail:llm-md
          exn:fail:llm-md?)
 
@@ -1146,6 +1150,174 @@
 
 ;; Helper function for string prefix checking
 (define (string-starts-with? str prefix)
+  (and (>= (string-length str) (string-length prefix))
+       (string=? (substring str 0 (string-length prefix)) prefix)))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Patch Parser
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Patch parsing regexes (copied from tools/patch.rkt)
+(define PATCH-HEADER-REGEX #px"##### (Update|Create|Delete): ([^\n]+)")
+(define PATCH-CODE-BLOCK-REGEX #px"```+[^\n]*\n([\\s\\S]*?)\n```+")
+(define PATCH-ID-REGEX #px"<!-- patch-id: ([a-zA-Z0-9-]+) -->")
+
+;; Parse patches from an LLM-MD file by taking the last message and extracting patches
+;; @param input-port The input port containing LLM-MD content
+;; @returns (list hash?) List of parsed patch hashes
+(define (parse-patches-from-file input-port [conversation-file #f])
+  (log-debug "Starting parse-patches-from-file")
+  
+  ;; Split input into messages using existing message splitter
+  (define messages (split-into-messages input-port))
+  (log-debug "Split into ~a messages for patch parsing" (length messages))
+  
+  ;; Take the last message (most recent assistant response)
+  (if (null? messages)
+      (begin
+        (log-warning "No messages found for patch parsing")
+        '())
+      (let ([last-message (last messages)])
+        (define content (cdr last-message))
+        (log-debug "Extracting patches from last message (length: ~a chars)" (string-length content))
+        
+        ;; Extract patches from the message content
+        (extract-patches-from-content content conversation-file))))
+
+;; Extract patches from message content
+;; @param content The message content to parse for patches
+;; @param conversation-file Optional conversation file path for patch ID generation
+;; @returns (list hash?) List of parsed patch hashes
+(define (extract-patches-from-content content [conversation-file #f])
+  (log-debug "Extracting patches from content")
+  
+  ;; Find all patch headers in the content
+  (define patch-positions 
+    (regexp-match-positions* PATCH-HEADER-REGEX content))
+  
+  (log-debug "Found ~a patch headers" (length patch-positions))
+  
+  (if (null? patch-positions)
+      '() ; No patches found
+      
+      ;; Extract each patch section
+      (for/list ([pos (in-list patch-positions)]
+                 [patch-index (in-naturals 1)])
+        (define header-start-pos (car pos))
+        (define end-pos (if (< patch-index (length patch-positions))
+                           (car (list-ref patch-positions patch-index))
+                           (string-length content)))
+        
+        ;; Look backwards from header to find patch ID comment or previous patch end
+        (define search-start (if (= patch-index 1)
+                                0  ; First patch - search from beginning
+                                (car (list-ref patch-positions (- patch-index 2)))))  ; Start from end of previous patch
+        
+        ;; Find patch ID comment before this header, if any
+        (define patch-id-match 
+          (regexp-match-positions PATCH-ID-REGEX content search-start header-start-pos))
+        
+        (define start-pos (if patch-id-match 
+                             (car (first patch-id-match))  ; Include patch ID comment
+                             header-start-pos))             ; Just start from header
+        
+        (define patch-text (substring content start-pos end-pos))
+        (log-debug "Parsing patch ~a: ~a chars (from ~a to ~a)" patch-index (string-length patch-text) start-pos end-pos)
+        
+        (parse-single-patch patch-text patch-index conversation-file))))
+
+;; Parse a single patch from its text content
+;; @param patch-text The patch text content
+;; @param patch-index The index of this patch
+;; @param conversation-file Optional conversation file path
+;; @returns hash? Parsed patch hash
+(define (parse-single-patch patch-text patch-index [conversation-file #f])
+  (log-debug "Parsing single patch ~a" patch-index)
+  
+  ;; Extract existing patch ID if present
+  (define existing-id (extract-patch-id patch-text))
+  (log-debug "Extracted existing ID: ~a" existing-id)
+  
+  ;; Generate patch ID
+  (define patch-id (or existing-id
+                       (if conversation-file
+                           (generate-patch-id conversation-file patch-index)
+                           (format "patch-~a" patch-index))))
+  
+  ;; Extract header information
+  (define header-match (regexp-match PATCH-HEADER-REGEX patch-text))
+  (define patch-type (if header-match (second header-match) #f))
+  (define filepath (if header-match (string-trim (third header-match)) #f))
+  
+  ;; Extract patch contents
+  (define contents (extract-patch-contents patch-text header-match))
+  
+  (log-debug "Parsed patch ~a: type=~a, filepath=~a" patch-index patch-type filepath)
+  
+  (hash 'id patch-id
+        'type patch-type  
+        'filepath filepath
+        'contents contents
+        'existing-id? (not (not existing-id))))
+
+;; Extract patch contents from text
+;; @param patch-text The full patch text
+;; @param header-match The regex match result for the header
+;; @returns string? The extracted patch contents
+(define (extract-patch-contents patch-text header-match)
+  ;; First try to find a code block
+  (define code-match (regexp-match PATCH-CODE-BLOCK-REGEX patch-text))
+  
+  (if code-match
+      ;; Found code block - extract contents and fix spacing
+      (fix-patch-spacing-issues (second code-match))
+      
+      ;; No code block - extract everything after header
+      (let ([after-header (if header-match
+                              (cadr (regexp-split (regexp-quote (first header-match)) patch-text))
+                              patch-text)])
+        (define cleaned (string-trim after-header))
+        
+        ;; Handle special cases and language identifiers
+        (cond
+          [(string=? cleaned "```\n```") ""]  ; Empty code block
+          [(string-prefix? cleaned "markdown\n")
+           (string-trim (substring cleaned 9))]
+          [(string-prefix? cleaned "diff\n") 
+           (substring cleaned 5)]
+          [(regexp-match #px"^[a-zA-Z][a-zA-Z0-9]*\n" cleaned)
+           ;; Generic language identifier
+           (let ([lang-match (regexp-match #px"^([a-zA-Z][a-zA-Z0-9]*)\n" cleaned)])
+             (if lang-match
+                 (string-trim (substring cleaned (+ (string-length (second lang-match)) 1)))
+                 cleaned))]
+          [else cleaned]))))
+
+;; Extract existing patch ID from patch text
+;; @param patch-text The patch text to search
+;; @returns (or/c string? #f) The patch ID if found
+(define (extract-patch-id patch-text)
+  (define id-match (regexp-match PATCH-ID-REGEX patch-text))
+  (if id-match (second id-match) #f))
+
+;; Generate a patch ID based on conversation file and index
+;; @param conversation-file The conversation file path
+;; @param patch-index The patch index  
+;; @returns string? Generated patch ID
+(define (generate-patch-id conversation-file patch-index)
+  (define filename (path->string (file-name-from-path conversation-file)))
+  (define base-name (path->string (path-replace-extension filename "")))
+  (format "~a-patch-~a" base-name patch-index))
+
+;; Fix spacing issues in patch contents (simplified version)
+;; @param contents The patch contents to fix
+;; @returns string? Fixed patch contents
+(define (fix-patch-spacing-issues contents)
+  ;; For now, just return as-is. Could add more sophisticated spacing fixes later
+  contents)
+
+;; Helper function to check if string has prefix
+(define (string-prefix? str prefix)
   (and (>= (string-length str) (string-length prefix))
        (string=? (substring str 0 (string-length prefix)) prefix)))
 
