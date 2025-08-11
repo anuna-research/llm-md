@@ -5,7 +5,7 @@
 ;; @author Anuna Research
 ;; @version 0.1.0-alpha
 
-(define current-version "0.1.0-alpha.64")
+(define current-version "0.1.0-alpha.65")
 
 (require racket/cmdline
          racket/pretty
@@ -508,7 +508,8 @@
                                       (if (and show-cost? (current-cost-metadata))
                                           (format-cost-metadata-comment (current-cost-metadata))
                                           "\n"))
-                                    (string-append (format "\n\n### ~a >>>\n~a" role cost-comment) pretty-text))])
+                                    (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
+                                                   pretty-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           (define has-agent-loop?
             (ormap (lambda (msg)
@@ -541,7 +542,8 @@
                                       (if (and show-cost? (current-cost-metadata))
                                           (format-cost-metadata-comment (current-cost-metadata))
                                           "\n"))
-                                    (string-append (format "\n\n### ~a >>>\n~a" role cost-comment) pretty-text))])
+                                    (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
+                                                   pretty-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           ;; by seeing if any role starts with "@" and isn't "assistant"
           (define has-agent-loop?
@@ -1125,8 +1127,7 @@
     (if chdir-path
         (init-sandbox! chdir-path)
         (init-sandbox! (current-directory)))
-    (log-info "Safe mode enabled with working directory: ~a" 
-              (or chdir-path (current-directory))))
+    (log-info "Safe mode enabled with working directory: ~a" (or chdir-path (current-directory))))
 
   ;; Process the command
   (with-error-handling
