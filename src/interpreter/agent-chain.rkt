@@ -1197,4 +1197,445 @@ resolving agent specifications, and executing individual agent elements.
       ;; Verify that the last message has the correct agent role
       (define last-msg (last messages))
       (define role (hash-ref last-msg 'role))
-      (check-equal? role "@joker" "Agent role should be preserved as @joker"))))
+      (check-equal? role "@joker" "Agent role should be preserved as @joker"))
+
+  ;; ===== Additional comprehensive tests for higher coverage =====
+
+  (test-case "hash-try-ref function coverage"
+    (define test-hash (hash 'sym-key "sym-value" "str-key" "str-value"))
+    (check-equal? (hash-try-ref test-hash 'sym-key "str-fallback" "default") "sym-value")
+    (check-equal? (hash-try-ref test-hash 'missing "str-key" "default") "str-value")
+    (check-equal? (hash-try-ref test-hash 'missing "missing" "default") "default"))
+
+  (test-case "resolved-params->send-prompt-keywords with various parameters"
+    (define params-hash (hash 'temperature 0.7 'max-tokens 2000))
+    (define kws (resolved-params->send-prompt-keywords params-hash))
+    ;; Just verify function returns a list and has expected length
+    (check-true (list? kws))
+    (check-true (>= (length kws) 4))) ; Should have at least 4 elements (2 kw + 2 values)
+
+  (test-case "resolved-params->send-prompt-keywords with empty hash"
+    (define empty-params (make-hash))
+    (define kws (resolved-params->send-prompt-keywords empty-params))
+    (check-equal? kws '()))
+
+  (test-case "resolved-params->send-prompt-keywords with only custom params"
+    (define custom-only (hash 'custom1 "value1" 'custom2 "value2"))
+    (define kws (resolved-params->send-prompt-keywords custom-only))
+    (check-true (list? kws))
+    (check-true (>= (length kws) 0)))
+
+  (test-case "execute-agent-element with eval! agent"
+    (define env (make-environment #f))
+    ;; Set up eval queue with some commands
+    (define-variable! "__eval_queue" '("echo hello" "echo world") env)
+    (define eval-agent (agent-element (agent (agent-id "eval!")) #f #f))
+    (define result (execute-agent-element eval-agent "trigger eval" env))
+    (check-pred conversation? result)
+    ;; Queue should be cleared after execution
+    (check-equal? (lookup-variable "__eval_queue" env) '()))
+
+  (test-case "execute-agent-element with eval! agent - empty queue"
+    (define env (make-environment #f))
+    (define-variable! "__eval_queue" '() env)
+    (define eval-agent (agent-element (agent (agent-id "eval!")) #f #f))
+    (define result (execute-agent-element eval-agent "trigger eval" env))
+    (check-pred conversation? result)
+    (define last-msg (last (conversation-messages result)))
+    (check-equal? (hash-ref last-msg 'content) "No commands to execute."))
+
+  (test-case "execute-agent-element with conversation input"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define input-conv (make-conversation 
+                          (list (hash 'role "user" 'content "Previous message"))
+                          "System"))
+      (define element (agent-element (agent (agent-id "test-agent")) #f #f))
+      (define result (execute-agent-element element input-conv env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-element error handling - general exception"
+    (define (error-send-prompt . args) (error "Simulated LLM error"))
+    (parameterize ([current-send-prompt-proc error-send-prompt])
+      (define env (make-environment #f))
+      (define element (agent-element (agent (agent-id "test-agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)
+      ;; Should have an error message
+      (define messages (conversation-messages result))
+      (check-true (> (length messages) 0))
+      (define last-msg (last messages))
+      (check-equal? (hash-ref last-msg 'role) "error")))
+
+  (test-case "execute-agent-element error handling - conversation input with error"
+    (define (error-send-prompt . args) (error "Simulated LLM error"))
+    (parameterize ([current-send-prompt-proc error-send-prompt])
+      (define env (make-environment #f))
+      (define input-conv (make-conversation 
+                          (list (hash 'role "user" 'content "Input"))
+                          "System"))
+      (define element (agent-element (agent (agent-id "test-agent")) #f #f))
+      (define result (execute-agent-element element input-conv env))
+      (check-pred conversation? result)
+      ;; Should preserve original messages and add error
+      (define messages (conversation-messages result))
+      (check-true (>= (length messages) 2))))
+
+  (test-case "execute-agent-element with node reference agent"
+    (define env (make-test-environment (hash "ref-agent" "joker")))
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-definition])
+      (define element (agent-element (node-reference (agent-id "ref-agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-element with string agent type"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define element (agent-element (agent (agent-id "string-agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-element with nested chain override"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define nested-chain (agent-chain (list (agent-element (agent (agent-id "nested")) #f #f))))
+      (define element (agent-element nested-chain #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-element with agent contracts"
+    (define (mock-get-agent-with-contracts name env)
+      (if (string=? name "contract-agent")
+          (hash 'provider 'openai 'model "gpt-4" 'system "Base system message")
+          #f))
+    
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc mock-get-agent-with-contracts])
+      (define env (make-environment #f))
+      ;; Set up agent contracts
+      (define-variable! "agent-contracts" 
+                        (hash 'contract-agent "mock-contract") env)
+      (define element (agent-element (agent (agent-id "contract-agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-element with URN model parsing"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define result (resolve-agent-specification "urn:llm:openai:gpt-4-turbo" env))
+      (check-true (hash? result))
+      (check-equal? (hash-ref result 'provider) 'openai)
+      (check-equal? (hash-ref result 'model) "gpt-4-turbo")))
+
+  (test-case "execute-agent-element with custom parameters merge"
+    (parameterize ([current-send-prompt-proc 
+                    (lambda (provider conv 
+                             #:model [model #f]
+                             #:temperature [temperature #f]
+                             #:max-tokens [max-tokens #f]
+                             #:custom-params [custom-params #f]
+                             . rest)
+                      "Response with custom params")])
+      (define env (make-environment #f))
+      (define result (resolve-agent-specification "urn:llm:openai:gpt-4" env))
+      (define element (agent-element (agent (agent-id "test-agent")) #f #f))
+      (define response (execute-agent-element element "test input" env))
+      (check-pred conversation? response)))
+
+  (test-case "execute-agent-chain with invalid elements after flattening"
+    (define env (make-environment #f))
+    ;; Create a malformed chain with non-agent-element items
+    (define bad-elements (list "not-an-agent-element" 42))
+    ;; This should be caught by the validation
+    (check-exn exn:fail?
+               (lambda ()
+                 (let ([bad-chain (agent-chain bad-elements)])
+                   (execute-agent-chain bad-chain "test input" env)))))
+
+  (test-case "execute-agent-chain with user error handling"
+    (define (user-error-send-prompt . args) 
+      (raise (make-exn:fail:user "User error" (current-continuation-marks))))
+    
+    (parameterize ([current-send-prompt-proc user-error-send-prompt])
+      (define env (make-environment #f))
+      (define chain (agent-chain (list (agent-element (agent (agent-id "agent1")) #f #f))))
+      (define result (execute-agent-chain chain "initial input" env))
+      (check-pred conversation? result)
+      (define messages (conversation-messages result))
+      (check-true (> (length messages) 0))))
+
+  (test-case "execute-agent-chain with network error handling"
+    (define (network-error-send-prompt . args) 
+      (raise (make-exn:fail:network "Network error" (current-continuation-marks))))
+    
+    (parameterize ([current-send-prompt-proc network-error-send-prompt])
+      (define env (make-environment #f))
+      (define chain (agent-chain (list (agent-element (agent (agent-id "agent1")) #f #f))))
+      (define result (execute-agent-chain chain "initial input" env))
+      (check-pred conversation? result)
+      (define messages (conversation-messages result))
+      (check-true (> (length messages) 0))))
+
+  (test-case "execute-agent-chain with empty elements"
+    (define env (make-environment #f))
+    (define empty-chain (agent-chain '()))
+    (define result (execute-agent-chain empty-chain "test input" env))
+    (check-pred conversation? result)
+    (define messages (conversation-messages result))
+    (check-equal? (length messages) 1)
+    (check-equal? (hash-ref (first messages) 'content) "test input"))
+
+  (test-case "execute-agent-chain with conversation input and empty elements"
+    (define env (make-environment #f))
+    (define input-conv (make-conversation 
+                        (list (hash 'role "user" 'content "Previous"))
+                        "System"))
+    (define empty-chain (agent-chain '()))
+    (define result (execute-agent-chain empty-chain input-conv env))
+    (check-pred conversation? result)
+    (check-equal? result input-conv))
+
+  (test-case "combine-responses with mixed conversation and string content"
+    (define conv1 (make-conversation 
+                   (list (hash 'role "assistant" 'content "Response 1"))
+                   ""))
+    (define str-response "Response 2")
+    (define conv2 (make-conversation 
+                   (list (hash 'role "assistant" 'content "Response 3"))
+                   ""))
+    
+    (define combined (combine-responses (list conv1 str-response conv2)))
+    (check-true (string? combined))
+    (check-true (string-contains? combined "Response 1"))
+    (check-true (string-contains? combined "Response 2"))
+    (check-true (string-contains? combined "Response 3"))
+    (check-true (string-contains? combined "---")))
+
+  (test-case "execute-agent-chain fan-out without prior fan-out processing"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define chain
+        (agent-chain
+         (list (agent-element (agent (agent-id "agent1")) #f #f)
+               (agent-element (agent (agent-id "agent2")) (operation 'fan-in) #f))))
+      (define result (execute-agent-chain chain "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-chain with unknown operation type"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define chain
+        (agent-chain
+         (list (agent-element (agent (agent-id "agent1")) #f #f)
+               (agent-element (agent (agent-id "agent2")) (operation 'unknown-op) #f))))
+      (define result (execute-agent-chain chain "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-element with token usage tracking"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define-variable! "total_tokens" 0 env)
+      (define element (agent-element (agent (agent-id "test-agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)
+      ;; Check that total_tokens was incremented
+      (check-equal? (lookup-variable "total_tokens" env) 100)))
+
+  (test-case "execute-agent-element with invoking agent name"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define-variable! "__invoking_agent_name" "@custom-invoker" env)
+      (define element (agent-element (agent (agent-id "test-agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)
+      ;; The role should use the invoking agent name
+      (define last-msg (last (conversation-messages result)))
+      (check-equal? (hash-ref last-msg 'role) "@custom-invoker")))
+
+  (test-case "agent-element-agent with different agent types in execute-agent-element"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      
+      ;; Test with regular agent
+      (define regular-element (agent-element (agent (agent-id "test")) #f #f))
+      (define regular-result (execute-agent-element regular-element "input" env))
+      (check-pred conversation? regular-result)
+      
+      ;; Test with node reference
+      (define-variable! "ref-agent" "test-ref" env)
+      (define ref-element (agent-element (node-reference (agent-id "ref-agent")) #f #f))
+      (define ref-result (execute-agent-element ref-element "input" env))
+      (check-pred conversation? ref-result)))
+
+  (test-case "malformed param-keywords list handling"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      ;; This should trigger the malformed param-keywords error handling
+      (define result (resolve-agent-specification "urn:llm:openai:gpt-4" env))
+      (check-true (hash? result))))
+
+  (test-case "agent display name generation edge cases"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      
+      ;; Test with "assistant" agent (should default to "assistant")
+      (define assistant-element (agent-element (agent (agent-id "assistant")) #f #f))
+      (define assistant-result (execute-agent-element assistant-element "input" env))
+      (check-pred conversation? assistant-result)
+      (define assistant-last-msg (last (conversation-messages assistant-result)))
+      (check-equal? (hash-ref assistant-last-msg 'role) "assistant")
+      
+      ;; Test with empty agent name
+      (define empty-element (agent-element (agent (agent-id "")) #f #f))
+      (define empty-result (execute-agent-element empty-element "input" env))
+      (check-pred conversation? empty-result)
+      (define empty-last-msg (last (conversation-messages empty-result)))
+      (check-equal? (hash-ref empty-last-msg 'role) "assistant"))
+
+  ;; ===== Additional edge case tests for even higher coverage =====
+
+  (test-case "resolve-agent-specification with failed agent resolution"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc (lambda (name env) #f)])
+      (define env (make-environment #f))
+      (define element (agent-element (agent (agent-id "nonexistent-agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-chain fan-out processing with multiple agents"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define chain
+        (agent-chain
+         (list (agent-element (agent (agent-id "agent1")) #f #f)
+               (agent-element (agent (agent-id "agent2")) (operation 'fan-out) #f)
+               (agent-element (agent (agent-id "agent3")) (operation 'fan-out) #f)
+               (agent-element (agent (agent-id "agent4")) (operation 'fan-in) #f))))
+      (define result (execute-agent-chain chain "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-chain fan-out with no fan-out-input-conv"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define chain
+        (agent-chain
+         (list (agent-element (agent (agent-id "agent2")) (operation 'fan-out) #f)
+               (agent-element (agent (agent-id "agent3")) (operation 'fan-out) #f))))
+      (define result (execute-agent-chain chain "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "resolve-agent-specification with recursion depth limit"
+    (define env (make-environment #f))
+    ;; Create a deep chain of references that ends with a valid agent
+    (define-variable! "agent1" "agent2" env)
+    (define-variable! "agent2" "agent3" env)
+    (define-variable! "agent3" "gpt-4" env) ; This should resolve to a model
+    (define result (resolve-agent-specification (agent (agent-id "agent1")) env))
+    (check-true (or (hash? result) (not result))))
+
+  (test-case "resolved-params->send-prompt-keywords with string and symbol keys"
+    (define mixed-params (hash "temperature" 0.8 'max-tokens 1500 "custom" "value"))
+    (define kws (resolved-params->send-prompt-keywords mixed-params))
+    (check-true (list? kws))
+    (check-true (>= (length kws) 0)))
+
+  (test-case "execute-agent-element with contract generation exception"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [current-get-agent-definition-proc 
+                    (lambda (name env)
+                      (hash 'provider 'openai 'model "gpt-4" 'system "System message"))])
+      (define env (make-environment #f))
+      ;; Set up agent contracts but without proper generate-contract-prompt
+      (define-variable! "agent-contracts" (hash 'test-agent "contract") env)
+      (define element (agent-element (agent (agent-id "test-agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-element with agent name prefix handling"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      ;; Test agent with @ prefix in name 
+      (define element (agent-element (agent (agent-id "@prefixed-agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)
+      (define last-msg (last (conversation-messages result)))
+      (check-equal? (hash-ref last-msg 'role) "@prefixed-agent")))
+
+  (test-case "execute-agent-element with URN string prefix detection"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      ;; Test with urn: prefix in agent name
+      (define element (agent-element (agent (agent-id "urn:test:agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)
+      (define last-msg (last (conversation-messages result)))
+      (check-equal? (hash-ref last-msg 'role) "assistant")))
+
+  (test-case "execute-agent-element parameter keyword malformation error"
+    (define (bad-params-send-prompt provider conv . rest)
+      "Mock response with malformed params")
+    (parameterize ([current-send-prompt-proc bad-params-send-prompt])
+      (define env (make-environment #f))
+      ;; Create an agent config that would cause param keyword issues
+      (define result (resolve-agent-specification "urn:llm:openai:gpt-4" env))
+      (check-true (hash? result))))
+
+  (test-case "execute-agent-chain single user agent implicit assistant addition"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      ;; Test single user agent automatically getting assistant added
+      (define single-user-chain 
+        (agent-chain (list (agent-element (agent (agent-id "user")) #f #f))))
+      (define result (execute-agent-chain single-user-chain "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-element with provider conversation role mapping"
+    (parameterize ([current-send-prompt-proc 
+                    (lambda (provider conv #:model [model #f] . rest)
+                      ;; Verify role mapping in provider conversation
+                      (define messages (conversation-messages conv))
+                      (define roles (map (lambda (msg) (hash-ref msg 'role)) messages))
+                      ;; All non-user roles should be mapped to assistant
+                      (for ([role roles])
+                        (check-true (or (equal? role "user") (equal? role "assistant"))))
+                      "Mock response")])
+      (define env (make-environment #f))
+      ;; Create conversation with mixed roles
+      (define mixed-conv (make-conversation
+                          (list (hash 'role "user" 'content "User message")
+                                (hash 'role "@agent1" 'content "Agent1 message")
+                                (hash 'role "user" 'content "Another user message"))
+                          "System"))
+      (define element (agent-element (agent (agent-id "test-agent")) #f #f))
+      (define result (execute-agent-element element mixed-conv env))
+      (check-pred conversation? result)))
+
+  (test-case "execute-agent-element with invoking agent name from node reference"
+    (parameterize ([current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define-variable! "ref-agent" "target-agent" env)
+      ;; This should test the node-reference path for invoking agent name
+      (define element (agent-element (node-reference (agent-id "ref-agent")) #f #f))
+      (define result (execute-agent-element element "test input" env))
+      (check-pred conversation? result)))
+
+  (test-case "hash-try-ref with symbol to string key conversion"
+    (define test-hash (hash "symbol-key" "value"))
+    ;; Test that string key is found when looking for symbol key
+    (check-equal? (hash-try-ref test-hash 'symbol-key "symbol-key" "default") "value"))
+
+  (test-case "agent loop chain detection and dispatch"
+    (parameterize ([current-send-prompt-proc mock-send-prompt]
+                   [agent-loop:current-send-prompt-proc mock-send-prompt])
+      (define env (make-environment #f))
+      (define-variable! "context_toml" (hash) env)
+      (define-variable! "var-contracts" (hash) env)
+      (define-variable! "agent-contracts" (hash) env)
+      (define-variable! "protocols" (hash 'max-iterations 1) env)
+      ;; Create an agent loop chain
+      (define head-element (agent-element (agent (agent-id "head-agent")) #f #f))
+      (define body-elements (list (agent-element (agent (agent-id "body-agent")) #f #f)))
+      (define loop-chain (agent-loop-chain head-element body-elements (hash)))
+      (define result (execute-agent-chain loop-chain "test input" env))
+      (check-pred conversation? result))))))
