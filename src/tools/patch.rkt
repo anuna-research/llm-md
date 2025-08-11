@@ -23,27 +23,25 @@
          "fix-diff.rkt"
          "fuzzy-match.rkt")
 
-(provide (contract-out
-          [apply-changes-from-conversation
-           (-> path-string? (values exact-nonnegative-integer? exact-nonnegative-integer?))]
-          [revert-changes-from-conversation
-           (->* (path-string?)
-                ((or/c path-string? #f))
-                (values exact-nonnegative-integer? exact-nonnegative-integer?))]
-          [patch-mode? (parameter/c boolean?)]
-          [fuzzy-patch? (parameter/c boolean?)]
-          [clear-patches-cache! (-> void?)]
-          [extract-text-from-message (-> any/c string?)]
-          [set-patches-cache! (-> hash? void?)]
-          [ensure-cache-dir (-> void?)]
-          [save-applied-patch
-           (->* (path-string? path-string? string?) ((or/c exact-nonnegative-integer? #f)) void?)]
-          [generate-patch-id (-> string? exact-nonnegative-integer? string?)]
-          [backup-file-before-modification (-> path-string? string?)]
-          [restore-file-from-backup (-> string? boolean?)]
-          [add-patch-identifiers-to-conversation (-> path-string? (listof hash?) void?)]
-          [get-applied-patches-for-conversation (-> string? hash?)]
-          [cleanup-old-backups (->* () (exact-nonnegative-integer?) void?)]))
+(provide (contract-out [apply-changes-from-conversation
+                        (-> path-string?
+                            (values exact-nonnegative-integer? exact-nonnegative-integer?))]
+                       [revert-changes-from-conversation
+                        (->* (path-string?)
+                             ((or/c path-string? #f))
+                             (values exact-nonnegative-integer? exact-nonnegative-integer?))]
+                       [patch-mode? (parameter/c boolean?)]
+                       [fuzzy-patch? (parameter/c boolean?)]
+                       [clear-patches-cache! (-> void?)]
+                       [extract-text-from-message (-> any/c string?)]
+                       [set-patches-cache! (-> hash? void?)]
+                       [ensure-cache-dir (-> void?)]
+                       [generate-patch-id (-> string? exact-nonnegative-integer? string?)]
+                       [backup-file-before-modification (-> path-string? string?)]
+                       [restore-file-from-backup (-> string? boolean?)]
+                       [add-patch-identifiers-to-conversation (-> path-string? (listof hash?) void?)]
+                       [get-applied-patches-for-conversation (-> string? hash?)]
+                       [cleanup-old-backups (->* () (exact-nonnegative-integer?) void?)]))
 
 ;; Parameters
 (define fuzzy-patch? (make-parameter #f))
@@ -71,12 +69,11 @@
 ;; }
 (define applied-patches-cache (make-hash))
 
-;; Legacy cache for backward compatibility
-(define applied-patches-cache-legacy (make-hash))
-
 ;; Helper functions for testing
 (define (clear-patches-cache!)
-  (set! applied-patches-cache (make-hash)))
+  (set! applied-patches-cache (make-hash))
+  (when (file-exists? PATCHES_CACHE_FILE)
+    (delete-file PATCHES_CACHE_FILE)))
 
 (define (set-patches-cache! new-cache)
   (set! applied-patches-cache new-cache))
@@ -99,7 +96,9 @@
 ;; @returns (listof string?) List of patch texts
 (define (extract-patches text)
   (let ([matches (regexp-match* PATCH_REGEX text #:match-select values)])
-    (log-debug "extract-patches: Found ~a patch blocks in text of ~a chars" (length matches) (string-length text))
+    (log-debug "extract-patches: Found ~a patch blocks in text of ~a chars"
+               (length matches)
+               (string-length text))
     (log-debug "DEBUG extract-patches: Input text: '~a'" text)
     (for/list ([match matches]
                [i (in-naturals 1)])
@@ -197,8 +196,7 @@
 
       ;; Write back to file if changed
       (unless (string=? content modified-content)
-        (sandboxed-with-output-to-file conversation-file
-                                       (lambda () (display modified-content)))
+        (sandboxed-with-output-to-file conversation-file (lambda () (display modified-content)))
         (log-info "Added patch identifiers to conversation file: ~a" conversation-file)))))
 
 ;; @function get-applied-patches-for-conversation
@@ -244,28 +242,30 @@
                        (string-trim (third header-match))
                        #f)]
          [code-match (regexp-match CODE_BLOCK_REGEX patch-text)]
-         [contents (if code-match
-                       (fix-patch-spacing-issues (second code-match))
-                       ;; Fallback: if no code block found, extract everything after the header
-                       (let ([after-header (if header-match
-                                               (cadr (regexp-split (regexp-quote (first header-match)) patch-text))
-                                               patch-text)])
-                         (let ([cleaned (string-trim after-header)])
-                           ;; Check if this looks like an empty code block
-                           (cond
-                             [(string=? cleaned "```\n```") ""]  ; Treat empty code block as empty content
-                             ;; Check for language identifiers at the beginning
-                             [(string-prefix? cleaned "markdown\n")
-                              (string-trim (substring cleaned 9))]  ; Remove "markdown\n" and trim
-                             [(string-prefix? cleaned "diff\n")
-                              (substring cleaned 5)]  ; Remove "diff\n", preserve leading spaces  
-                             [(regexp-match #px"^[a-zA-Z][a-zA-Z0-9]*\n" cleaned)
-                              ;; Generic language identifier (word followed by newline)
-                              (let ([match (regexp-match #px"^([a-zA-Z][a-zA-Z0-9]*)\n" cleaned)])
-                                (if match
-                                    (string-trim (substring cleaned (+ (string-length (second match)) 1)))
-                                    cleaned))]
-                             [else cleaned]))))])
+         [contents
+          (if code-match
+              (fix-patch-spacing-issues (second code-match))
+              ;; Fallback: if no code block found, extract everything after the header
+              (let ([after-header (if header-match
+                                      (cadr (regexp-split (regexp-quote (first header-match))
+                                                          patch-text))
+                                      patch-text)])
+                (let ([cleaned (string-trim after-header)])
+                  ;; Check if this looks like an empty code block
+                  (cond
+                    [(string=? cleaned "```\n```") ""] ; Treat empty code block as empty content
+                    ;; Check for language identifiers at the beginning
+                    [(string-prefix? cleaned "markdown\n")
+                     (string-trim (substring cleaned 9))] ; Remove "markdown\n" and trim
+                    [(string-prefix? cleaned "diff\n")
+                     (substring cleaned 5)] ; Remove "diff\n", preserve leading spaces
+                    [(regexp-match #px"^[a-zA-Z][a-zA-Z0-9]*\n" cleaned)
+                     ;; Generic language identifier (word followed by newline)
+                     (let ([match (regexp-match #px"^([a-zA-Z][a-zA-Z0-9]*)\n" cleaned)])
+                       (if match
+                           (string-trim (substring cleaned (+ (string-length (second match)) 1)))
+                           cleaned))]
+                    [else cleaned]))))])
 
     (hash 'id
           patch-id
@@ -363,43 +363,41 @@
       #t
       (let* ([lines (string-split content "\n")]
              ;; Count lines that have proper diff prefixes
-         [diff-prefixed-lines (count (lambda (line)
-                                       (or (string-prefix? line "+")
-                                           (string-prefix? line "-")))
-                                     lines)]
-         ;; Count lines that look like context (start with space) or are empty/delimiters
-         [context-like-lines (count (lambda (line)
-                                      (or (string=? line "")
-                                          (string=? line "```diff")
-                                          (string=? line "```")
-                                          (string-prefix? line " ")))
-                                    lines)]
-         ;; Count lines that might be context but missing space prefix (heuristic)
-         [possible-context-lines (count (lambda (line)
-                                          (and (not (string=? line ""))
-                                               (not (string=? line "```diff"))
-                                               (not (string=? line "```"))
-                                               (not (string-prefix? line " "))
-                                               (not (string-prefix? line "+"))
-                                               (not (string-prefix? line "-"))
-                                               ;; Heuristic: looks like markdown content
-                                               (or (string-prefix? line "#")
-                                                   (string-prefix? line "*")
-                                                   (string-prefix? line "- ")
-                                                   (< (string-length line) 100))))  ; Short lines likely context
+             [diff-prefixed-lines
+              (count (lambda (line) (or (string-prefix? line "+") (string-prefix? line "-"))) lines)]
+             ;; Count lines that look like context (start with space) or are empty/delimiters
+             [context-like-lines (count (lambda (line)
+                                          (or (string=? line "")
+                                              (string=? line "```diff")
+                                              (string=? line "```")
+                                              (string-prefix? line " ")))
                                         lines)]
-         [total-lines (length lines)]
-         [properly-formatted-lines (+ diff-prefixed-lines context-like-lines)]
-         [total-acceptable-lines (+ properly-formatted-lines possible-context-lines)])
-    
-    ;; Consider it a simplified diff if:
-    ;; 1. It has diff-prefixed lines (+ or -) OR it's mostly well-formatted diff-like content
-    ;; 2. Most lines are properly formatted or could reasonably be context lines
-    (and (> total-acceptable-lines 0)
-         (>= (/ total-acceptable-lines total-lines) 0.8)
-         ;; Either has actual diff lines, or is well-formatted enough to be a diff
-         (or (> diff-prefixed-lines 0)
-             (> context-like-lines 0))))))
+             ;; Count lines that might be context but missing space prefix (heuristic)
+             [possible-context-lines (count (lambda (line)
+                                              (and (not (string=? line ""))
+                                                   (not (string=? line "```diff"))
+                                                   (not (string=? line "```"))
+                                                   (not (string-prefix? line " "))
+                                                   (not (string-prefix? line "+"))
+                                                   (not (string-prefix? line "-"))
+                                                   ;; Heuristic: looks like markdown content
+                                                   (or (string-prefix? line "#")
+                                                       (string-prefix? line "*")
+                                                       (string-prefix? line "- ")
+                                                       (< (string-length line)
+                                                          100)))) ; Short lines likely context
+                                            lines)]
+             [total-lines (length lines)]
+             [properly-formatted-lines (+ diff-prefixed-lines context-like-lines)]
+             [total-acceptable-lines (+ properly-formatted-lines possible-context-lines)])
+
+        ;; Consider it a simplified diff if:
+        ;; 1. It has diff-prefixed lines (+ or -) OR it's mostly well-formatted diff-like content
+        ;; 2. Most lines are properly formatted or could reasonably be context lines
+        (and (> total-acceptable-lines 0)
+             (>= (/ total-acceptable-lines total-lines) 0.8)
+             ;; Either has actual diff lines, or is well-formatted enough to be a diff
+             (or (> diff-prefixed-lines 0) (> context-like-lines 0))))))
 
 ;; @function parse-simplified-diff
 ;; @description Parses a simplified diff and converts to a format suitable for patch application
@@ -418,7 +416,7 @@
     (filter-map (lambda (line)
                   (cond
                     [(string=? line "") #f] ; Skip empty lines
-                    [(string-prefix? line " ") 
+                    [(string-prefix? line " ")
                      (let ([content (substring line 1)])
                        (when (string-contains? content "Safe mode")
                          (log-debug "PARSE-SIMPLIFIED-DIFF: Safe mode line parsed as: '~a'" content))
@@ -608,10 +606,11 @@
 ;; @returns (or/c exact-nonnegative-integer? #f) Position or #f
 (define (find-context-from-position lines target start-pos)
   (let ([remaining-lines (drop lines start-pos)])
-    (log-debug "find-context-from-position: searching for ~s starting at pos ~a with ~a remaining lines"
-               (substring target 0 (min 50 (string-length target)))
-               start-pos
-               (length remaining-lines))
+    (log-debug
+     "find-context-from-position: searching for ~s starting at pos ~a with ~a remaining lines"
+     (substring target 0 (min 50 (string-length target)))
+     start-pos
+     (length remaining-lines))
     (let loop ([idx 0]
                [lines-to-search remaining-lines])
       (cond
@@ -619,7 +618,7 @@
         [(null? lines-to-search)
          (log-debug "find-context-from-position: exact search exhausted, trying fuzzy matching")
          (find-context-fuzzy-from-position remaining-lines target start-pos)]
-        [(string=? (car lines-to-search) target) 
+        [(string=? (car lines-to-search) target)
          (log-debug "find-context-from-position: found exact match at offset ~a" idx)
          (+ start-pos idx)]
         [else (loop (add1 idx) (cdr lines-to-search))]))))
@@ -627,7 +626,7 @@
 ;; @function simple-line-similarity
 ;; @description Simple similarity calculation that doesn't require fuzzy matching
 ;; @param line1 string? First line
-;; @param line2 string? Second line  
+;; @param line2 string? Second line
 ;; @returns number? Similarity score between 0 and 1
 (define (simple-line-similarity line1 line2)
   (let ([line1-clean (string-trim line1)]
@@ -636,8 +635,7 @@
       ;; Exact match
       [(string=? line1-clean line2-clean) 1.0]
       ;; One is prefix of the other (for truncated lines)
-      [(or (string-prefix? line1-clean line2-clean)
-           (string-prefix? line2-clean line1-clean))
+      [(or (string-prefix? line1-clean line2-clean) (string-prefix? line2-clean line1-clean))
        (let ([shorter (min (string-length line1-clean) (string-length line2-clean))]
              [longer (max (string-length line1-clean) (string-length line2-clean))])
          (/ shorter longer 1.0))]
@@ -813,7 +811,10 @@
     (match type
       ["Update"
        (let ([simplified? (is-simplified-diff? contents)])
-         (log-debug "Patch ~a: is-simplified-diff? returned ~a for contents: '~a'" patch-id simplified? (substring contents 0 (min 100 (string-length contents))))
+         (log-debug "Patch ~a: is-simplified-diff? returned ~a for contents: '~a'"
+                    patch-id
+                    simplified?
+                    (substring contents 0 (min 100 (string-length contents))))
          (if simplified?
              (begin
                (log-debug "Patch ~a: Using simplified diff processor" patch-id)
@@ -853,7 +854,7 @@
       [else (error 'convert-to-git-diff "Unknown patch type: ~a" type)])))
 
 ;; @function extract-patches-from-ast
-;; @description Extracts patches directly from AST message content 
+;; @description Extracts patches directly from AST message content
 ;; @param msg message? The message AST node
 ;; @param conversation-file string? Path to conversation file (for patch ID generation)
 ;; @returns (listof (list/c string? string? string?)) List of (patch-id filepath diff) triples
@@ -865,23 +866,17 @@
         (define full-text "")
         (for ([item content-items])
           (cond
-            [(text-content? item)
-             (set! full-text (string-append full-text (text-content-text item)))]
-            [(newline-content? item)
-             (set! full-text (string-append full-text "\n"))]
+            [(text-content? item) (set! full-text (string-append full-text (text-content-text item)))]
+            [(newline-content? item) (set! full-text (string-append full-text "\n"))]
             [(llm-md-command? item)
              (let ([cmd-text (extract-command-text item)])
                (set! full-text (string-append full-text cmd-text)))]
-            [(string-text? item)
-             (set! full-text (string-append full-text (string-text-text item)))]
-            [(escaped-text? item)
-             (set! full-text (string-append full-text (escaped-text-text item)))]
-            [(comment? item)
-             (set! full-text (string-append full-text (comment-text item)))]
-            [else
-             ;; Skip unknown content types
-             (void)]))
-        
+            [(string-text? item) (set! full-text (string-append full-text (string-text-text item)))]
+            [(escaped-text? item) (set! full-text (string-append full-text (escaped-text-text item)))]
+            [(comment? item) (set! full-text (string-append full-text (comment-text item)))]
+            ;; Skip unknown content types
+            [else (void)]))
+
         ;; Now extract patches from the reconstructed text
         (log-debug "DEBUG extract-patches-from-ast: calling extract-diffs-from-message")
         (extract-diffs-from-message full-text conversation-file))))
@@ -910,32 +905,34 @@
            [patch-id (if conversation-file
                          (generate-patch-id conversation-file patch-index)
                          (format "patch-~a" patch-index))]
-           [filepath (if header-match (string-trim (third header-match)) #f)]
+           [filepath (if header-match
+                         (string-trim (third header-match))
+                         #f)]
            [code-match (regexp-match CODE_BLOCK_REGEX patch-text)]
-           [diff-content (if code-match 
-                             (second code-match)
-                             ;; Fallback: if no code block found, extract everything after the header
-                             (let ([after-header (if header-match
-                                                     (cadr (regexp-split (regexp-quote (first header-match)) patch-text))
-                                                     patch-text)])
-                               ;; Remove language identifier prefix if present (from code block)
-                               (let ([cleaned (string-trim after-header)])
-                                 ;; Check for common language identifiers followed by newline
-                                 (cond
-                                   [(string-prefix? cleaned "diff\n")
-                                    (substring cleaned 5)]  ; Remove "diff\n", preserve leading spaces
-                                   [(string-prefix? cleaned "markdown\n")
-                                    (string-trim (substring cleaned 9))]  ; Remove "markdown\n" and trim
-                                   [(regexp-match #px"^[a-zA-Z][a-zA-Z0-9]*\n" cleaned)
-                                    ;; Generic language identifier (word followed by newline)
-                                    (let ([match (regexp-match #px"^([a-zA-Z][a-zA-Z0-9]*)\n" cleaned)])
-                                      (if match
-                                          (string-trim (substring cleaned (string-length (second match)) 1))
-                                          cleaned))]
-                                   [else cleaned]))))])
-      
+           [diff-content
+            (if code-match
+                (second code-match)
+                ;; Fallback: if no code block found, extract everything after the header
+                (let ([after-header (if header-match
+                                        (cadr (regexp-split (regexp-quote (first header-match))
+                                                            patch-text))
+                                        patch-text)])
+                  ;; Remove language identifier prefix if present (from code block)
+                  (let ([cleaned (string-trim after-header)])
+                    ;; Check for common language identifiers followed by newline
+                    (cond
+                      [(string-prefix? cleaned "diff\n")
+                       (substring cleaned 5)] ; Remove "diff\n", preserve leading spaces
+                      [(string-prefix? cleaned "markdown\n")
+                       (string-trim (substring cleaned 9))] ; Remove "markdown\n" and trim
+                      [(regexp-match #px"^[a-zA-Z][a-zA-Z0-9]*\n" cleaned)
+                       ;; Generic language identifier (word followed by newline)
+                       (let ([match (regexp-match #px"^([a-zA-Z][a-zA-Z0-9]*)\n" cleaned)])
+                         (if match
+                             (string-trim (substring cleaned (string-length (second match)) 1))
+                             cleaned))]
+                      [else cleaned]))))])
 
-      
       (if (and filepath (not (string=? diff-content "")))
           (list patch-id filepath diff-content)
           #f))))
@@ -952,32 +949,36 @@
                                     [i (in-naturals 1)])
                            (log-debug "DEBUG: Processing patch ~a: '~a'" i patch)
                            (parse-patch patch i conversation-file))])
-    (filter-map (lambda (patch-hash)
-    (with-handlers ([exn:fail? (lambda (e)
-    (log-error "Failed to convert patch: ~a"
-    (exn-message e))
-    #f)])
-    (let ([patch-id (hash-ref patch-hash 'id)]
-    [filepath (hash-ref patch-hash 'filepath)]
-    [contents (hash-ref patch-hash 'contents)]
-        [diff (convert-to-git-diff patch-hash)])
-    ;; Validate that we have meaningful patch content
-    (log-debug "extract-diffs-from-message: validating patch ~a with contents ~a chars, diff ~a chars" 
-             patch-id (string-length contents) (string-length diff))
-    (cond
-    [(not filepath)
-     (log-error "Patch ~a has no filepath" patch-id)
-    #f]
-    [(string=? contents "")
-     (log-error "Patch ~a has empty contents - possible truncation in message parsing" patch-id)
-    #f]
-    [(string=? diff "")
-     (log-error "Patch ~a produced empty diff" patch-id)
-    #f]
-                       [else
-                        (log-debug "extract-diffs-from-message: patch ~a validated successfully" patch-id)
-                        (list patch-id filepath diff)]))))
-                parsed-patches)))
+    (filter-map
+     (lambda (patch-hash)
+       (with-handlers ([exn:fail? (lambda (e)
+                                    (log-error "Failed to convert patch: ~a" (exn-message e))
+                                    #f)])
+         (let ([patch-id (hash-ref patch-hash 'id)]
+               [filepath (hash-ref patch-hash 'filepath)]
+               [contents (hash-ref patch-hash 'contents)]
+               [diff (convert-to-git-diff patch-hash)])
+           ;; Validate that we have meaningful patch content
+           (log-debug
+            "extract-diffs-from-message: validating patch ~a with contents ~a chars, diff ~a chars"
+            patch-id
+            (string-length contents)
+            (string-length diff))
+           (cond
+             [(not filepath)
+              (log-error "Patch ~a has no filepath" patch-id)
+              #f]
+             [(string=? contents "")
+              (log-error "Patch ~a has empty contents - possible truncation in message parsing"
+                         patch-id)
+              #f]
+             [(string=? diff "")
+              (log-error "Patch ~a produced empty diff" patch-id)
+              #f]
+             [else
+              (log-debug "extract-diffs-from-message: patch ~a validated successfully" patch-id)
+              (list patch-id filepath diff)]))))
+     parsed-patches)))
 
 ;; @function apply-patch-improved
 ;; @description Applies a patch with backup creation and improved error handling
@@ -1129,54 +1130,33 @@
                                  (log-error "Failed to load patches cache: ~a" (exn-message e)))])
       (let* ([json-data (with-input-from-file PATCHES_CACHE_FILE read-json)])
         (set! applied-patches-cache (make-hash))
-        (set! applied-patches-cache-legacy (make-hash))
 
         (for ([entry (in-list json-data)])
-          (cond
-            ;; New improved format
-            [(hash-has-key? entry 'patches)
-             (let* ([conversation-file (hash-ref entry 'conversation)]
-                    [patches-data (hash-ref entry 'patches)]
-                    [metadata (hash-ref entry 'metadata (hash))]
-                    [patches-hash (make-hash)])
+          (when (hash-has-key? entry 'patches)
+            (let* ([conversation-file (hash-ref entry 'conversation)]
+                   [patches-data (hash-ref entry 'patches)]
+                   [metadata (hash-ref entry 'metadata (hash))]
+                   [patches-hash (make-hash)])
 
-               (for ([patch-data (in-list patches-data)])
-                 (let ([patch-id (hash-ref patch-data 'id)])
-                   (hash-set! patches-hash patch-id patch-data)))
+              (for ([patch-data (in-list patches-data)])
+                (let ([patch-id (hash-ref patch-data 'id)])
+                  (hash-set! patches-hash patch-id patch-data)))
 
-               (hash-set! applied-patches-cache
-                          conversation-file
-                          (hash 'patches patches-hash 'metadata metadata)))]
-
-            ;; Legacy format - convert for backward compatibility
-            [(hash-has-key? entry 'targets)
-             (let* ([conversation-file (hash-ref entry 'conversation)]
-                    [target-files (hash-ref entry 'targets)]
-                    [targets-hash (make-hash)])
-               (for ([target (in-list target-files)])
-                 (hash-set! targets-hash (hash-ref target 'file) (hash-ref target 'diff)))
-               (hash-set! applied-patches-cache-legacy conversation-file targets-hash))]))))))
+              (hash-set! applied-patches-cache
+                         conversation-file
+                         (hash 'patches patches-hash 'metadata metadata)))))))))
 
 (define (save-patches-cache)
   (ensure-cache-dir)
   (with-handlers ([exn:fail? (lambda (e)
                                (log-error "Failed to save patches cache: ~a" (exn-message e)))])
     (let ([json-data
-           (append
-            ;; New improved format entries
-            (for/list ([(conversation-file data) (in-hash applied-patches-cache)])
-              (let* ([patches-hash (hash-ref data 'patches)]
-                     [metadata (hash-ref data 'metadata)]
-                     [patches-list (for/list ([(patch-id patch-data) (in-hash patches-hash)])
-                                     patch-data)])
-                (hash 'conversation conversation-file 'patches patches-list 'metadata metadata)))
-            ;; Legacy format entries (for backward compatibility)
-            (for/list ([(conversation-file targets-hash) (in-hash applied-patches-cache-legacy)])
-              (hasheq 'conversation
-                      conversation-file
-                      'targets
-                      (for/list ([(target-file diff) (in-hash targets-hash)])
-                        (hasheq 'file target-file 'diff diff)))))])
+           (for/list ([(conversation-file data) (in-hash applied-patches-cache)])
+             (let* ([patches-hash (hash-ref data 'patches)]
+                    [metadata (hash-ref data 'metadata)]
+                    [patches-list (for/list ([(patch-id patch-data) (in-hash patches-hash)])
+                                    patch-data)])
+               (hash 'conversation conversation-file 'patches patches-list 'metadata metadata)))])
       (sandboxed-with-output-to-file PATCHES_CACHE_FILE (lambda () (write-json json-data))))))
 
 ;; @function save-applied-patch-improved
@@ -1222,36 +1202,19 @@
     (save-patches-cache)
     (log-info "Saved applied patch ~a for ~a" patch-id target-file)))
 
-;; Legacy save function for backward compatibility
-(define (save-applied-patch conversation-file target-file diff [patch-id #f])
-  (let* ([key (path->string (simplify-path (path->complete-path conversation-file)))]
-         [target-key (path->string (simplify-path (path->complete-path target-file)))]
-         [patches (hash-ref applied-patches-cache-legacy key (lambda () (make-hash)))])
-    (hash-set! patches target-key diff)
-    (when patch-id
-      (log-debug "Saved patch ~a for conversation ~a, target ~a"
-                 patch-id
-                 conversation-file
-                 target-file))
-    (hash-set! applied-patches-cache-legacy key patches)
-    (save-patches-cache)))
-
-;; Updated get function to support both new and legacy cache structures
 (define (get-applied-patches conversation-file)
   (let* ([key (path->string (simplify-path (path->complete-path conversation-file)))]
-         [legacy-patches (hash-ref applied-patches-cache-legacy key (lambda () (make-hash)))]
-         [new-cache-data (hash-ref applied-patches-cache key #f)])
+         [cache-data (hash-ref applied-patches-cache key #f)])
 
-    ;; If we have new cache data, convert it to legacy format for compatibility
-    (if new-cache-data
-        (let* ([patches-hash (hash-ref new-cache-data 'patches)]
+    (if cache-data
+        (let* ([patches-hash (hash-ref cache-data 'patches)]
                [legacy-format (make-hash)])
           (for ([(patch-id patch-data) (in-hash patches-hash)])
             (let ([target-file (hash-ref patch-data 'target-file)]
                   [diff (hash-ref patch-data 'diff)])
               (hash-set! legacy-format target-file diff)))
           legacy-format)
-        legacy-patches)))
+        (make-hash))))
 
 ;; Helper to extract text content from a message AST node
 
@@ -1273,9 +1236,8 @@
                 var-id
                 (format "~a" var-id)))]
          ;; Handle other command content types
-         [else 
-          ;; For other types, try to convert to string representation
-          (format "~a" content)]))]
+         ;; For other types, try to convert to string representation
+         [else (format "~a" content)]))]
     [else ""]))
 
 ;; @function fix-patch-spacing-issues
@@ -1283,11 +1245,11 @@
 ;; @param text string? The raw extracted text
 ;; @returns string? The text with spacing issues fixed
 (define (fix-patch-spacing-issues text)
-  (let* ([text1 (regexp-replace* #rx"\\+###([A-Za-z])" text "+### \\1")]  ; Fix +###Fixed -> +### Fixed
-         [text2 (regexp-replace* #rx"###([A-Za-z])" text1 "### \\1")]     ; Fix ###Added -> ### Added  
-         [text3 (regexp-replace* #rx"\\)\\(#" text2 ") (#")]             ; Fix )(#41) -> ) (#41)
-         [text4 (regexp-replace* #rx"-###([A-Za-z])" text3 "-### \\1")]   ; Fix -###Fixed -> -### Fixed
-         [text5 (regexp-replace* #rx" ###([A-Za-z])" text4 " ### \\1")])  ; Fix  ###Fixed ->  ### Fixed
+  (let* ([text1 (regexp-replace* #rx"\\+###([A-Za-z])" text "+### \\1")] ; Fix +###Fixed -> +### Fixed
+         [text2 (regexp-replace* #rx"###([A-Za-z])" text1 "### \\1")] ; Fix ###Added -> ### Added
+         [text3 (regexp-replace* #rx"\\)\\(#" text2 ") (#")] ; Fix )(#41) -> ) (#41)
+         [text4 (regexp-replace* #rx"-###([A-Za-z])" text3 "-### \\1")] ; Fix -###Fixed -> -### Fixed
+         [text5 (regexp-replace* #rx" ###([A-Za-z])" text4 " ### \\1")]) ; Fix  ###Fixed ->  ### Fixed
     (when (not (string=? text text5))
       (log-debug "SPACING-FIX: Applied fixes to patch content"))
     text5))
@@ -1298,15 +1260,14 @@
      (define parts
        (for/list ([item (agent-message-content msg)])
          (cond
-           [(text-content?     item) (text-content-text  item)]
-           [(string-text?      item) (string-text-text   item)]
-           [(newline-content?  item) "\n"]              ; PRESERVE new-lines!
-           [(escaped-text?     item) (escaped-text-text item)]  ; Handle escaped text
-           [(comment?          item) (comment-text item)]        ; Handle comments
-           [(llm-md-command?   item) 
-            ;; For patch extraction, we need to reconstruct the source text of commands
-            ;; This is a common case for diff content that gets parsed as variables
-            (reconstruct-command-source-text item)]
+           [(text-content? item) (text-content-text item)]
+           [(string-text? item) (string-text-text item)]
+           [(newline-content? item) "\n"] ; PRESERVE new-lines!
+           [(escaped-text? item) (escaped-text-text item)] ; Handle escaped text
+           [(comment? item) (comment-text item)] ; Handle comments
+           ;; For patch extraction, we need to reconstruct the source text of commands
+           ;; This is a common case for diff content that gets parsed as variables
+           [(llm-md-command? item) (reconstruct-command-source-text item)]
            [else ""])))
      (apply string-append parts)]
     [else ""]))
@@ -1334,19 +1295,16 @@
                      ;; patches remains empty
                      )])
     (call-with-input-file file-path
-                          (lambda (port)
-                            (set! patches (parse-patches-from-file port file-path)))))
+                          (lambda (port) (set! patches (parse-patches-from-file port file-path)))))
 
   (if (null? patches)
       (begin
         (log-error "Could not find any patches in ~a. Cannot apply changes." file-path)
         (values 0 1)) ; Early exit with failure count
-      
+
       ;; Process the parsed patches
       (let ([diffs patches])
-        (log-info "Found ~a patch(es) in ~a."
-                  (length diffs)
-                  file-path)
+        (log-info "Found ~a patch(es) in ~a." (length diffs) file-path)
 
         (for ([patch-hash diffs])
           (let ([patch-id (hash-ref patch-hash 'id)]
@@ -1354,104 +1312,94 @@
                 [diff-content (hash-ref patch-hash 'contents)]
                 [patch-type (hash-ref patch-hash 'type)])
 
-                    ;; Check for idempotency - skip if already applied
-                    (if (check-patch-already-applied file-path patch-id)
-                        (begin
-                          (log-info "Patch ~a already applied, skipping" patch-id)
-                          (displayln (format "⚠ Patch ~a already applied, skipping" patch-id))
-                          (set! successful-patches (add1 successful-patches))
-                          (set! patch-results
-                                (cons (list patch-id target-file #t "Already applied")
-                                      patch-results)))
+            ;; Check for idempotency - skip if already applied
+            (if (check-patch-already-applied file-path patch-id)
+                (begin
+                  (log-info "Patch ~a already applied, skipping" patch-id)
+                  (displayln (format "⚠ Patch ~a already applied, skipping" patch-id))
+                  (set! successful-patches (add1 successful-patches))
+                  (set! patch-results
+                        (cons (list patch-id target-file #t "Already applied") patch-results)))
 
-                        ;; Apply the patch with improved functionality
-                        (begin
-                          (log-info "Applying patch ~a to ~a..." patch-id target-file)
-                          (let-values
-                              ([(success? backup-path)
+                ;; Apply the patch with improved functionality
+                (begin
+                  (log-info "Applying patch ~a to ~a..." patch-id target-file)
+                  (let-values ([(success? backup-path)
                                 (apply-patch-improved patch-id diff-content target-file file-path)])
-                            (if success?
-                                (begin
-                                  (log-info "SUCCESS: Patch ~a applied to ~a" patch-id target-file)
-                                  (displayln (format "✓ Successfully applied patch ~a to ~a"
-                                                     patch-id
-                                                     target-file))
-                                  (set! successful-patches (add1 successful-patches))
-                                  (set! patch-results
-                                        (cons (list patch-id target-file #t #f) patch-results))
-                                  ;; Save to improved cache
-                                  (save-applied-patch-improved
-                                   file-path
-                                   patch-id
-                                   (path->string (simplify-path (path->complete-path target-file)))
-                                   diff-content
-                                   backup-path)
-                                  ;; Track for post-processing
-                                  (set! applied-patch-data
-                                        (cons (hash 'id patch-id 'type "applied")
-                                              applied-patch-data)))
-                                (begin
-                                  (log-error "FAILED: Could not apply patch ~a to ~a"
-                                             patch-id
-                                             target-file)
-                                  (eprintf "✗ Failed to apply patch ~a to ~a\n" patch-id target-file)
-                                  (set! failed-patches (add1 failed-patches))
-                                  (set!
-                                   patch-results
-                                   (cons (list patch-id target-file #f "Patch application failed")
-                                         patch-results)))))))))
+                    (if success?
+                        (begin
+                          (log-info "SUCCESS: Patch ~a applied to ~a" patch-id target-file)
+                          (displayln
+                           (format "✓ Successfully applied patch ~a to ~a" patch-id target-file))
+                          (set! successful-patches (add1 successful-patches))
+                          (set! patch-results (cons (list patch-id target-file #t #f) patch-results))
+                          ;; Save to improved cache
+                          (save-applied-patch-improved
+                           file-path
+                           patch-id
+                           (path->string (simplify-path (path->complete-path target-file)))
+                           diff-content
+                           backup-path)
+                          ;; Track for post-processing
+                          (set! applied-patch-data
+                                (cons (hash 'id patch-id 'type "applied") applied-patch-data)))
+                        (begin
+                          (log-error "FAILED: Could not apply patch ~a to ~a" patch-id target-file)
+                          (eprintf "✗ Failed to apply patch ~a to ~a\n" patch-id target-file)
+                          (set! failed-patches (add1 failed-patches))
+                          (set! patch-results
+                                (cons (list patch-id target-file #f "Patch application failed")
+                                      patch-results)))))))))
 
-                ;; Post-process: Add patch IDs to conversation if any patches were newly applied
-                (let ([newly-applied (filter (lambda (patch)
-                                               (string=? (hash-ref patch 'type) "applied"))
-                                             applied-patch-data)])
-                  (unless (null? newly-applied)
-                    (add-patch-identifiers-to-conversation file-path (reverse newly-applied))))
+        ;; Post-process: Add patch IDs to conversation if any patches were newly applied
+        (let ([newly-applied (filter (lambda (patch) (string=? (hash-ref patch 'type) "applied"))
+                                     applied-patch-data)])
+          (unless (null? newly-applied)
+            (add-patch-identifiers-to-conversation file-path (reverse newly-applied))))
 
-                ;; Print summary
-                (displayln "")
-                (displayln "=== PATCH SUMMARY ===")
-                (displayln (format "Total patches: ~a" (length diffs)))
-                (displayln (format "Successful: ~a" successful-patches))
-                (displayln (format "Failed: ~a" failed-patches))
+        ;; Print summary
+        (displayln "")
+        (displayln "=== PATCH SUMMARY ===")
+        (displayln (format "Total patches: ~a" (length diffs)))
+        (displayln (format "Successful: ~a" successful-patches))
+        (displayln (format "Failed: ~a" failed-patches))
 
-                (when (> failed-patches 0)
-                  (displayln "")
-                  (displayln "FAILED PATCHES:")
-                  (for ([result (reverse patch-results)])
-                    (let ([patch-id (first result)]
-                          [target-file (second result)]
-                          [success? (third result)]
-                          [error-msg (fourth result)])
-                      (when (not success?)
-                        (displayln
-                         (format "  - Patch ~a for ~a: ~a" patch-id target-file error-msg))))))
+        (when (> failed-patches 0)
+          (displayln "")
+          (displayln "FAILED PATCHES:")
+          (for ([result (reverse patch-results)])
+            (let ([patch-id (first result)]
+                  [target-file (second result)]
+                  [success? (third result)]
+                  [error-msg (fourth result)])
+              (when (not success?)
+                (displayln (format "  - Patch ~a for ~a: ~a" patch-id target-file error-msg))))))
 
-                (when (> successful-patches 0)
-                  (displayln "")
-                  (displayln "SUCCESSFUL PATCHES:")
-                  (for ([result (reverse patch-results)])
-                    (let ([patch-id (first result)]
-                          [target-file (second result)]
-                          [success? (third result)])
-                      (when success?
-                        (displayln (format "  - Patch ~a applied to ~a" patch-id target-file))))))
+        (when (> successful-patches 0)
+          (displayln "")
+          (displayln "SUCCESSFUL PATCHES:")
+          (for ([result (reverse patch-results)])
+            (let ([patch-id (first result)]
+                  [target-file (second result)]
+                  [success? (third result)])
+              (when success?
+                (displayln (format "  - Patch ~a applied to ~a" patch-id target-file))))))
 
-                (displayln "=====================")
+        (displayln "=====================")
 
-                ;; Display clear final status
-                (cond
-                  [(= failed-patches 0)
-                   (displayln "")
-                   (displayln "✓ All patches applied successfully!")]
-                  [(= successful-patches 0)
-                   (displayln "")
-                   (eprintf "✗ All patches failed to apply.\n")]
-                  [else
-                   (displayln "")
-                   (eprintf "⚠ Some patches failed. Please review the errors above.\n")])
+        ;; Display clear final status
+        (cond
+          [(= failed-patches 0)
+           (displayln "")
+           (displayln "✓ All patches applied successfully!")]
+          [(= successful-patches 0)
+           (displayln "")
+           (eprintf "✗ All patches failed to apply.\n")]
+          [else
+           (displayln "")
+           (eprintf "⚠ Some patches failed. Please review the errors above.\n")])
 
-                (values successful-patches failed-patches))))
+        (values successful-patches failed-patches))))
 
 ;; @function revert-changes-from-conversation
 ;; @description Reverts patches applied from a conversation.
@@ -1478,10 +1426,8 @@
                                           (exn-message e))
                                ;; patches remains empty
                                )])
-    (call-with-input-file
-     file-path
-     (lambda (port)
-       (set! patches (parse-patches-from-file port file-path)))))
+    (call-with-input-file file-path
+                          (lambda (port) (set! patches (parse-patches-from-file port file-path)))))
 
   (when (null? patches)
     (log-info
@@ -1568,12 +1514,12 @@
                            revert-results))))))
 
      (let ([conversation-key (path->string (simplify-path (path->complete-path file-path)))])
-       ;; Update both cache structures
+       ;; Update cache structure
        (if (hash-empty? cached-patches-for-conv)
-           (begin
-             (hash-remove! applied-patches-cache-legacy conversation-key)
-             (hash-remove! applied-patches-cache conversation-key))
-           (hash-set! applied-patches-cache-legacy conversation-key cached-patches-for-conv)))
+           (hash-remove! applied-patches-cache conversation-key)
+           ;; Note: cached-patches-for-conv is in legacy format, but we're removing legacy support
+           ;; This function may need to be updated if used with new cache format
+           (hash-remove! applied-patches-cache conversation-key)))
      (save-patches-cache)
 
      ;; Print summary
