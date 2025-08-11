@@ -776,4 +776,85 @@ EOF
     (check-true (string-contains? content "You are a helpful assistant"))
     (check-true (string-contains? content "How can you help me today"))
 
-    (delete-file temp-file)))
+    (delete-file temp-file))
+
+  ;; Additional test cases to improve coverage
+  (test-case "format-hash-as-toml - nested structures"
+    ;; Test complex nested hash structures
+    (define complex-hash (make-hash))
+    (define inner-hash (make-hash))
+    (hash-set! inner-hash 'inner-key "inner-value")
+    (hash-set! complex-hash 'outer-key inner-hash)
+    (hash-set! complex-hash 'simple-key "simple-value")
+    
+    (define result (format-hash-as-toml 'complex complex-hash))
+    (check-true (string-contains? result "outer-key = {"))
+    (check-true (string-contains? result "inner-key = \"inner-value\"")))
+
+  (test-case "escape-string - special characters"
+    ;; Test escaping of various special characters
+    (check-equal? (escape-string "tab\there") "tab\there")
+    (check-equal? (escape-string "newline\nhere") "newline\nhere")  
+    (check-equal? (escape-string "quotes\"and\"more") "quotes\"\"and\"\"more"))
+
+  (test-case "terminal-port? - various port types"
+    ;; Test different port types for comprehensive coverage
+    (define test-ports 
+      (list (open-output-string)
+            (open-input-string "test")))
+    
+    (for ([port test-ports])
+      (when (input-port? port)
+        (check-false (terminal-port? port))
+        (close-input-port port))
+      (when (output-port? port)
+        (close-output-port port))))
+
+  (test-case "prompt-select - edge cases"
+    ;; Test edge cases that might not be covered
+    (parameterize ([current-input-port (open-input-string "invalid\n-1\n2\n")]
+                   [current-output-port (open-output-string)])
+      (define result (prompt-select "Choose:" '("a" "b") "b"))
+      (check-equal? result "b")))
+
+  (test-case "prompt-text - EOF and edge cases"
+    ;; Test EOF handling
+    (parameterize ([current-input-port (open-input-string "")]
+                   [current-output-port (open-output-string)])
+      (define result (prompt-text "Enter:" "default"))
+      (check-equal? result "default")))
+
+  (test-case "index-of - edge cases"
+    ;; Test edge cases for index-of function
+    (check-false (index-of '() "anything"))
+    (check-equal? (index-of '("single") "single") 0)
+    (check-equal? (index-of '(1 2 3 4 5) 5) 4)
+    (check-false (index-of '("case" "sensitive") "Case")))
+
+  (test-case "create-llm-md-file/params - edge cases"
+    ;; Test parameter edge cases
+    (define temp-file (make-temporary-file "test-edge-~a.md"))
+    
+    ;; Test with empty parameters hash
+    (create-llm-md-file/params temp-file 
+                               #:provider 'test-provider 
+                               #:parameters (hash))
+    
+    (check-true (file-exists? temp-file))
+    (define content (file->string temp-file))
+    (check-true (string-contains? content "urn:llm:test-provider"))
+    
+    (delete-file temp-file))
+
+  (test-case "format-hash-as-toml - data type coverage"
+    ;; Test different data types in TOML formatting
+    (define type-test-hash (make-hash))
+    (hash-set! type-test-hash 'boolean-true #t)
+    (hash-set! type-test-hash 'boolean-false #f)  
+    (hash-set! type-test-hash 'integer 42)
+    (hash-set! type-test-hash 'float 3.14)
+    
+    (define result (format-hash-as-toml 'types type-test-hash))
+    (check-true (string-contains? result "boolean-true = true"))
+    (check-true (string-contains? result "boolean-false = false"))
+    (check-true (string-contains? result "integer = 42"))))
