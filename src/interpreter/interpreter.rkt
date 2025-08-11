@@ -692,7 +692,161 @@
   (test-case "Plumber Integration"
     ;; Test that plumber is properly set up
     (check-true (plumber? interpreter-plumber))
-    (check-not-exn (λ () (plumber-flush-all interpreter-plumber)))))
+    (check-not-exn (λ () (plumber-flush-all interpreter-plumber))))
+
+  ;; Additional comprehensive tests for better coverage
+
+  (test-case "Agent Role Extraction - Complex Cases"
+    ;; Test agent-chain with empty elements
+    (define empty-chain (agent-chain '()))
+    (check-equal? (get-agent-role-from-spec empty-chain) "user")
+
+    ;; Test agent-loop-chain
+    (define head-agent (agent-element (agent (agent-id "TestAgent")) #f #f))
+    (define loop-chain (agent-loop-chain head-agent '() (hash)))
+    (check-equal? (get-agent-role-from-spec loop-chain) "TestAgent")
+
+    ;; Test node-reference
+    (define node-ref (node-reference (agent-id "NodeAgent")))
+    (check-equal? (get-agent-role-from-spec node-ref) "@NodeAgent")
+
+    ;; Test string input
+    (check-equal? (get-agent-role-from-spec "PlannerAgent") "PlannerAgent")
+    (check-equal? (get-agent-role-from-spec "urn:example:agent") "urn:example:agent")
+
+    ;; Test fallback case
+    (check-equal? (get-agent-role-from-spec 42) "assistant"))
+
+  (test-case "Content List Processing - Error Handling"
+    (define env (make-environment))
+
+    ;; Test with items that cause errors during interpretation
+    (define problematic-content
+      (list (text-content "Hello")
+            (variable "nonexistent-var")
+            (text-content "World")))
+
+    ;; Should handle errors gracefully and include error messages
+    (define result (interpret-content-list->string problematic-content env))
+    (check-true (string? result))
+    (check-true (string-contains? result "Hello"))
+    (check-true (string-contains? result "World")))
+
+  (test-case "Image Content - Advanced Scenarios"
+    (define env (make-environment))
+    (set-variable! "image-url" "https://example.com/image.png" env)
+    (set-variable! "non-string-value" 42 env)
+
+    ;; Test image with variable URL
+    (define img-with-var (image "alt text" (variable "image-url") "title"))
+    (define img-result (interpret-content-item img-with-var env))
+    (check-true (list? img-result))
+    (check-equal? (car img-result) 'image)
+
+    ;; Test image with non-string variable value
+    (define img-with-num-var (image "alt" (variable "non-string-value") #f))
+    (define img-num-result (interpret-content-item img-with-num-var env))
+    (check-true (list? img-num-result))
+
+    ;; Test image with command in URL
+    (define cmd-url (llm-md-command #f (shell-command #f "echo test-url")))
+    (define img-with-cmd (image "alt" cmd-url #f))
+    (check-not-exn (λ () (interpret-content-item img-with-cmd env))))
+
+  (test-case "Link Processing - URL Fetching"
+    (define env (make-environment))
+
+    ;; Test with fetch-urls disabled (safer, avoids network calls)
+    (set-variable! "fetch-urls" #f env)
+    (define link-no-fetch (link "Example" "https://example.com" "Test Link"))
+    (check-not-exn (λ () (interpret-content-item link-no-fetch env)))
+
+    ;; Test with various fetch-urls values (all disabled to avoid network hangs)
+    (set-variable! "fetch-urls" "false" env)
+    (check-not-exn (λ () (interpret-content-item link-no-fetch env)))
+
+    (set-variable! "fetch-urls" 0 env)
+    (check-not-exn (λ () (interpret-content-item link-no-fetch env)))
+
+    ;; Test with non-HTTP URL when fetching is disabled
+    (define local-link (link "Local" "file:///path/to/file" #f))
+    (check-not-exn (λ () (interpret-content-item local-link env))))
+
+  (test-case "Command Processing in Content"
+    (define env (make-environment))
+
+    ;; Test successful command
+    (define cmd-content (llm-md-command #f (shell-command #f "echo hello")))
+    (check-not-exn (λ () (interpret-content-item cmd-content env)))
+
+    ;; Test forced command
+    (define forced-cmd (llm-md-command #t (shell-command #f "echo forced")))
+    (check-not-exn (λ () (interpret-content-item forced-cmd env)))
+
+    ;; Test command that might fail
+    (define failing-cmd (llm-md-command #f (shell-command #f "nonexistent-command-xyz")))
+    (check-not-exn (λ () (interpret-content-item failing-cmd env))))
+
+  (test-case "Comment and Special Content"
+    (define env (make-environment))
+
+    ;; Test comment (should return void)
+    (define comment-content (comment "This is a comment"))
+    (check-equal? (interpret-content-item comment-content env) (void))
+
+    ;; Test string-text vs text-content
+    (define str-text (string-text "string text"))
+    (check-equal? (interpret-content-item str-text env) "string text")
+
+    ;; Test newline content
+    (define nl (newline-content))
+    (check-equal? (interpret-content-item nl env) "\n"))
+
+  (test-case "Context Message - Advanced Scenarios"
+    (define env (make-environment))
+
+    ;; Test context message with various data types
+    (define complex-hash (make-hash))
+    (hash-set! complex-hash 'string-key "string-value")
+    (hash-set! complex-hash 'number-key 42)
+    (hash-set! complex-hash 'boolean-key #t)
+    (hash-set! complex-hash 'list-key '(1 2 3))
+
+    (define complex-ctx (context-message complex-hash))
+    (check-not-exn (λ () (interpret-message complex-ctx env)))
+
+    ;; Verify variables were set
+    (check-equal? (lookup-variable "string-key" env) "string-value")
+    (check-equal? (lookup-variable "number-key" env) 42)
+
+    ;; Test with symbol keys
+    (define symbol-hash (make-hash))
+    (hash-set! symbol-hash 'sym-key "symbol-value")
+    (define symbol-ctx (context-message symbol-hash))
+    (check-not-exn (λ () (interpret-message symbol-ctx env)))
+    (check-equal? (lookup-variable "sym-key" env) "symbol-value"))
+
+  (test-case "Invalid Message Types"
+    (define env (make-environment))
+
+    ;; Test invalid message types
+    (check-exn exn:fail? (λ () (interpret-message "invalid" env)))
+    (check-exn exn:fail? (λ () (interpret-message '(invalid message) env)))
+    (check-exn exn:fail? (λ () (interpret-message 42 env)))
+    (check-exn exn:fail? (λ () (interpret-message #f env))))
+
+  (test-case "Context Message - Invalid Data"
+    (define env (make-environment))
+
+    ;; Test context message with non-hash data
+    (check-exn exn:fail? (λ () (interpret-message (context-message "not-a-hash") env)))
+    (check-exn exn:fail? (λ () (interpret-message (context-message '()) env)))
+    (check-exn exn:fail? (λ () (interpret-message (context-message 42) env))))
+
+  (test-case "Error Recovery - Partial Failures"
+    ;; Test that partial failures don't crash the entire interpretation
+    (define input "### User >>> Assistant\nValid content\n$nonexistent_var\nMore valid content")
+    (check-not-exn (λ () (interpret-string input)))))
 
 (module+ main
   (initialize-interpreter!)
