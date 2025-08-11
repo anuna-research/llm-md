@@ -586,4 +586,310 @@
     (define ops (hash "deploy" (hash 'command "deploy.sh")))
     (define custom (custom-tool "deploy-tool" "Deploy app" "shell" #f ops))
     (check-true (custom-tool? custom))
-    (check-equal? (custom-tool-name custom) "deploy-tool")))
+    (check-equal? (custom-tool-name custom) "deploy-tool"))
+
+  ;; Additional comprehensive tests for full coverage
+
+  ;; Test guard validation failures
+  (test-case "LLM-MD File Guard Validation"
+    (check-exn exn:fail? (λ () (llm-md-file (list 1 2 3)))) ; invalid messages
+    (check-exn exn:fail? (λ () (llm-md-file "not-a-list")))) ; not a list
+
+  (test-case "Context Message Guard Validation"
+    (check-exn exn:fail? (λ () (context-message "not-a-hash"))) ; not a hash
+    (check-exn exn:fail? (λ () (context-message (list 1 2 3))))) ; not a hash
+
+  (test-case "Agent Chain Guard Validation"
+    (check-exn exn:fail? (λ () (agent-chain "not-a-list"))) ; not a list
+    (check-exn exn:fail? (λ () (agent-chain (list 1 2 3))))) ; invalid elements
+
+  (test-case "Agent Element Guard Validation"
+    (define valid-agent (agent (agent-id "test")))
+    (check-exn exn:fail? (λ () (agent-element "not-an-agent" #f #f))) ; invalid agent
+    (check-exn exn:fail? (λ () (agent-element valid-agent "not-an-operation" #f))) ; invalid operation
+    (check-exn exn:fail? (λ () (agent-element valid-agent #f "not-a-label")))) ; invalid label
+
+  (test-case "Agent Guard Validation"
+    (check-exn exn:fail? (λ () (agent "not-an-agent-id")))) ; invalid identifier
+
+  (test-case "Agent ID Guard Validation"
+    (check-exn exn:fail? (λ () (agent-id 42)))) ; not a string
+
+  (test-case "Operation Guard Validation"
+    (check-exn exn:fail? (λ () (operation "not-a-symbol")))) ; not a symbol
+
+  (test-case "Fan-Out Chain Guard Validation"
+    (define valid-elem (agent-element (agent (agent-id "test")) #f #f))
+    (check-exn exn:fail? (λ () (fan-out-chain "not-an-element" (list valid-elem)))) ; invalid source
+    (check-exn exn:fail? (λ () (fan-out-chain valid-elem "not-a-list")))) ; invalid targets
+
+  (test-case "Fan-In Chain Guard Validation"
+    (define valid-elem (agent-element (agent (agent-id "test")) #f #f))
+    (check-exn exn:fail? (λ () (fan-in-chain "not-a-list" valid-elem))) ; invalid sources
+    (check-exn exn:fail? (λ () (fan-in-chain (list valid-elem) "not-an-element")))) ; invalid target
+
+  (test-case "Sequential Chain Guard Validation"
+    (check-exn exn:fail? (λ () (sequential-chain "not-a-list"))) ; not a list
+    (check-exn exn:fail? (λ () (sequential-chain (list 1 2 3))))) ; invalid elements
+
+  (test-case "Agent Loop Chain Guard Validation"
+    (define valid-elem (agent-element (agent (agent-id "test")) #f #f))
+    (check-exn exn:fail?
+               (λ () (agent-loop-chain "not-an-element" (list valid-elem) (hash)))) ; invalid head
+    (check-exn exn:fail? (λ () (agent-loop-chain valid-elem "not-a-list" (hash)))) ; invalid body
+    (check-exn exn:fail?
+               (λ ()
+                 (agent-loop-chain valid-elem (list valid-elem) "not-a-hash")))) ; invalid constraints
+
+  (test-case "Text Content Guard Validation"
+    (check-exn exn:fail? (λ () (text-content 42)))) ; not a string
+
+  (test-case "String Text Guard Validation"
+    (check-exn exn:fail? (λ () (string-text 42)))) ; not a string
+
+  (test-case "Link Guard Validation"
+    (check-exn exn:fail?
+               (λ ()
+                 (link 42
+                       "url"
+                       #f))) ; invalid text
+    (check-exn exn:fail?
+               (λ ()
+                 (link "text"
+                       42
+                       #f))) ; invalid url
+    (check-exn exn:fail?
+               (λ ()
+                 (link "text"
+                       "url"
+                       42)))) ; invalid title
+
+  (test-case "Image Guard Validation"
+    (check-exn exn:fail? (λ () (image 42 "url" #f))) ; invalid alt-text
+    (check-exn exn:fail? (λ () (image "alt" 42 #f))) ; invalid url (when not variable/command)
+    (check-exn exn:fail? (λ () (image "alt" "url" 42)))) ; invalid title
+
+  (test-case "LLM-MD Command Guard Validation"
+    (check-exn exn:fail?
+               (λ ()
+                 (llm-md-command "not-a-boolean" (text-content "test")))) ; invalid force-modifier?
+    (check-exn exn:fail? (λ () (llm-md-command #t "not-command-content")))) ; invalid content
+
+  (test-case "Shell Command Guard Validation"
+    (check-exn exn:fail? (λ () (shell-command 42 "command"))) ; invalid shell
+    (check-exn exn:fail? (λ () (shell-command #f 42)))) ; invalid command
+
+  (test-case "Session Command Guard Validation"
+    (check-exn exn:fail? (λ () (session-command 42 "command"))) ; invalid session-name
+    (check-exn exn:fail? (λ () (session-command #f 42)))) ; invalid command
+
+  (test-case "Variable Operation Guard Validation"
+    (check-exn exn:fail? (λ () (variable-operation 42 "value"))) ; invalid name
+    (check-exn exn:fail? (λ () (variable-operation "name" 'invalid-value)))) ; invalid value type
+
+  (test-case "Comment Guard Validation"
+    (check-exn exn:fail? (λ () (comment 42)))) ; not a string
+
+  (test-case "Escaped Text Guard Validation"
+    (check-exn exn:fail? (λ () (escaped-text 42)))) ; not a string
+
+  (test-case "Agent Label Guard Validation"
+    (check-exn exn:fail? (λ () (agent-label 42)))) ; not a string
+
+  (test-case "Tool Command Guard Validation"
+    (check-exn exn:fail? (λ () (tool-command 42 "read" '() (hash) #f #f #f))) ; invalid tool-name
+    (check-exn exn:fail? (λ () (tool-command "file" 42 '() (hash) #f #f #f))) ; invalid operation
+    (check-exn exn:fail?
+               (λ () (tool-command "file" "read" "not-a-list" (hash) #f #f #f))) ; invalid arguments
+    (check-exn exn:fail?
+               (λ () (tool-command "file" "read" '() "not-a-hash" #f #f #f)))) ; invalid flags
+
+  (test-case "Pipe Expression Guard Validation"
+    (define cmd1 (tool-command "search" "text" '("TODO") (hash) #f #f #f))
+    (check-exn exn:fail? (λ () (pipe-expression (list cmd1) "result" 'local))) ; too few commands
+    (check-exn exn:fail? (λ () (pipe-expression "not-a-list" "result" 'local)))) ; not a list
+
+  (test-case "Variable Reference Guard Validation"
+    (check-exn exn:fail? (λ () (variable-reference 42 'local)))) ; invalid name
+
+  (test-case "Custom Tool Guard Validation"
+    (check-exn exn:fail? (λ () (custom-tool 42 "desc" "shell" #f (hash)))) ; invalid name
+    (check-exn exn:fail? (λ () (custom-tool "name" 42 "shell" #f (hash)))) ; invalid description
+    (check-exn exn:fail? (λ () (custom-tool "name" "desc" "invalid-type" #f (hash)))) ; invalid type
+    (check-exn exn:fail?
+               (λ () (custom-tool "name" "desc" "shell" "not-boolean" (hash)))) ; invalid safe-mode
+    (check-exn exn:fail?
+               (λ () (custom-tool "name" "desc" "shell" #f "not-a-hash")))) ; invalid operations
+
+  (test-case "Custom Operation Guard Validation"
+    (check-exn exn:fail? (λ () (custom-operation 42 '() '() (hash)))) ; invalid command
+    (check-exn exn:fail? (λ () (custom-operation "cmd" "not-a-list" '() (hash)))) ; invalid args
+    (check-exn exn:fail? (λ () (custom-operation "cmd" '() "not-a-list" (hash)))) ; invalid flags
+    (check-exn exn:fail? (λ () (custom-operation "cmd" '() '() "not-a-hash")))) ; invalid config
+
+  (test-case "Tool Result Guard Validation"
+    (check-exn exn:fail?
+               (λ () (tool-result "not-boolean" "data" "msg" 'type (hash)))) ; invalid success?
+    (check-exn exn:fail? (λ () (tool-result #t "data" "msg" "not-symbol" (hash)))) ; invalid type
+    (check-exn exn:fail? (λ () (tool-result #t "data" "msg" 'type "not-a-hash")))) ; invalid metadata
+
+  ;; Test chain structures
+  (test-case "Fan-Out Chain Structure"
+    (define source (agent-element (agent (agent-id "source")) #f #f))
+    (define target1 (agent-element (agent (agent-id "target1")) #f #f))
+    (define target2 (agent-element (agent (agent-id "target2")) #f #f))
+    (define fan-out (fan-out-chain source (list target1 target2)))
+    (check-true (fan-out-chain? fan-out))
+    (check-equal? (fan-out-chain-source fan-out) source)
+    (check-equal? (fan-out-chain-targets fan-out) (list target1 target2)))
+
+  (test-case "Fan-In Chain Structure"
+    (define source1 (agent-element (agent (agent-id "source1")) #f #f))
+    (define source2 (agent-element (agent (agent-id "source2")) #f #f))
+    (define target (agent-element (agent (agent-id "target")) #f #f))
+    (define fan-in (fan-in-chain (list source1 source2) target))
+    (check-true (fan-in-chain? fan-in))
+    (check-equal? (fan-in-chain-sources fan-in) (list source1 source2))
+    (check-equal? (fan-in-chain-target fan-in) target))
+
+  (test-case "Sequential Chain Structure"
+    (define elem1 (agent-element (agent (agent-id "first")) #f #f))
+    (define elem2 (agent-element (agent (agent-id "second")) #f #f))
+    (define seq-chain (sequential-chain (list elem1 elem2)))
+    (check-true (sequential-chain? seq-chain))
+    (check-equal? (sequential-chain-agents seq-chain) (list elem1 elem2)))
+
+  ;; Test predicate functions thoroughly
+  (test-case "Message Content Item Predicate"
+    (check-true (message-content-item? (text-content "test")))
+    (check-true (message-content-item? (string-text "test")))
+    (check-true (message-content-item? (link "text"
+                                             "url"
+                                             #f)))
+    (check-true (message-content-item? (image "alt" "url" #f)))
+    (check-true (message-content-item? (llm-md-command #f (text-content "test"))))
+    (check-true (message-content-item? (comment "test")))
+    (check-true (message-content-item? (escaped-text "test")))
+    (check-true (message-content-item? (newline-content)))
+    (check-false (message-content-item? "not-a-content-item")))
+
+  (test-case "Agent Type Predicate"
+    (check-true (agent-type? (agent (agent-id "test"))))
+    (check-true (agent-type? (terminator)))
+    (check-true (agent-type? (agent-chain (list))))
+    (check-true (agent-type? (node-reference (agent-id "test"))))
+    (check-true (agent-type? (eval-agent)))
+    (check-true (agent-type?
+                 (agent-loop-chain (agent-element (agent (agent-id "test")) #f #f) (list) (hash))))
+    (check-false (agent-type? "not-an-agent-type")))
+
+  (test-case "Command Content Predicate"
+    (check-true (command-content? (shell-command #f "test")))
+    (check-true (command-content? (session-command #f "test")))
+    (check-true (command-content? (variable-operation "x" 42)))
+    (check-true (command-content? (assignment (variable "x") '= 42)))
+    (check-true (command-content? (return-statement 42)))
+    (check-true (command-content? (break-statement)))
+    (check-true (command-content? (continue-statement)))
+    (check-true (command-content? (input-statement)))
+    (check-true (command-content? (pending-response)))
+    (check-true (command-content? (eval-command "test")))
+    (check-true (command-content? (comment "test")))
+    (check-true (command-content? (text-content "test")))
+    (check-true (command-content? (variable "x")))
+    (check-true (command-content? (tool-command "file" "read" '() (hash) #f #f #f)))
+    (check-true (command-content?
+                 (pipe-expression (list (tool-command "search" "text" '() (hash) #f #f #f)
+                                        (tool-command "file" "read" '() (hash) #f #f #f))
+                                  #f
+                                  #f)))
+    (check-true (command-content? (variable-reference "x" 'local)))
+    (check-true (command-content? (tool-result #t "data" "msg" 'type (hash))))
+    (check-false (command-content? "not-command-content")))
+
+  (test-case "Expression Predicate"
+    (check-true (expression? (variable "x")))
+    (check-true (expression? 42))
+    (check-true (expression? #t))
+    (check-true (expression? "string"))
+    (check-true (expression? (llm-md-command #f (text-content "test"))))
+    (check-true (expression? (pending-response)))
+    (check-false (expression? (text-content "test"))))
+
+  (test-case "Valid TOML Data"
+    (check-true (valid-toml-data? (hash "key" "value")))
+    (check-true (valid-toml-data? (hash "num" 42 "bool" #t)))
+    (check-true (valid-toml-data? (hash "nested" (hash "inner" "value"))))
+    (check-true (valid-toml-data? (hash "list" (list 1 2 3))))
+    (check-false (valid-toml-data? "not-a-hash"))
+    (check-false (valid-toml-data? (hash 42 "value"))) ; non-string key
+    (check-false (valid-toml-data? (hash "key" (lambda () "invalid"))))) ; invalid value type
+
+  ;; Test with complex variable operation values
+  (test-case "Variable Operation with Complex Values"
+    (check-true (variable-operation? (variable-operation "x" (pending-response))))
+    (check-true (variable-operation? (variable-operation "x"
+                                                         (llm-md-command #f (text-content "test")))))
+    (check-true (variable-operation? (variable-operation "x" (variable "y"))))
+    (check-true (variable-operation? (variable-operation "x" (text-content "test")))))
+
+  ;; Test image with variable/command URLs
+  (test-case "Image with Variable/Command URLs"
+    (check-true (image? (image "alt" (variable "url-var") #f)))
+    (check-true (image? (image "alt" (llm-md-command #f (text-content "get-url")) #f))))
+
+  ;; Test context message with valid TOML data
+  (test-case "Context Message with Valid TOML"
+    (define valid-toml (hash "title" "Test" "author" "John" "settings" (hash "debug" #t)))
+    (define ctx-msg (context-message valid-toml))
+    (check-true (context-message? ctx-msg))
+    (check-equal? (context-message-toml-data ctx-msg) valid-toml))
+
+  ;; Test input statement
+  (test-case "Input Statement"
+    (define input-stmt (input-statement))
+    (check-true (input-statement? input-stmt))
+    (check-true (command-content? input-stmt)))
+
+  ;; Test terminators and newlines
+  (test-case "Terminator and Newline"
+    (check-true (terminator? (terminator)))
+    (check-true (agent-type? (terminator)))
+    (check-true (newline-content? (newline-content)))
+    (check-true (message-content-item? (newline-content))))
+
+  ;; Test tool success and error constructors
+  (test-case "Tool Result Constructors"
+    (define success (tool-success "data" 'string "Operation succeeded" (hash 'timestamp 123)))
+    (check-true (tool-result-success? success))
+    (check-equal? (tool-result-data success) "data")
+    (check-equal? (tool-result-type success) 'string)
+    (check-equal? (tool-result-message success) "Operation succeeded")
+    (check-equal? (hash-ref (tool-result-metadata success) 'timestamp) 123)
+
+    (define error (tool-error "Operation failed" "error-data" 'error (hash 'code 500)))
+    (check-false (tool-result-success? error))
+    (check-equal? (tool-result-data error) "error-data")
+    (check-equal? (tool-result-type error) 'error)
+    (check-equal? (tool-result-message error) "Operation failed")
+    (check-equal? (hash-ref (tool-result-metadata error) 'code) 500))
+
+  ;; Test mutable fields
+  (test-case "Mutable Fields"
+    (define file (llm-md-file (list)))
+    (set-llm-md-file-messages! file (list (message)))
+    (check-equal? (length (llm-md-file-messages file)) 1)
+
+    (define ctx (context-message (hash "test" "value")))
+    (set-context-message-toml-data! ctx (hash "new" "data"))
+    (check-equal? (hash-ref (context-message-toml-data ctx) "new") "data")
+
+    (define chain (agent-chain (list)))
+    (set-agent-chain-elements! chain (list (agent-element (agent (agent-id "test")) #f #f)))
+    (check-equal? (length (agent-chain-elements chain)) 1)
+
+    (define elem (agent-element (agent (agent-id "test")) #f #f))
+    (set-agent-element-operation! elem (operation 'sequential))
+    (set-agent-element-label! elem (agent-label "test"))
+    (check-true (operation? (agent-element-operation elem)))
+    (check-true (agent-label? (agent-element-label elem)))))
