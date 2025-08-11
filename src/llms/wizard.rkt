@@ -68,7 +68,17 @@
 ;; @param port [input-port?] The port to check
 ;; @returns [boolean?] True if connected to a terminal
 (define (terminal-port? port)
-  (and (input-port? port) (not (file-stream-port? port)) (not (string-port? port))))
+  ;; Check if port is actually an interactive terminal
+  ;; Return false for string ports, file ports, and redirected input
+  (and (input-port? port) 
+       (not (file-stream-port? port)) 
+       (not (string-port? port))
+       ;; Check port name for common non-terminal indicators
+       (let ([name (object-name port)])
+         (not (or (and (string? name) 
+                       (or (string-contains? name "string")
+                           (string-contains? name "file")))
+                  (eq? name 'string))))))
 
 ; @function create-llm-md-file/interactive
 ;; @description Creates a new LLM-MD file through an interactive wizard
@@ -695,51 +705,61 @@ EOF
 
   (test-case "prompt-text - simulated input"
     ;; Test with mock input
-    (parameterize ([current-input-port (open-input-string "test input\n")])
+    (parameterize ([current-input-port (open-input-string "test input\n")]
+                   [current-output-port (open-output-string)])
       (define result (prompt-text "Enter text" "default"))
       (check-equal? result "test input")))
 
   (test-case "prompt-text - default value"
     ;; Test using default when empty input
-    (parameterize ([current-input-port (open-input-string "\n")])
+    (parameterize ([current-input-port (open-input-string "\n")]
+                   [current-output-port (open-output-string)])
       (define result (prompt-text "Enter text" "default"))
       (check-equal? result "default")))
 
   (test-case "prompt-text - with transform"
-    (parameterize ([current-input-port (open-input-string "test\n")])
+    (parameterize ([current-input-port (open-input-string "test\n")]
+                   [current-output-port (open-output-string)])
       (define result (prompt-text "Enter text" "default" string-upcase))
       (check-equal? result "TEST")))
 
   (test-case "prompt-select - valid selection"
-    (parameterize ([current-input-port (open-input-string "2\n")])
+    (parameterize ([current-input-port (open-input-string "2\n")]
+                   [current-output-port (open-output-string)])
       (define result (prompt-select "Choose:" '("a" "b" "c") "a"))
       (check-equal? result "b")))
 
   (test-case "prompt-select - default selection"
-    (parameterize ([current-input-port (open-input-string "\n")])
+    (parameterize ([current-input-port (open-input-string "\n")]
+                   [current-output-port (open-output-string)])
       (define result (prompt-select "Choose:" '("a" "b" "c") "b"))
       (check-equal? result "b")))
 
   (test-case "prompt-select - empty items error"
-    (check-exn exn:fail? (λ () (prompt-select "Choose:" '() "default"))))
+    (parameterize ([current-output-port (open-output-string)])
+      (check-exn exn:fail? (λ () (prompt-select "Choose:" '() "default")))))
 
   (test-case "prompt-input - basic"
-    (parameterize ([current-input-port (open-input-string "user input\n")])
+    (parameterize ([current-input-port (open-input-string "user input\n")]
+                   [current-output-port (open-output-string)])
       (define result (prompt-input "Enter:" "default"))
       (check-equal? result "user input")))
 
   (test-case "prompt-input - default"
-    (parameterize ([current-input-port (open-input-string "\n")])
+    (parameterize ([current-input-port (open-input-string "\n")]
+                   [current-output-port (open-output-string)])
       (define result (prompt-input "Enter:" "default"))
       (check-equal? result "default")))
 
   (test-case "prompt-input-multiline"
-    (parameterize ([current-input-port (open-input-string "line1\nline2\n.\n")])
+    (parameterize ([current-input-port (open-input-string "line1\nline2\n.\n")]
+                   [current-output-port (open-output-string)])
       (define result (prompt-input-multiline "Enter multiline:" "default"))
       (check-equal? result "line1\nline2")))
 
   (test-case "prompt-input-multiline - default"
-    (parameterize ([current-input-port (open-input-string ".\n")])
+    (parameterize ([current-input-port (open-input-string ".\n")]
+                   [current-output-port (open-output-string)])
       (define result (prompt-input-multiline "Enter multiline:" "default"))
       (check-equal? result "default")))
 

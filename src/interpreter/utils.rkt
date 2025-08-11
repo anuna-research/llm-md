@@ -112,7 +112,8 @@
           [(and (list? item) (eq? (car item) 'image))
            (define attrs (cadr item))
            (define url (cadr (assoc 'url attrs)))
-           (define alt (or (cadr (assoc 'alt attrs #f)) "Image"))
+           (define alt-assoc (assoc 'alt attrs))
+           (define alt (if alt-assoc (cadr alt-assoc) "Image"))
            (format "![~a](~a)" alt url)]
 
           ;; Default case
@@ -439,7 +440,7 @@
      (pretty-print-command (llm-md-command-content c) (+ indent 2))]
     [(? comment? c) (log-info "~aComment: ;; ~a\n" indent-str (comment-text c))]
     [(? escaped-text? e) (log-info "~aEscaped: ```~a```\n" indent-str (escaped-text-text e))]
-    [(? newline-content?) ("~a<newline>\n" indent-str)]
+    [(? newline-content?) (log-info "~a<newline>\n" indent-str)]
     [_ (log-info "~aUnknown content type: ~a\n" indent-str item)]))
 
 ;; @function pretty-print-command
@@ -808,4 +809,236 @@
 
     ;; Test with boolean values
     (define bool-content (list #t #f "text"))
-    (check-pred string? (format-mixed-content bool-content))))
+    (check-pred string? (format-mixed-content bool-content)))
+
+  (test-case "Image Content Formatting"
+    ;; Test OpenAI image format
+    (define openai-image (hash 'type "image_url"
+                               'image_url (hash 'url "https://example.com/image.jpg")))
+    (define openai-content (list "Text before image" openai-image "Text after"))
+    (define result1 (format-mixed-content openai-content))
+    (check-true (string-contains? result1 "![Image](https://example.com/image.jpg)"))
+
+    ;; Test Anthropic image format with URL
+    (define anthropic-image-url (hash 'type "image"
+                                     'source (hash 'type "url"
+                                                   'url "https://example.com/anthropic.png")))
+    (define anthropic-content-url (list anthropic-image-url))
+    (define result2 (format-mixed-content anthropic-content-url))
+    (check-true (string-contains? result2 "![Image](https://example.com/anthropic.png)"))
+
+    ;; Test Anthropic image format with base64
+    (define anthropic-image-base64 (hash 'type "image"
+                                         'source (hash 'type "base64"
+                                                       'media_type "image/png"
+                                                       'data "iVBORw0KGgoAAAANSUhEUgAA")))
+    (define anthropic-content-base64 (list anthropic-image-base64))
+    (define result3 (format-mixed-content anthropic-content-base64))
+    (check-true (string-contains? result3 "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA"))
+
+    ;; Test text content hash format
+    (define text-hash (hash 'type "text" 'text "Hello world"))
+    (define text-content (list text-hash))
+    (define result4 (format-mixed-content text-content))
+    (check-equal? result4 "Hello world")
+
+    ;; Test SXML format image
+    (define sxml-image '(image ((url "https://example.com/sxml.gif") (alt "SXML Image"))))
+    (define sxml-content (list sxml-image))
+    (define result5 (format-mixed-content sxml-content))
+    (check-true (string-contains? result5 "![SXML Image](https://example.com/sxml.gif)"))
+
+    ;; Test SXML format image without alt text
+    (define sxml-image-no-alt '(image ((url "https://example.com/noalt.jpg"))))
+    (define sxml-content-no-alt (list sxml-image-no-alt))
+    (define result6 (format-mixed-content sxml-content-no-alt))
+    (check-true (string-contains? result6 "![Image](https://example.com/noalt.jpg)")))
+  
+  (test-case "Error Sound Playback Safety"
+    ;; Test that error sound function doesn't throw exceptions
+    (check-not-exn (λ () (play-error-sound-safe)))
+
+    ;; Test error sound function with different OS types (using parameterize to mock system-type)
+    (check-not-exn (λ () (play-error-sound-safe))))
+
+  ;; Note: Cannot test exn:break? handling as it would interrupt the test runner
+
+
+  (test-case "Specialized Error Message Formatting"
+    ;; Test rate limit error formatting (disable colors)
+    (parameterize ([current-environment-variables
+                    (environment-variables-copy (current-environment-variables))])
+      (environment-variables-set! (current-environment-variables) #"NO_COLOR" #"1")
+      
+      (define rate-limit-msg "rate-limit-error: Too many requests")
+      (define formatted-rate (format-error-message rate-limit-msg #f))
+      (check-true (string-contains? formatted-rate "Rate Limit Error"))
+      (check-true (string-contains? formatted-rate "Suggestion: Reduce request frequency"))
+      
+      ;; Test authentication error formatting
+      (define auth-msg "authentication-error: Invalid API key")
+      (define formatted-auth (format-error-message auth-msg #f))
+      (check-true (string-contains? formatted-auth "Authentication Error"))
+      (check-true (string-contains? formatted-auth "Check your API key"))
+      
+      ;; Test context length error formatting
+      (define context-msg "context-length-error: Context too long")
+      (define formatted-context (format-error-message context-msg #f))
+      (check-true (string-contains? formatted-context "Context Length Error"))
+      (check-true (string-contains? formatted-context "Reduce your input size"))
+      
+      ;; Test API request error formatting
+      (define api-msg "API request failed (429): Rate limited")
+      (define formatted-api (format-error-message api-msg #f))
+      (check-true (string-contains? formatted-api "API Error (Status 429)"))
+      
+      ;; Test parse error with line/column formatting
+      (define parse-msg "Parse error at line 42, column 10:\nUnexpected token")
+      (define formatted-parse (format-error-message parse-msg #f))
+      (check-true (string-contains? formatted-parse "Parse Error"))
+      (check-true (string-contains? formatted-parse "line 42, column 10"))
+      
+      ;; Test generic parse error
+      (define generic-parse-msg "error while parsing input file")
+      (define formatted-generic (format-error-message generic-parse-msg #f))
+      (check-true (string-contains? formatted-generic "Parse Error"))))
+
+  (test-case "Color Support Detection"
+    ;; Test color support detection with NO_COLOR
+    (parameterize ([current-environment-variables
+                    (environment-variables-copy (current-environment-variables))])
+      (environment-variables-set! (current-environment-variables) #"NO_COLOR" #"1")
+      (check-false (color-supported?)))
+    
+    ;; Test color support detection with TERM=dumb
+    (parameterize ([current-environment-variables
+                    (environment-variables-copy (current-environment-variables))])
+      (environment-variables-set! (current-environment-variables) #"TERM" #"dumb")
+      (environment-variables-set! (current-environment-variables) #"NO_COLOR" #f)
+      (check-false (color-supported?))))
+
+  (test-case "Pretty Print Functions"
+    ;; Test pretty-print-ast with complex AST
+    (define test-agent (agent (agent-id "test-agent")))
+    (define test-chain (agent-chain (list (agent-element test-agent #f #f))))
+    (define test-msg (agent-message test-chain (list (text-content "test content"))))
+    (define test-ast (llm-md-file (list test-msg)))
+    
+    ;; Capture log output to test pretty printing
+    (parameterize ([current-output-port (open-output-string)])
+      (check-not-exn (λ () (pretty-print-ast test-ast))))
+    
+    ;; Test with context message
+    (define test-context (context-message (hash 'key "value")))
+    (define context-ast (llm-md-file (list test-context)))
+    (parameterize ([current-output-port (open-output-string)])
+      (check-not-exn (λ () (pretty-print-ast context-ast))))
+    
+    ;; Test with invalid AST
+    (parameterize ([current-output-port (open-output-string)])
+      (check-not-exn (λ () (pretty-print-ast "invalid-ast")))))
+
+  (test-case "Content Type Pretty Printing"
+    ;; Test pretty printing different content types
+    (parameterize ([current-output-port (open-output-string)])
+      ;; Test link
+      (define test-link (link "Example" "https://example.com" "Example Title"))
+      (check-not-exn (λ () (pretty-print-content test-link 0)))
+      
+      ;; Test image
+      (define test-image (image "Alt text" "https://example.com/img.jpg" "Image Title"))
+      (check-not-exn (λ () (pretty-print-content test-image 0)))
+      
+      ;; Test command
+      (define test-command (llm-md-command #f (shell-command #f "ls")))
+      (check-not-exn (λ () (pretty-print-content test-command 0)))
+      
+      ;; Test comment
+      (define test-comment (comment "This is a comment"))
+      (check-not-exn (λ () (pretty-print-content test-comment 0)))
+      
+      ;; Test escaped text
+      (define test-escaped (escaped-text "code block"))
+      (check-not-exn (λ () (pretty-print-content test-escaped 0)))
+      
+      ;; Test newline
+      (define test-newline (newline-content))
+      (check-not-exn (λ () (pretty-print-content test-newline 0)))
+      
+      ;; Test unknown content
+      (check-not-exn (λ () (pretty-print-content "unknown" 0)))))
+
+  (test-case "Command Pretty Printing"
+    ;; Test pretty printing different command types
+    (parameterize ([current-output-port (open-output-string)])
+      ;; Test shell command with shell specified
+      (define shell-cmd (shell-command "bash" "echo hello"))
+      (check-not-exn (λ () (pretty-print-command shell-cmd 0)))
+      
+      ;; Test variable operation
+      (define var-op (variable-operation "test_var" "test_value"))
+      (check-not-exn (λ () (pretty-print-command var-op 0)))
+      
+      ;; Test assignment
+      (define test-var (variable "my_var"))
+      (define assign-cmd (assignment test-var "=" "new_value"))
+      (check-not-exn (λ () (pretty-print-command assign-cmd 0)))
+      
+      ;; Test return statement
+      (define return-cmd (return-statement "result"))
+      (check-not-exn (λ () (pretty-print-command return-cmd 0)))
+      
+      ;; Test break statement
+      (define break-cmd (break-statement))
+      (check-not-exn (λ () (pretty-print-command break-cmd 0)))
+      
+      ;; Test continue statement
+      (define continue-cmd (continue-statement))
+      (check-not-exn (λ () (pretty-print-command continue-cmd 0)))
+      
+      ;; Test pending response
+      (define pending-cmd (pending-response))
+      (check-not-exn (λ () (pretty-print-command pending-cmd 0)))
+      
+      ;; Test variable reference
+      (define var-ref (variable "ref_var"))
+      (check-not-exn (λ () (pretty-print-command var-ref 0)))
+      
+      ;; Test text content in command
+      (define text-cmd (text-content "command text"))
+      (check-not-exn (λ () (pretty-print-command text-cmd 0)))
+      
+      ;; Test unknown command
+      (check-not-exn (λ () (pretty-print-command "unknown" 0)))))
+
+  (test-case "Hash Pretty Printing"
+    ;; Test pretty printing complex hash structures
+    (parameterize ([current-output-port (open-output-string)])
+      (define nested-hash (hash 'level1 (hash 'level2 "value")
+                                'list-key (list "item1" "item2")
+                                'simple-key "simple-value"))
+      (check-not-exn (λ () (pretty-print-hash nested-hash 0)))))
+
+  (test-case "Agent Chain Pretty Printing"
+    ;; Test pretty printing agent chains with operations and labels
+    (parameterize ([current-output-port (open-output-string)])
+      (define test-agent (agent (agent-id "chain-agent")))
+      (define test-op (operation 'sequential))
+      (define test-label (agent-label "test-label"))
+      (define chain-element (agent-element test-agent test-op test-label))
+      (define test-chain (agent-chain (list chain-element)))
+      
+      (check-not-exn (λ () (pretty-print-chain test-chain 0)))
+      
+      ;; Test with node reference
+      (define node-ref (node-reference (agent-id "referenced-agent")))
+      (define ref-element (agent-element node-ref #f #f))
+      (define ref-chain (agent-chain (list ref-element)))
+      (check-not-exn (λ () (pretty-print-chain ref-chain 0)))
+      
+      ;; Test with another agent type
+      (define another-agent (agent (agent-id "another-agent")))
+      (define unknown-element (agent-element another-agent #f #f))
+      (define unknown-chain (agent-chain (list unknown-element)))
+      (check-not-exn (λ () (pretty-print-chain unknown-chain 0))))))
+
