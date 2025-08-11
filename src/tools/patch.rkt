@@ -41,7 +41,9 @@
                        [restore-file-from-backup (-> string? boolean?)]
                        [add-patch-identifiers-to-conversation (-> path-string? (listof hash?) void?)]
                        [get-applied-patches-for-conversation (-> string? hash?)]
-                       [cleanup-old-backups (->* () (exact-nonnegative-integer?) void?)]))
+                       [cleanup-old-backups (->* () (exact-nonnegative-integer?) void?)]
+                       [extract-patches (-> string? (listof string?))]
+                       [parse-patch (->* (string? exact-nonnegative-integer?) (path-string?) hash?)]))
 
 ;; Parameters
 (define fuzzy-patch? (make-parameter #f))
