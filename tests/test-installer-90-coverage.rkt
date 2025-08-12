@@ -13,7 +13,7 @@
          "../src/interpreter/environment.rkt")
 
 ;; Test utilities
-(define test-temp-dir (build-path (current-directory) "test-temp-installer-90"))
+(define test-temp-dir (build-path (find-system-path 'temp-dir) "llm-md-installer-90-test"))
 
 (define (setup-test-env)
   (make-environment))
@@ -231,7 +231,6 @@
 
 ;; Test runner
 (module+ test
-  (current-directory test-temp-dir)
   (run-tests all-90-tests)
   (cleanup-test-env))
 
@@ -240,7 +239,6 @@
 ;; Main execution
 (module+ main
   (printf "Running 90%% coverage installer tests...\n")
-  (current-directory test-temp-dir)
   (run-tests all-90-tests)
   (cleanup-test-env)
   (printf "90%% coverage tests completed!\n"))

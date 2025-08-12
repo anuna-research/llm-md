@@ -16,7 +16,7 @@
          "../src/interpreter/environment.rkt")
 
 ;; Test utilities and fixtures
-(define test-temp-dir (build-path (current-directory) "test-temp-installer-comprehensive"))
+(define test-temp-dir (build-path (find-system-path 'temp-dir) "llm-md-installer-comprehensive-test"))
 
 (define (setup-test-env)
   "Set up clean test environment"
@@ -209,7 +209,6 @@
 
 ;; Test runner
 (module+ test
-  (current-directory test-temp-dir)
   (run-tests all-installer-tests)
   (cleanup-test-env))
 
@@ -219,7 +218,6 @@
 ;; Test execution for coverage measurement
 (module+ main
   (printf "Running comprehensive installer tests...\n")
-  (current-directory test-temp-dir)
   (run-tests all-installer-tests)
   (cleanup-test-env)
   (printf "Installer tests completed successfully!\n"))

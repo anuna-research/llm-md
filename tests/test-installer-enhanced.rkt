@@ -13,7 +13,7 @@
          "../src/interpreter/environment.rkt")
 
 ;; Test utilities
-(define test-temp-dir (build-path (current-directory) "test-temp-installer-enhanced"))
+(define test-temp-dir (build-path (find-system-path 'temp-dir) "llm-md-installer-enhanced-test"))
 
 (define (setup-test-env)
   (make-environment))
@@ -268,7 +268,6 @@
 
 ;; Test runner
 (module+ test
-  (current-directory test-temp-dir)
   (run-tests all-enhanced-tests)
   (cleanup-test-env))
 
@@ -278,7 +277,6 @@
 ;; Test execution for coverage measurement
 (module+ main
   (printf "Running enhanced installer tests for maximum coverage...\n")
-  (current-directory test-temp-dir)
   (run-tests all-enhanced-tests)
   (cleanup-test-env)
   (printf "Enhanced installer tests completed!\n"))
