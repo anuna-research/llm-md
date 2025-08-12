@@ -16,7 +16,7 @@
          "../src/interpreter/environment.rkt")
 
 ;; Test utilities and fixtures
-(define test-temp-dir (build-path (find-system-path 'temp-dir) "installer-test"))
+(define test-temp-dir (build-path (current-directory) "test-temp-installer-comprehensive"))
 
 (define (setup-test-env)
   "Set up clean test environment"

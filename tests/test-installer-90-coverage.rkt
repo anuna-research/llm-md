@@ -13,7 +13,7 @@
          "../src/interpreter/environment.rkt")
 
 ;; Test utilities
-(define test-temp-dir (build-path (find-system-path 'temp-dir) "installer-90-test"))
+(define test-temp-dir (build-path (current-directory) "test-temp-installer-90"))
 
 (define (setup-test-env)
   (make-environment))
