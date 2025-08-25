@@ -57,9 +57,8 @@
 (define (parse-toml-file path)
   (unless (file-exists? path)
     (raise-context-error "Context file not found: ~a" path))
-  (with-handlers ([exn:fail? (λ (e)
-                               (raise-context-error
-                                "TOML parse error in ~a: ~a" path (exn-message e)))])
+  (with-handlers ([exn:fail?
+                   (λ (e) (raise-context-error "TOML parse error in ~a: ~a" path (exn-message e)))])
     (define content (file->string path))
     (log-debug "Reading TOML content from ~a" path)
     (with-input-from-string content (λ () (parse-toml (current-input-port))))))
@@ -72,13 +71,17 @@
     [else default]))
 
 ;; Function to read global config from ~/.llmmdrc
-(define (read-global-config)
-  (define config-path (build-path (find-system-path 'home-dir) ".llmmdrc"))
+(define (read-global-config #:home-dir [home-dir #f])
+  (define config-path (build-path (or home-dir (find-system-path 'home-dir)) ".llmmdrc"))
   (log-debug "Checking for global config at: ~a" config-path)
   (if (file-exists? config-path)
-      (begin
+      (with-handlers ([exn:fail? (λ (e)
+                                   (log-debug "Error reading global config: ~a" (exn-message e))
+                                   (make-hash))])
         (log-info "Found global config at: ~a" config-path)
-        (parse-toml-file config-path))
+        (define content (file->string config-path))
+        (log-debug "Reading TOML content from ~a" config-path)
+        (with-input-from-string content (λ () (parse-toml (current-input-port)))))
       (begin
         (log-debug "No global config found at: ~a" config-path)
         (make-hash))))
@@ -91,35 +94,37 @@
 
   (unless file-path
     (raise-context-error "Context file not found: ~a" path))
-  
+
   (with-handlers ([exn:fail? (λ (e)
                                (raise-context-error
                                 "Critical error processing context file ~a (resolved: ~a): ~a"
-                                path file-path (exn-message e)))])
-        (log-info "Parsing context file: ~a (exists: ~s)" file-path (file-exists? file-path))
+                                path
+                                file-path
+                                (exn-message e)))])
+    (log-info "Parsing context file: ~a (exists: ~s)" file-path (file-exists? file-path))
 
-        (log-debug "read-context-file: Attempting to read content of ~s into string..." file-path)
-        (define content (file->string file-path))
-        (log-debug "read-context-file: Successfully read ~a chars from ~s. Content (first 200): ~s"
-                   (string-length content)
-                   file-path
-                   (substring content 0 (min 200 (string-length content))))
+    (log-debug "read-context-file: Attempting to read content of ~s into string..." file-path)
+    (define content (file->string file-path))
+    (log-debug "read-context-file: Successfully read ~a chars from ~s. Content (first 200): ~s"
+               (string-length content)
+               file-path
+               (substring content 0 (min 200 (string-length content))))
 
-        (log-debug "read-context-file: About to call parse-llm-md for the content of ~s" file-path)
-        (define-values (ast start end)
-          (with-input-from-string content (lambda () (parse-llm-md (current-input-port)))))
-        (log-debug "read-context-file: Successfully parsed AST from ~s" file-path)
+    (log-debug "read-context-file: About to call parse-llm-md for the content of ~s" file-path)
+    (define-values (ast start end)
+      (with-input-from-string content (lambda () (parse-llm-md (current-input-port)))))
+    (log-debug "read-context-file: Successfully parsed AST from ~s" file-path)
 
-        (define context-msg
-          (let ([contexts (filter context-message? (llm-md-file-messages ast))])
-            (and (pair? contexts) (first contexts))))
-        (if context-msg
-            (begin
-              (log-debug "Found context message in file: ~a" file-path)
-              (context-message-toml-data context-msg))
-            (begin
-              (log-debug "No context message found in file: ~a" file-path)
-              (make-hash)))))
+    (define context-msg
+      (let ([contexts (filter context-message? (llm-md-file-messages ast))])
+        (and (pair? contexts) (first contexts))))
+    (if context-msg
+        (begin
+          (log-debug "Found context message in file: ~a" file-path)
+          (context-message-toml-data context-msg))
+        (begin
+          (log-debug "No context message found in file: ~a" file-path)
+          (make-hash)))))
 
 ;; Function to process context files
 (define (process-context-files context-value)
@@ -165,8 +170,8 @@
      "global"
      (lambda ()
        (with-handlers
-           ([exn:fail:context? (λ (e) (raise e))]   ; bubble up critical context errors
-             [exn:fail? (lambda (e)
+           ([exn:fail:context? (λ (e) (raise e))] ; bubble up critical context errors
+            [exn:fail? (lambda (e)
                          (log-error "Error during LLM-MD evaluation: ~a\nStacktrace:\n~a"
                                     (exn-message e)
                                     (exn->string e))
@@ -781,8 +786,7 @@ model = \"urn:llm:anthropic:claude-priority\"
 
   (test-case "parse-toml-file error handling for invalid TOML"
     (define temp-file "temp-invalid.toml")
-    (with-output-to-file temp-file
-      (lambda () (display "invalid = toml = content")))
+    (with-output-to-file temp-file (lambda () (display "invalid = toml = content")))
     (check-exn exn:fail:context? (lambda () (parse-toml-file temp-file)))
     (delete-file temp-file))
 
@@ -795,10 +799,11 @@ model = \"urn:llm:anthropic:claude-priority\"
     (check-equal? (get-hash-value test-hash "symbol-key" "default") "value2"))
 
   (test-case "read-global-config without config file"
-    (parameterize ([current-directory (make-temporary-file "temp-dir~a" 'directory)])
-      (define config (read-global-config))
-      (check-true (hash? config))
-      (check-true (hash-empty? config))))
+    (define temp-home (make-temporary-file "temp-home~a" 'directory))
+    (define config (read-global-config #:home-dir temp-home))
+    (check-true (hash? config))
+    (check-true (hash-empty? config))
+    (delete-directory/files temp-home))
 
   (test-case "evaluate-llm-md with input-content parameter"
     (define test-content "### user >>> Test")
@@ -815,7 +820,7 @@ model = \"urn:llm:anthropic:claude-priority\"
     (check-true (> (length (conversation-messages conv)) 0)))
 
   (test-case "evaluate-llm-md with patch mode enabled"
-    (define test-content 
+    (define test-content
       "### context >>>
 system = \"Base system message\"
 patch = true
@@ -828,8 +833,8 @@ patch = true
   (test-case "evaluate-llm-md with context file processing"
     (define temp-context-file "temp-context.llmmd")
     (with-output-to-file temp-context-file
-      (lambda () (display "### context >>>\ntest_var = \"test_value\"")))
-    (define test-content 
+                         (lambda () (display "### context >>>\ntest_var = \"test_value\"")))
+    (define test-content
       (format "### context >>>
 context = \"~a\"
 ### user >>> Test" temp-context-file))
@@ -843,13 +848,15 @@ context = \"~a\"
     (define temp-context-file1 "temp-context1.llmmd")
     (define temp-context-file2 "temp-context2.llmmd")
     (with-output-to-file temp-context-file1
-      (lambda () (display "### context >>>\nvar1 = \"value1\"")))
+                         (lambda () (display "### context >>>\nvar1 = \"value1\"")))
     (with-output-to-file temp-context-file2
-      (lambda () (display "### context >>>\nvar2 = \"value2\"")))
-    (define test-content 
+                         (lambda () (display "### context >>>\nvar2 = \"value2\"")))
+    (define test-content
       (format "### context >>>
 context = [\"~a\", \"~a\"]
-### user >>> Test" temp-context-file1 temp-context-file2))
+### user >>> Test"
+              temp-context-file1
+              temp-context-file2))
     (define-values (ast _ __) (parse-llm-md (open-input-string test-content)))
     (define env (make-environment))
     (define-values (conv populated-env) (evaluate-llm-md ast env))
@@ -860,7 +867,7 @@ context = [\"~a\", \"~a\"]
 
   (test-case "evaluate-llm-md with root-dir processing"
     (define temp-dir (make-temporary-file "temp-root~a" 'directory))
-    (define test-content 
+    (define test-content
       (format "### context >>>
 root-dir = \"~a\"
 ### user >>> Test" (path->string temp-dir)))
@@ -870,8 +877,7 @@ root-dir = \"~a\"
     (delete-directory/files temp-dir))
 
   (test-case "evaluate-llm-md with invalid root-dir"
-    (define test-content 
-      "### context >>>
+    (define test-content "### context >>>
 root-dir = \"/nonexistent/directory\"
 ### user >>> Test")
     (define-values (ast _ __) (parse-llm-md (open-input-string test-content)))
@@ -880,7 +886,7 @@ root-dir = \"/nonexistent/directory\"
     (check-true (conversation? conv)))
 
   (test-case "evaluate-llm-md provider precedence with URN"
-    (define test-content 
+    (define test-content
       "### context >>>
 provider = \"file-provider\"
 model = \"urn:llm:openai:gpt4\"
@@ -891,26 +897,27 @@ model = \"urn:llm:openai:gpt4\"
     (check-equal? (lookup-variable "llm-provider" populated-env) "openai"))
 
   (test-case "conversation->json with image content"
-    (define conv-with-images 
-      (make-conversation 
-        (list (hash 'role "user" 
-                   'content (list "Text content" 
-                                 '(image ((url "http://example.com/image.jpg") 
-                                         (alt "Test image") 
-                                         (title "Title"))))))
-        "System message"))
+    (define conv-with-images
+      (make-conversation
+       (list (hash 'role
+                   "user"
+                   'content
+                   (list "Text content"
+                         '(image ((url "http://example.com/image.jpg") (alt "Test image")
+                                                                       (title "Title"))))))
+       "System message"))
     (define json-str (conversation->json conv-with-images))
     (check-true (string? json-str))
     (check-true (regexp-match? #rx"image_reference" json-str)))
 
   (test-case "conversation->json with hash image content"
-    (define conv-with-hash-images 
-      (make-conversation 
-        (list (hash 'role "user" 
-                   'content (list "Text" 
-                                 (hash 'type "image_url" 
-                                       'url "http://example.com/img.jpg"))))
-        "System message"))
+    (define conv-with-hash-images
+      (make-conversation
+       (list (hash 'role
+                   "user"
+                   'content
+                   (list "Text" (hash 'type "image_url" 'url "http://example.com/img.jpg"))))
+       "System message"))
     (define json-str (conversation->json conv-with-hash-images))
     (check-true (string? json-str))
     (check-true (regexp-match? #rx"image_url" json-str)))
@@ -942,17 +949,15 @@ model = \"urn:llm:openai:gpt4\"
     (define env (make-environment))
     (define result
       (with-handlers ([exn:fail:context? (λ (e) 'context-error-caught)]
-                     [exn:fail? (λ (e) 'other-error-caught)])
+                      [exn:fail? (λ (e) 'other-error-caught)])
         (parameterize ([current-root-directory "/nonexistent"])
           (define-values (conv populated-env) (evaluate-llm-md ast env))
           'no-error)))
-    (check-true (or (eq? result 'no-error) 
-                    (eq? result 'context-error-caught) 
-                    (eq? result 'other-error-caught))))
+    (check-true
+     (or (eq? result 'no-error) (eq? result 'context-error-caught) (eq? result 'other-error-caught))))
 
   (test-case "evaluate-llm-md with MCP configuration error handling"
-    (define test-content 
-      "### context >>>
+    (define test-content "### context >>>
 [mcp]
 enabled = \"invalid-boolean\"
 ### user >>> Test")
@@ -969,8 +974,7 @@ enabled = \"invalid-boolean\"
     (check-exn exn:fail:context? (lambda () (read-context-file "nonexistent.llmmd"))))
 
   (test-case "evaluate-llm-md with empty system message fields"
-    (define test-content 
-      "### context >>>
+    (define test-content "### context >>>
 system = \"\"
 system_message = \"\"
 ### user >>> Test")
@@ -980,20 +984,18 @@ system_message = \"\"
     (check-equal? (conversation-system-message conv) default-system-message))
 
   (test-case "conversation->json with SXML image elements"
-    (define conv-with-sxml-images 
-      (make-conversation 
-        (list (hash 'role "user" 
-                   'content (list "Text" 
-                                 '(image ((url "test.jpg") (alt "") (title ""))))))
-        "System"))
+    (define conv-with-sxml-images
+      (make-conversation
+       (list
+        (hash 'role "user" 'content (list "Text" '(image ((url "test.jpg") (alt "") (title ""))))))
+       "System"))
     (define json-str (conversation->json conv-with-sxml-images))
     (check-true (string? json-str))
     (check-true (regexp-match? #rx"image_reference" json-str))
     (check-true (regexp-match? #rx"Image" json-str))) ; Should use default alt text
 
   (test-case "evaluate-llm-md with relative path URN error"
-    (define test-content 
-      "### context >>>
+    (define test-content "### context >>>
 model = \"invalid-urn-format\"
 ### user >>> Test")
     (define-values (ast _ __) (parse-llm-md (open-input-string test-content)))
@@ -1003,9 +1005,10 @@ model = \"invalid-urn-format\"
 
   (test-case "evaluate-llm-md with nested context recursion prevention"
     (define temp-context-file "temp-recursive-context.llmmd")
-    (with-output-to-file temp-context-file
-      (lambda () (display "### context >>>\ncontext = \"self-reference\"\ntest_var = \"nested\"")))
-    (define test-content 
+    (with-output-to-file
+     temp-context-file
+     (lambda () (display "### context >>>\ncontext = \"self-reference\"\ntest_var = \"nested\"")))
+    (define test-content
       (format "### context >>>
 context = \"~a\"
 ### user >>> Test" temp-context-file))
@@ -1016,11 +1019,9 @@ context = \"~a\"
     (delete-file temp-context-file))
 
   (test-case "conversation->json with list content flattening"
-    (define conv-with-list 
-      (make-conversation 
-        (list (hash 'role "user" 
-                   'content (list "First" (list "nested" "list") 42)))
-        "System"))
+    (define conv-with-list
+      (make-conversation (list (hash 'role "user" 'content (list "First" (list "nested" "list") 42)))
+                         "System"))
     (define json-str (conversation->json conv-with-list))
     (check-true (string? json-str)))
 
@@ -1028,10 +1029,10 @@ context = \"~a\"
     (define temp-global-config (build-path (find-system-path 'home-dir) ".llmmdrc"))
     (define backup-exists? (file-exists? temp-global-config))
     (when backup-exists?
-      (copy-file temp-global-config 
-                 (string-append (path->string temp-global-config) ".backup")))
-    (with-output-to-file temp-global-config #:exists 'replace
-      (lambda () (display "global_var = \"global_value\"")))
+      (copy-file temp-global-config (string-append (path->string temp-global-config) ".backup")))
+    (with-output-to-file temp-global-config
+                         #:exists 'replace
+                         (lambda () (display "global_var = \"global_value\"")))
     (define test-content "### user >>> Test")
     (define-values (ast _ __) (parse-llm-md (open-input-string test-content)))
     (define env (make-environment))
@@ -1039,8 +1040,7 @@ context = \"~a\"
     (check-equal? (lookup-variable "global_var" populated-env) "global_value")
     (delete-file temp-global-config)
     (when backup-exists?
-      (copy-file (string-append (path->string temp-global-config) ".backup")
-                 temp-global-config)
+      (copy-file (string-append (path->string temp-global-config) ".backup") temp-global-config)
       (delete-file (string-append (path->string temp-global-config) ".backup"))))
 
   (test-case "get-hash-value with symbol to string conversion"
@@ -1049,9 +1049,10 @@ context = \"~a\"
 
   (test-case "read-context-file with file parse error"
     (define temp-context-file "temp-parse-error.llmmd")
-    (when (file-exists? temp-context-file) (delete-file temp-context-file))
+    (when (file-exists? temp-context-file)
+      (delete-file temp-context-file))
     (with-output-to-file temp-context-file
-      (lambda () (display "invalid markdown content without proper format")))
+                         (lambda () (display "invalid markdown content without proper format")))
     (define result (read-context-file temp-context-file))
     (check-true (hash? result))
     (delete-file temp-context-file)))
