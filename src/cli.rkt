@@ -469,18 +469,27 @@
   (define cost (hash-ref metadata 'cost))
   (define performance (hash-ref metadata 'performance))
   (define subtotal (hash-ref metadata 'subtotal))
+  (define environmental (hash-ref metadata 'environmental #f))
 
-  (format "\n<!-- message-cost: ~a -->\n\n"
-          (jsexpr->string (hash 'timestamp
-                                timestamp-string
-                                'tokens
-                                tokens
-                                'cost
-                                cost
-                                'performance
-                                performance
-                                'subtotal
-                                subtotal))))
+  (define cost-data-hash
+    (hash 'timestamp
+          timestamp-string
+          'tokens
+          tokens
+          'cost
+          cost
+          'performance
+          performance
+          'subtotal
+          subtotal))
+
+  ;; Add environmental data if available
+  (define final-cost-data
+    (if environmental
+        (hash-set cost-data-hash 'environmental environmental)
+        cost-data-hash))
+
+  (format "\n<!-- message-cost: ~a -->\n\n" (jsexpr->string final-cost-data)))
 
 ;; @function format-new-assistant-responses
 ;; @description Formats only NEW assistant messages from a conversation for appending to files.
@@ -500,16 +509,25 @@
 
     (if (null? new-non-user-messages)
         ""
-        (let ([formatted-messages (for/list ([msg new-non-user-messages])
-                                    (define role (hash-ref msg 'role))
-                                    (define content (hash-ref msg 'content))
-                                    (define pretty-text (format-mixed-content content))
-                                    (define cost-comment
-                                      (if (and show-cost? (current-cost-metadata))
-                                          (format-cost-metadata-comment (current-cost-metadata))
-                                          "\n"))
-                                    (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
-                                                   pretty-text))])
+        (let ([formatted-messages
+               (for/list ([msg new-non-user-messages])
+                 (define role (hash-ref msg 'role))
+                 (define content (hash-ref msg 'content))
+                 (define pretty-text (format-mixed-content content))
+                 (define cost-comment
+                   (if (and show-cost? (current-cost-metadata))
+                       (format-cost-metadata-comment (current-cost-metadata))
+                       "\n"))
+                 (define env-text
+                   (if (and show-cost? (current-cost-metadata))
+                       (let ([env-data (hash-ref (current-cost-metadata) 'environmental #f)])
+                         (if env-data
+                             (format "\n\n*~a*\n" (hash-ref env-data 'formatted))
+                             ""))
+                       ""))
+                 (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
+                                pretty-text
+                                env-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           (define has-agent-loop?
             (ormap (lambda (msg)
@@ -534,16 +552,25 @@
                                    (conversation-messages conv))])
     (if (null? non-user-messages)
         ""
-        (let ([formatted-messages (for/list ([msg non-user-messages])
-                                    (define role (hash-ref msg 'role))
-                                    (define content (hash-ref msg 'content))
-                                    (define pretty-text (format-mixed-content content))
-                                    (define cost-comment
-                                      (if (and show-cost? (current-cost-metadata))
-                                          (format-cost-metadata-comment (current-cost-metadata))
-                                          "\n"))
-                                    (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
-                                                   pretty-text))])
+        (let ([formatted-messages
+               (for/list ([msg non-user-messages])
+                 (define role (hash-ref msg 'role))
+                 (define content (hash-ref msg 'content))
+                 (define pretty-text (format-mixed-content content))
+                 (define cost-comment
+                   (if (and show-cost? (current-cost-metadata))
+                       (format-cost-metadata-comment (current-cost-metadata))
+                       "\n"))
+                 (define env-text
+                   (if (and show-cost? (current-cost-metadata))
+                       (let ([env-data (hash-ref (current-cost-metadata) 'environmental #f)])
+                         (if env-data
+                             (format "\n\n*~a*\n" (hash-ref env-data 'formatted))
+                             ""))
+                       ""))
+                 (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
+                                pretty-text
+                                env-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           ;; by seeing if any role starts with "@" and isn't "assistant"
           (define has-agent-loop?

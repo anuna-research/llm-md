@@ -21,7 +21,8 @@
          "custom-providers.rkt"
          "types.rkt"
          "models.rkt"
-         "utils.rkt")
+         "utils.rkt"
+         "environmental-cost.rkt")
 (define current-send-prompt-proc (make-parameter #f))
 
 ;; Parameter to hold the last cost metadata for the current request
@@ -598,6 +599,11 @@
         (/ output-tokens latency-seconds)
         0))
 
+  ;; Calculate environmental cost using Wilkins model
+  (define env-cost
+    (calculate-environmental-cost model-name input-tokens output-tokens latency-seconds))
+  (define env-formatted (format-environmental-cost env-cost))
+
   (hash 'timestamp
         (current-seconds)
         'tokens
@@ -607,7 +613,16 @@
         'performance
         (hash 'latency_seconds latency-seconds 'tps tps)
         'subtotal
-        (hash 'currency (symbol->string currency) 'amount subtotal-cost-usd)))
+        (hash 'currency (symbol->string currency) 'amount subtotal-cost-usd)
+        'environmental
+        (hash 'kwh
+              (environmental-cost-data-kwh-query env-cost)
+              'co2_tco2
+              (environmental-cost-data-co2-query env-cost)
+              'water_l
+              (environmental-cost-data-water-query env-cost)
+              'formatted
+              env-formatted)))
 
 (module+ test
   (require rackunit)
