@@ -32,13 +32,14 @@
          net/url)
 
 (provide (contract-out [execute-agent-loop
-                        (-> agent-loop-chain? any/c environment? procedure? (or/c symbol? any/c))]
-                       [extract-variables-for-agent (-> string? hash? hash? environment? hash?)]
-                       [generate-variable-prompt (-> string? hash? hash? string? string?)]
-                       [parse-variable-assignments (-> string? hash?)]
-                       [update-environment-with-variables (-> hash? environment? void?)]
-                       [current-send-prompt-proc
-                        (parameter/c (-> symbol? conversation? #:model any/c string?))]))
+                         (-> agent-loop-chain? any/c environment? procedure? (or/c symbol? any/c))]
+                        [extract-variables-for-agent (-> string? hash? hash? environment? hash?)]
+                        [generate-variable-prompt (-> string? hash? hash? string? string?)]
+                        [parse-variable-assignments (-> string? hash?)]
+                        [update-environment-with-variables (-> hash? environment? void?)]
+                        [extract-assignments-from-ast (-> any/c hash?)]
+                        [current-send-prompt-proc
+                         (parameter/c (-> symbol? conversation? #:model any/c string?))]))
 
 ;; ===== Parameters for Testing =====
 
@@ -209,30 +210,94 @@
   (string-append variable-section provides-section initial-input))
 
 ;; @function{parse-variable-assignments}
-;; @description{Parses LLM response to extract variable assignments}
+;; @description{Extracts variable assignments from parsed LLM-MD AST}
 ;; @param[response]{string?} The LLM response
 ;; @returns{hash?} A hash of variable name to value mappings
 (define (parse-variable-assignments response)
-  (define assignment-pattern #rx"\\{\\{@([a-zA-Z_][a-zA-Z0-9_-]*) = ([^}]+)\\}\\}")
-  (define matches (regexp-match* assignment-pattern response #:match-select values))
-  (for/hash ([match matches])
-    (define var-name (string->symbol (second match)))
-    (define var-value-str (string-trim (third match)))
-    ;; Try to parse the value appropriately
-    (define var-value
-      (cond
-        [(string-prefix? var-value-str "\"")
-         ;; String value, remove quotes
-         (substring var-value-str 1 (sub1 (string-length var-value-str)))]
-        ;; Number value
-        [(string->number var-value-str) (string->number var-value-str)]
-        ;; Boolean true
-        [(or (string=? var-value-str "true") (string=? var-value-str "#t")) #t]
-        ;; Boolean false
-        [(or (string=? var-value-str "false") (string=? var-value-str "#f")) #f]
-        ;; Default to string
-        [else var-value-str]))
-    (values var-name var-value)))
+  ;; Parse the response as LLM-MD content
+  (define parsed-content
+    (with-handlers ([exn:fail? (lambda (e)
+                                 (log-info "Failed to parse response as LLM-MD: ~a" (exn-message e))
+                                 '())])
+      (define-values (result start-pos end-pos) (parse-llm-md (open-input-string response)))
+      (log-info "Successfully parsed response, got result: ~a" result)
+      result))
+  
+  ;; Extract assignments from the AST
+  (define assignments (extract-assignments-from-ast parsed-content))
+  (log-info "Variable assignment parsing: found ~a assignments in response" (hash-count assignments))
+  
+  ;; Log each assignment
+  (for ([(var-name var-value) (in-hash assignments)])
+    (log-info "Parsed variable: @~a = ~s" var-name var-value))
+  
+  assignments)
+
+;; @function{extract-assignments-from-ast}
+;; @description{Recursively extracts variable assignments from LLM-MD AST}
+;; @param[ast]{any/c} The AST to search
+;; @returns{hash?} A hash of variable name to value mappings
+(define (extract-assignments-from-ast ast)
+  (define assignments (make-hash))
+  
+  ;; Recursive function to traverse AST
+  (define (traverse node)
+    (cond
+      ;; Handle assignment nodes
+      [(assignment? node)
+       (define var (assignment-variable node))
+       (define value (assignment-value node))
+       (when (variable? var)
+         (define var-name (string->symbol (variable-id var)))
+         (define var-value (extract-value-from-ast value))
+         (hash-set! assignments var-name var-value)
+         (log-debug "Found assignment: @~a = ~s" var-name var-value))]
+      
+      ;; Handle LLM-MD command nodes
+      [(llm-md-command? node)
+       (traverse (llm-md-command-content node))]
+      
+      ;; Handle lists (traverse each element)
+      [(list? node)
+       (for-each traverse node)]
+      
+      ;; Handle other structured nodes by traversing their contents
+      [(agent-message? node)
+       (traverse (agent-message-content node))]
+      
+      ;; Handle llm-md-file nodes
+      [(llm-md-file? node)
+       (for-each traverse (llm-md-file-messages node))]
+      
+      ;; Handle escaped-text nodes by parsing their content as LLM-MD
+      [(escaped-text? node)
+       (define text-content (escaped-text-text node))
+       (log-debug "Processing escaped text content for assignments: ~s" text-content)
+       (with-handlers ([exn:fail? (lambda (e)
+                                    (log-debug "Failed to parse escaped text as LLM-MD: ~a" (exn-message e)))])
+         (define-values (parsed-ast start-pos end-pos) 
+           (parse-llm-md (open-input-string text-content)))
+         (when parsed-ast
+           (traverse parsed-ast)))]
+      
+      ;; Ignore other node types
+      [else (void)]))
+  
+  (traverse ast)
+  assignments)
+
+;; @function{extract-value-from-ast}
+;; @description{Extracts the actual value from an AST value node}
+;; @param[value-node]{any/c} The AST value node
+;; @returns{any/c} The extracted value
+(define (extract-value-from-ast value-node)
+  (cond
+    [(string-text? value-node) (string-text-text value-node)]
+    [(text-content? value-node) (text-content-text value-node)]
+    [(number? value-node) value-node]
+    [(boolean? value-node) value-node]
+    [(string? value-node) value-node]
+    [else (format "~a" value-node)]))  ; Convert to string as fallback
 
 ;; @function{update-environment-with-variables}
 ;; @description{Updates environment with variable assignments}
@@ -331,7 +396,7 @@
          [(agent? agent-ast) (agent-id-name (agent-identifier agent-ast))]
          [(node-reference? agent-ast) (agent-id-name (node-reference-identifier agent-ast))]
          [else "assistant"]))
-         (define agent-config (resolve-agent-specification agent-ast parent-env))
+         (define agent-config (resolve-agent-specification agent-ast loop-env-L))
          (when agent-config
            (hash-set! resolved-agent-configs agent-name agent-config)
            (log-debug "Agent loop: Pre-resolved agent '~a' with model '~a'"

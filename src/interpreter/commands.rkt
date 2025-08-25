@@ -294,6 +294,9 @@
      (define trimmed (string-trim text))
      (or (string->number trimmed) text)]
 
+    [(? string-text? st)
+     (string-text-text st)]
+
     [(? pending-response?) 'pending]
 
     [(? llm-md-command? cmd)

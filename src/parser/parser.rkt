@@ -603,6 +603,7 @@
                   [(TEXT) (text-content $1)]
                   [(PATH) (text-content $1)]
                   [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+                   [(STRING-DELIMITER STRING-DELIMITER) (string-text "")]
                   [(NEWLINE) (newline-content)]
                   [(URI) (text-content $1)]
                   [(VARIABLE-NAME) (text-content (string-append "@" $1))]
@@ -629,7 +630,7 @@
     (escaped-line [(escaped-tokens) (string-join $1 "")])
     (escaped-tokens [(escaped-text-token) (list $1)]
                     [(escaped-tokens escaped-text-token) (append $1 (list $2))])
-    (value [(TEXT) $1] [(STRING-DELIMITER TEXT STRING-DELIMITER) $2] [(VARIABLE-NAME) $1])
+    (value [(TEXT) $1] [(STRING-DELIMITER TEXT STRING-DELIMITER) $2] [(STRING-DELIMITER STRING-DELIMITER) ""] [(VARIABLE-NAME) $1])
     (link [(LINK-START TEXT LINK-END URI RIGHT-PAREN)
            (link $2
                  $4
@@ -675,6 +676,7 @@
     (expression [(PENDING-RESPONSE) (pending-response)]
                 [(TEXT) (text-content $1)]
                 [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+                [(STRING-DELIMITER STRING-DELIMITER) (string-text "")]
                 [(VARIABLE-NAME) (variable $1)]
                 [(llm-md-command) $1])
     (shell-command [(DOLLAR remaining-text) (shell-command #f $2)]

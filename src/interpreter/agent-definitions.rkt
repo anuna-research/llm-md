@@ -215,7 +215,7 @@
 ;; @param[input]{(or/c string? #f) = #f} Optional input string for context
 ;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
 (define (resolve-agent-specification spec env [depth 0] [input #f])
-  (log-debug "Resolving agent specification: ~s (depth ~a) type: ~a"
+  (log-info "Resolving agent specification: ~s (depth ~a) type: ~a"
              spec
              depth
              (cond
@@ -246,16 +246,18 @@
           (resolve-agent-name agent-name env (+ depth 1) input))]
 
        [(node-reference? spec)
-        (let* ([var-name (agent-id-name (node-reference-identifier spec))]
-               ;; Use with-handlers to catch any circular reference errors
-               [var-value
-                (with-handlers ([exn:fail? (lambda (e)
-                                             (log-error "Error looking up variable '@~a': ~a"
-                                                        var-name
-                                                        (exn-message e))
-                                             #f)])
-                  (lookup-variable var-name env))])
-          (if var-value
+       (let* ([var-name (agent-id-name (node-reference-identifier spec))]
+       ;; Use with-handlers to catch any circular reference errors
+       [var-value
+       (with-handlers ([exn:fail? (lambda (e)
+       (log-error "Error looking up variable '@~a': ~a"
+       var-name
+       (exn-message e))
+       #f)])
+       (lookup-variable var-name env))])
+       (log-info "Node reference resolution for '@~a': var-value=~a" var-name var-value)
+       (log-info "Agent contracts in env: ~a" (lookup-variable/default "agent-contracts" env #f))
+           (if var-value
               (begin
                 (log-debug "Resolving agent from variable '@~a' which has value: ~s"
                            var-name
@@ -263,9 +265,35 @@
                 (if (string? var-value)
                     (resolve-agent-name var-value env (+ depth 1) input)
                     (resolve-agent-specification var-value env (+ depth 1) input)))
-              (begin
-                (log-error "Variable '@~a' not found for agent specification." var-name)
-                #f)))]
+              ;; Check if this agent exists in contracts as fallback
+               (let ([agent-contracts (lookup-variable/default "agent-contracts" env (make-hash))])
+                 (define contract (hash-ref agent-contracts (string->symbol var-name) #f))
+              (if contract
+                     (begin
+                       (log-debug "Found contract-defined agent '~a', using file's context model" var-name)
+                       ;; Create default configuration using file's context
+                       (let* ([main-provider-str (lookup-variable/default "llm-provider" env "openai")]
+                              [main-provider (if (string? main-provider-str)
+                                                 (string->symbol main-provider-str)
+                                                 main-provider-str)]
+                              [main-model (lookup-variable/default "llm-model" env 
+                                                                   (get-default-model-for-provider main-provider))]
+                              [base-system-message (lookup-variable/default "system" env "You are a helpful assistant.")]
+                              [agent-description (agent-contract-description contract)]
+                              [enhanced-system-message (if agent-description
+                                                           (string-append base-system-message "\n\n" agent-description)
+                                                           base-system-message)]
+                              [patch-enabled? (lookup-variable/default "patch" env #f)]
+                              [final-system-message (if patch-enabled?
+                                                         (string-append enhanced-system-message "\n\n" patch-mode-directive)
+                                                         enhanced-system-message)])
+                         (hash 'provider main-provider
+                               'model main-model 
+                               'system final-system-message
+                               'parameters (make-hash))))
+                     (begin
+                       (log-error "Variable '@~a' not found for agent specification." var-name)
+                       #f)))))]
 
        [(agent-chain? spec)
         (log-debug "Found nested agent chain as spec: ~s" spec)
@@ -366,6 +394,7 @@
 ;; @returns{(or/c hash? #f)} The resolved configuration or #f if resolution fails
 (define (resolve-agent-name name env depth [input-str #f])
   (log-debug "resolve-agent-name called with name=~a, depth=~a" name depth)
+  (log-debug "Environment has agent-contracts: ~a" (lookup-variable/default "agent-contracts" env #f))
 
   ;; Check for excessive recursion depth (indicates circular references)
   (when (> depth MAX-AGENT-RESOLUTION-DEPTH)
@@ -468,8 +497,35 @@
                final-hash))
            ;; Not a defined agent, check other cases
            (cond
-             ;; Case 3.5: Agent name is a variable in the environment
-             [(lookup-variable name env)
+           ;; Case 3.4: Agent name exists in contracts but not explicitly defined
+           [(let ([agent-contracts (lookup-variable/default "agent-contracts" env (make-hash))])
+                 (log-debug "Checking agent contracts for '~a': found ~a contracts" name (hash-count agent-contracts))
+                 (hash-ref agent-contracts (string->symbol name) #f))
+               =>
+               (lambda (contract)
+                 (log-debug "Found contract-defined agent '~a', using file's context model" name)
+                 ;; Create default configuration using file's context
+                 (let* ([main-provider-str (lookup-variable/default "llm-provider" env "openai")]
+                        [main-provider (if (string? main-provider-str)
+                                           (string->symbol main-provider-str)
+                                           main-provider-str)]
+                        [main-model (lookup-variable/default "llm-model" env 
+                                                             (get-default-model-for-provider main-provider))]
+                        [base-system-message (lookup-variable/default "system" env "You are a helpful assistant.")]
+                        [agent-description (agent-contract-description contract)]
+                        [enhanced-system-message (if agent-description
+                                                     (string-append base-system-message "\n\n" agent-description)
+                                                     base-system-message)]
+                        [patch-enabled? (lookup-variable/default "patch" env #f)]
+                        [final-system-message (if patch-enabled?
+                                                   (string-append enhanced-system-message "\n\n" patch-mode-directive)
+                                                   enhanced-system-message)])
+                   (hash 'provider main-provider
+                         'model main-model 
+                         'system final-system-message
+                         'parameters (make-hash))))]
+              ;; Case 3.5: Agent name is a variable in the environment
+              [(lookup-variable name env)
               =>
               (lambda (var-value)
                 (cond
