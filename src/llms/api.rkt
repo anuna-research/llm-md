@@ -602,7 +602,6 @@
   ;; Calculate environmental cost using Wilkins model
   (define env-cost
     (calculate-environmental-cost model-name input-tokens output-tokens latency-seconds))
-  (define env-formatted (format-environmental-cost env-cost))
 
   (hash 'timestamp
         (current-seconds)
@@ -620,9 +619,7 @@
               'co2_tco2
               (environmental-cost-data-co2-query env-cost)
               'water_l
-              (environmental-cost-data-water-query env-cost)
-              'formatted
-              env-formatted)))
+              (environmental-cost-data-water-query env-cost))))
 
 (module+ test
   (require rackunit)

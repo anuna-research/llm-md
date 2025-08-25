@@ -518,16 +518,8 @@
                    (if (and show-cost? (current-cost-metadata))
                        (format-cost-metadata-comment (current-cost-metadata))
                        "\n"))
-                 (define env-text
-                   (if (and show-cost? (current-cost-metadata))
-                       (let ([env-data (hash-ref (current-cost-metadata) 'environmental #f)])
-                         (if env-data
-                             (format "\n\n*~a*\n" (hash-ref env-data 'formatted))
-                             ""))
-                       ""))
                  (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
-                                pretty-text
-                                env-text))])
+                                pretty-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           (define has-agent-loop?
             (ormap (lambda (msg)
@@ -561,16 +553,8 @@
                    (if (and show-cost? (current-cost-metadata))
                        (format-cost-metadata-comment (current-cost-metadata))
                        "\n"))
-                 (define env-text
-                   (if (and show-cost? (current-cost-metadata))
-                       (let ([env-data (hash-ref (current-cost-metadata) 'environmental #f)])
-                         (if env-data
-                             (format "\n\n*~a*\n" (hash-ref env-data 'formatted))
-                             ""))
-                       ""))
                  (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
-                                pretty-text
-                                env-text))])
+                                pretty-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           ;; by seeing if any role starts with "@" and isn't "assistant"
           (define has-agent-loop?

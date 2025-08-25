@@ -40,8 +40,13 @@
 (provide (struct-out inference-cost-info)
          (struct-out wilkins-inference-model)
          (struct-out environmental-cost-data)
+         (struct-out environmental-cost-totals)
          current-environmental-model
+         current-environmental-totals
          calculate-environmental-cost
+         add-to-environmental-totals
+         reset-environmental-totals
+         get-environmental-totals
          format-environmental-cost)
 
 ;; Constants from the Wilkins model and reference implementation
@@ -72,8 +77,20 @@
 ;; @field water-query Water usage for the query
 (struct environmental-cost-data (kwh-query co2-query water-query) #:transparent)
 
+;; @struct environmental-cost-totals
+;; @description Running totals of environmental costs
+;; @field total-kwh Total energy consumption
+;; @field total-co2 Total carbon emissions
+;; @field total-water Total water usage
+;; @field request-count Number of requests tracked
+(struct environmental-cost-totals (total-kwh total-co2 total-water request-count) #:transparent)
+
 ;; Parameter to hold the current environmental model
 (define current-environmental-model (make-parameter #f))
+
+;; Parameter to hold running environmental totals
+(define current-environmental-totals 
+  (make-parameter (environmental-cost-totals 0.0 0.0 0.0 0)))
 
 ;; Default model parameters based on empirical analysis from literature
 ;; Based on energy consumption patterns from recent AI benchmarking studies
@@ -116,7 +133,23 @@
         "deepseek-r1"
         (wilkins-inference-model 8.5e-6 12.8e-6 4.2e-9)
         "deepseek-v3"
-        (wilkins-inference-model 4.2e-6 6.3e-6 2.1e-9)))
+        (wilkins-inference-model 4.2e-6 6.3e-6 2.1e-9)
+        ;; GPT-5 family - based on University of Rhode Island estimates
+        ;; Source: "18 watt-hours for medium-sized response" (~1000 output + 500 input tokens)
+        ;; Estimated breakdown: 0.0072 Wh/input token, 0.0144 Wh/output token
+        ;; Note: These are estimates/projections, not measured data from OpenAI
+        "gpt-5"
+        (wilkins-inference-model 25.92 51.84 0.052)
+        "urn:llm:openai:gpt-5"
+        (wilkins-inference-model 25.92 51.84 0.052)
+        ;; Claude 4 family - estimates based on "How Hungry is AI?" Claude-3.7 data
+        ;; Source: Claude-3.7 Sonnet measured at 5.518 Wh per 11,500 tokens
+        ;; Sonnet 4 estimated as similar efficiency, Opus 4 estimated ~1.8x higher consumption
+        ;; Note: These are estimates/projections, not measured data from Anthropic
+        "claude-4-sonnet"
+        (wilkins-inference-model 1.9 3.2 0.0032)
+        "claude-4-opus"
+        (wilkins-inference-model 3.5 5.8 0.0058)))
 
 ;; Model-specific environmental parameters based on empirical data
 ;; CO2 intensity (kgCO2/kWh) and water usage (L/kWh) by provider/region
@@ -156,6 +189,16 @@
         (hash 'co2-intensity 0.6 'water-intensity 7.216) ; 1.20 + 6.016
         "deepseek-v3"
         (hash 'co2-intensity 0.6 'water-intensity 7.216)
+        ;; GPT-5 models (OpenAI/Microsoft Azure datacenters)
+        "gpt-5"
+        (hash 'co2-intensity 0.3528 'water-intensity 3.442)
+        "urn:llm:openai:gpt-5"
+        (hash 'co2-intensity 0.3528 'water-intensity 3.442)
+        ;; Claude 4 models (Anthropic/AWS-hosted, US regions)
+        "claude-4-sonnet"
+        (hash 'co2-intensity 0.385 'water-intensity 3.442)
+        "claude-4-opus"
+        (hash 'co2-intensity 0.385 'water-intensity 3.442)
         ;; Local/other models (average global grid)
         "default"
         (hash 'co2-intensity 0.42 'water-intensity 4.0)))
@@ -268,6 +311,41 @@
              (round (* 100 (/ response-duration (* latency-seconds 1000 1000 1000)))))
 
   (environmental-cost-data kwh-consumed co2-emissions water-usage))
+
+;; @function add-to-environmental-totals
+;; @description Adds environmental cost to running totals
+;; @param env-cost [environmental-cost-data?] Environmental cost to add
+;; @return [environmental-cost-totals?] Updated totals
+(define/contract (add-to-environmental-totals env-cost)
+  (-> environmental-cost-data? environmental-cost-totals?)
+  (match-define (environmental-cost-data kwh co2 water) env-cost)
+  (match-define (environmental-cost-totals total-kwh total-co2 total-water count) 
+                (current-environmental-totals))
+  
+  (define new-totals 
+    (environmental-cost-totals (+ total-kwh kwh)
+                              (+ total-co2 co2)
+                              (+ total-water water)
+                              (+ count 1)))
+  
+  (current-environmental-totals new-totals)
+  new-totals)
+
+;; @function reset-environmental-totals
+;; @description Resets environmental totals to zero
+;; @return [environmental-cost-totals?] Reset totals
+(define/contract (reset-environmental-totals)
+  (-> environmental-cost-totals?)
+  (define reset-totals (environmental-cost-totals 0.0 0.0 0.0 0))
+  (current-environmental-totals reset-totals)
+  reset-totals)
+
+;; @function get-environmental-totals
+;; @description Gets current environmental totals
+;; @return [environmental-cost-totals?] Current totals
+(define/contract (get-environmental-totals)
+  (-> environmental-cost-totals?)
+  (current-environmental-totals))
 
 ;; Unit conversion helpers (adapted from llm-lang/llm-lib/llm/cost-base.rkt - MIT License)
 ;; GPT-written function from the original codebase
@@ -383,4 +461,28 @@
     (define deepseek-params (get-environmental-parameters "deepseek-r1"))
     (define claude-params (get-environmental-parameters "claude-3-5-sonnet-20241022"))
     (check-equal? (hash-ref deepseek-params 'co2-intensity) 0.6) ; Higher for China
-    (check-equal? (hash-ref claude-params 'co2-intensity) 0.385))) ; Lower for AWS
+    (check-equal? (hash-ref claude-params 'co2-intensity) 0.385)) ; Lower for AWS
+
+  (test-case "Environmental totals tracking"
+    ;; Reset totals first
+    (define initial-totals (reset-environmental-totals))
+    (check-equal? (environmental-cost-totals-request-count initial-totals) 0)
+    (check-equal? (environmental-cost-totals-total-kwh initial-totals) 0.0)
+    
+    ;; Add some costs
+    (define cost1 (environmental-cost-data 0.001 0.0005 2.5))
+    (define cost2 (environmental-cost-data 0.002 0.001 3.0))
+    
+    (define totals1 (add-to-environmental-totals cost1))
+    (check-equal? (environmental-cost-totals-request-count totals1) 1)
+    (check-= (environmental-cost-totals-total-kwh totals1) 0.001 1e-6)
+    
+    (define totals2 (add-to-environmental-totals cost2))
+    (check-equal? (environmental-cost-totals-request-count totals2) 2)
+    (check-= (environmental-cost-totals-total-kwh totals2) 0.003 1e-6)
+    (check-= (environmental-cost-totals-total-co2 totals2) 0.0015 1e-6)
+    (check-= (environmental-cost-totals-total-water totals2) 5.5 1e-6)
+    
+    ;; Test getter
+    (define current-totals (get-environmental-totals))
+    (check-equal? totals2 current-totals)))
