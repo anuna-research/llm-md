@@ -193,7 +193,7 @@
   (let loop ()
     (define bytes-read (read-bytes-avail! buffer in))
 
-    (when (positive? bytes-read)
+    (when (and (real? bytes-read) (positive? bytes-read))
       (define chunk (bytes->string/utf-8 (subbytes buffer 0 bytes-read)))
       (define lines (string-split chunk "\n"))
 

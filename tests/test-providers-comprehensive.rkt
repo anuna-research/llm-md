@@ -339,7 +339,231 @@
       (check-exn exn:fail? (λ () (parse-fn (hash 'choices '())))) ; empty choices
 
       (check-exn exn:fail? (λ () (parse-fn (hash 'choices (list (hash)))))) ; missing message
-      )))
+      )
+
+    ;; Test Anthropic response parsing extensively
+    (test-case "anthropic response parsing comprehensive"
+      (define config (get-provider-config 'anthropic))
+      (define parse-fn (provider-config-parse-response-fn config))
+
+      ;; Test simple text response
+      (define simple-response
+        (hash 'content (list (hash 'type "text" 'text "Hello world"))))
+      (check-equal? (parse-fn simple-response) "Hello world")
+
+      ;; Test response with thinking content
+      (define thinking-response
+        (hash 'content
+              (list (hash 'type "thinking" 'thinking "Let me think about this...")
+                    (hash 'type "text" 'text "Here's my response"))))
+      (define thinking-result (parse-fn thinking-response))
+      (check-true (string-contains? thinking-result "thinking"))
+      (check-true (string-contains? thinking-result "Let me think about this..."))
+      (check-true (string-contains? thinking-result "Here's my response"))
+
+      ;; Test legacy completion format
+      (define legacy-response (hash 'completion "Legacy response"))
+      (check-equal? (parse-fn legacy-response) "Legacy response")
+
+      ;; Test malformed anthropic response
+      (define bad-response (hash 'unknown "field"))
+      (check-true (string? (parse-fn bad-response))) ; Should return pretty-formatted version
+      )
+
+    ;; Test all provider configurations exist
+    (test-case "all providers have complete configurations"
+      (define all-providers
+        '(openai azure-openai anthropic google cohere mistral together
+          perplexity nomic ai21 stability deepinfra ollama lemonfox-ai
+          moonshot siliconflow deepbricks voyage novita))
+
+      (for ([provider all-providers])
+        (check-not-exn (λ () (get-provider-config provider))
+                       (format "Provider ~a should have config" provider))
+        (define config (get-provider-config provider))
+        (check-true (string? (provider-config-endpoint config)))
+        (check-true (string? (provider-config-api-key-env config)))
+        (check-true (procedure? (provider-config-headers-fn config)))
+        (check-true (procedure? (provider-config-format-request-fn config)))
+        (check-true (procedure? (provider-config-parse-response-fn config)))))
+
+    ;; Test Azure OpenAI environment-dependent configuration
+    (test-case "azure openai configuration with environment variables"
+      (define config (get-provider-config 'azure-openai))
+      (check-true (string-contains? (provider-config-endpoint config) "openai.azure.com"))
+      (check-equal? (provider-config-api-key-env config) "AZURE_OPENAI_API_KEY"))
+
+    ;; Test image processing in OpenAI format
+    (test-case "openai image content processing"
+      (define config (get-provider-config 'openai))
+      (define format-fn (provider-config-format-request-fn config))
+
+      ;; Test with base64 image
+      (define image-msg
+        (hash 'role "user"
+              'content (list "What's in this image?"
+                            '(image ((url "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))))))
+      
+      (define request (format-fn (list image-msg) "You are helpful" "gpt-4"))
+      (check-true (hash? request))
+      (define messages (hash-ref request 'messages))
+      (check-true (> (length messages) 1))
+      
+      ;; Find the user message and check it has image content
+      (define user-msg (findf (λ (msg) (equal? (hash-ref msg 'role) "user")) messages))
+      (check-true (hash? user-msg))
+      (define content (hash-ref user-msg 'content))
+      (check-true (list? content)))
+
+    ;; Test Anthropic image processing
+    (test-case "anthropic image content processing"
+      (define config (get-provider-config 'anthropic))
+      (define format-fn (provider-config-format-request-fn config))
+
+      ;; Test with base64 image data URL
+      (define image-msg
+        (hash 'role "user"
+              'content (list "Describe this image:"
+                            '(image ((url "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD"))))))
+      
+      (define request (format-fn (list image-msg) "You are helpful" "claude-3-opus-20240229"))
+      (check-true (hash? request))
+      (check-true (hash-has-key? request 'messages))
+      (define messages (hash-ref request 'messages))
+      (check-true (> (length messages) 0)))
+
+    ;; Test different provider response formats
+    (test-case "provider-specific response formats"
+      ;; Test Google's response format
+      (define google-config (get-provider-config 'google))
+      (define google-parse (provider-config-parse-response-fn google-config))
+      (define google-response
+        (hash 'candidates
+              (list (hash 'content
+                         (hash 'parts (list (hash 'text "Google response")))))))
+      (check-equal? (google-parse google-response) (list (hash 'text "Google response")))
+
+      ;; Test Cohere's response format
+      (define cohere-config (get-provider-config 'cohere))
+      (define cohere-parse (provider-config-parse-response-fn cohere-config))
+      (define cohere-response (hash 'text "Cohere response"))
+      (check-equal? (cohere-parse cohere-response) "Cohere response")
+
+      ;; Test Together's response format  
+      (define together-config (get-provider-config 'together))
+      (define together-parse (provider-config-parse-response-fn together-config))
+      (define together-response
+        (hash 'choices (list (hash 'message (hash 'content "Together response")))))
+      (check-equal? (together-parse together-response) "Together response"))
+
+    ;; Test all provider request formatting
+    (test-case "provider request formatting validation"
+      (define test-messages (list (hash 'role "user" 'content "Hello")))
+      (define system-msg "You are helpful")
+      (define test-model "test-model")
+
+      (for ([provider '(openai anthropic google cohere mistral together
+                        perplexity nomic ai21 stability deepinfra ollama
+                        lemonfox-ai moonshot siliconflow deepbricks voyage novita)])
+        (define config (get-provider-config provider))
+        (define format-fn (provider-config-format-request-fn config))
+        (check-not-exn (λ () (format-fn test-messages system-msg test-model))
+                       (format "Provider ~a request formatting should work" provider))
+        (define request (format-fn test-messages system-msg test-model))
+        (check-true (hash? request))))
+
+    ;; Test provider streaming support
+    (test-case "provider streaming support validation"
+      (define streaming-providers
+        '(openai azure-openai anthropic google cohere mistral together
+          perplexity ai21 deepinfra ollama lemonfox-ai moonshot deepbricks voyage novita))
+      
+      (for ([provider streaming-providers])
+        (define config (get-provider-config provider))
+        (check-true (provider-config-supports-streaming? config)
+                    (format "Provider ~a should support streaming" provider)))
+
+      ;; Test non-streaming providers
+      (for ([provider '(nomic stability siliconflow)])
+        (define config (get-provider-config provider))
+        (check-false (provider-config-supports-streaming? config)
+                     (format "Provider ~a should not support streaming" provider))))
+
+    ;; Test token counting functions for all providers
+    (test-case "token counting across all providers"
+      (define test-texts '("" "Hello" "This is a longer text with more tokens"))
+      
+      (for ([provider '(openai anthropic google cohere mistral)])
+        (define config (get-provider-config provider))
+        (define token-counter (provider-config-token-counter config))
+        
+        (check-equal? (token-counter "") 0)
+        (check-true (> (token-counter "Hello") 0))
+        (check-true (> (token-counter "This is a longer text with more tokens")
+                       (token-counter "Hello")))))
+
+    ;; Test provider capability validation
+    (test-case "provider capabilities comprehensive check"
+      ;; Vision capabilities - check if feature exists in list
+      (define vision-providers '(openai anthropic google stability siliconflow))
+      (for ([provider vision-providers])
+        (define features (get-provider-features provider))
+        (check-true (if (member 'vision features) #t #f)
+                    (format "Provider ~a should have vision capability, got features: ~a" provider features)))
+
+      ;; Embedding capabilities  
+      (check-true (if (member 'embedding (get-provider-features 'openai)) #t #f))
+      (check-true (if (member 'embedding (get-provider-features 'nomic)) #t #f))
+      
+      ;; Function calling capabilities
+      (check-true (if (member 'function-calling (get-provider-features 'openai)) #t #f))
+      (check-true (if (member 'function-calling (get-provider-features 'azure-openai)) #t #f)))
+
+    ;; Test edge cases in model validation
+    (test-case "comprehensive model validation"
+      ;; Test with various model formats
+      (check-false (valid-model? 'openai ""))
+      (check-false (valid-model? 'openai "   ")) ; whitespace
+      (check-false (valid-model? 'openai "UPPERCASE-MODEL"))
+      
+      ;; Test with very long model names
+      (define long-model (make-string 1000 #\a))
+      (check-false (valid-model? 'openai long-model))
+      
+      ;; Test with special characters
+      (check-false (valid-model? 'openai "model-with-@-symbol"))
+      (check-false (valid-model? 'openai "model/with/slashes")))
+
+    ;; Test provider configuration immutability
+    (test-case "provider configuration consistency"
+      (define config1 (get-provider-config 'openai))
+      (define config2 (get-provider-config 'openai))
+      
+      ;; Configs should be structurally equal
+      (check-equal? (provider-config-endpoint config1)
+                    (provider-config-endpoint config2))
+      (check-equal? (provider-config-api-key-env config1)
+                    (provider-config-api-key-env config2)))
+
+    ;; Test complex message scenarios
+    (test-case "complex message handling scenarios"
+      (define config (get-provider-config 'openai))
+      (define format-fn (provider-config-format-request-fn config))
+      
+      ;; Test with mixed content types
+      (define complex-messages
+        (list (hash 'role "user" 'content "Start")
+              (hash 'role "assistant" 'content "Response")
+              (hash 'role "user" 'content (list "Text and " '(image ((url "test.jpg")))))))
+      
+      (check-not-exn (λ () (format-fn complex-messages "System" "gpt-4")))
+      
+      ;; Test with number content (edge case)
+      (define numeric-messages
+        (list (hash 'role "user" 'content 42)
+              (hash 'role "assistant" 'content '(1 2 3))))
+      
+      (check-not-exn (λ () (format-fn numeric-messages "System" "gpt-4"))))))
 
 ;; Run the comprehensive tests
 (run-tests providers-comprehensive-tests)

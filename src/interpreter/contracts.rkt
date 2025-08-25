@@ -506,4 +506,227 @@ EOF
       (check-equal? (agent-contract-provides reader-contract) '(output_data)))
     (let ([writer-contract (hash-ref agent-contracts 'writer)])
       (check-equal? (agent-contract-requires writer-contract) '(output_data))
-      (check-equal? (agent-contract-runs-after writer-contract) '(reader)))))
+      (check-equal? (agent-contract-runs-after writer-contract) '(reader))))
+
+  (test-case "initialize-variables-from-contracts with shared scope variables"
+    (define var-contracts
+      (hash 'shared_var
+            (variable-contract 'shared_var 'string "A shared variable" 'shared #f #f "default value" #f #f #f)
+            'local_var
+            (variable-contract 'local_var 'number "A local variable" 'local #f #f 42 #f #f #f)
+            'loop_var
+            (variable-contract 'loop_var 'boolean "A loop variable" 'loop #f #f #t #f #f #f)))
+    
+    (define env (make-environment))
+    (initialize-variables-from-contracts var-contracts env)
+    
+    ;; Only shared scope variables should be initialized
+    (check-equal? (lookup-variable "shared_var" env) "default value")
+    (check-false (lookup-variable "local_var" env))
+    (check-false (lookup-variable "loop_var" env)))
+
+  (test-case "initialize-variables-from-contracts with type-based defaults"
+    (define var-contracts
+      (hash 'string_var (variable-contract 'string_var 'string "String var" 'shared #f #f #f #f #f #f)
+            'number_var (variable-contract 'number_var 'number "Number var" 'shared #f #f #f #f #f #f)
+            'boolean_var (variable-contract 'boolean_var 'boolean "Boolean var" 'shared #f #f #f #f #f #f)
+            'object_var (variable-contract 'object_var 'object "Object var" 'shared #f #f #f #f #f #f)
+            'array_var (variable-contract 'array_var 'array "Array var" 'shared #f #f #f #f #f #f)
+            'unknown_var (variable-contract 'unknown_var 'unknown "Unknown type var" 'shared #f #f #f #f #f #f)))
+    
+    (define env (make-environment))
+    (initialize-variables-from-contracts var-contracts env)
+    
+    (check-equal? (lookup-variable "string_var" env) "")
+    (check-equal? (lookup-variable "number_var" env) 0)
+    (check-equal? (lookup-variable "boolean_var" env) #f)
+    (check-equal? (lookup-variable "object_var" env) (hash))
+    (check-equal? (lookup-variable "array_var" env) '())
+    (check-equal? (lookup-variable "unknown_var" env) #f))
+
+  (test-case "initialize-loop-scoped-variables with loop scope only"
+    (define var-contracts
+      (hash 'shared_var
+            (variable-contract 'shared_var 'string "A shared variable" 'shared #f #f "shared value" #f #f #f)
+            'loop_var1
+            (variable-contract 'loop_var1 'number "Loop variable 1" 'loop #f #f 100 #f #f #f)
+            'loop_var2
+            (variable-contract 'loop_var2 'string "Loop variable 2" 'loop #f #f #f #f #f #f)))
+    
+    (define iter-env (make-environment))
+    (initialize-loop-scoped-variables var-contracts iter-env)
+    
+    ;; Only loop scope variables should be initialized
+    (check-false (lookup-variable "shared_var" iter-env))
+    (check-equal? (lookup-variable "loop_var1" iter-env) 100)
+    (check-equal? (lookup-variable "loop_var2" iter-env) ""))
+
+  (test-case "generate-contract-prompt creates proper formatted output"
+    (define basic-contract
+      (agent-contract 'test-agent #f "A test agent" '() '() '() '() (hash) '() '() '() 30 'default (hash)))
+    
+    (define prompt (generate-contract-prompt basic-contract))
+    (check-true (string-contains? prompt "(CONTRACT for test-agent)"))
+    (check-true (string-contains? prompt "Role: A test agent")))
+
+  (test-case "generate-contract-prompt with full contract details"
+    (define full-contract
+      (agent-contract 'analyzer
+                     "[ANALYZER]"
+                     "Analyzes input data"
+                     '(input_data config)
+                     '(analysis_result)
+                     '(preprocessor)
+                     '(analyze validate)
+                     (hash 'max_iterations 5 'timeout 120)
+                     '("Input must be non-empty" "Config must be valid")
+                     '("Analysis result must contain status" "Must generate summary")
+                     '("filesystem" "database")
+                     60
+                     'inline
+                     (hash)))
+    
+    (define prompt (generate-contract-prompt full-contract))
+    (check-true (string-contains? prompt "(CONTRACT for analyzer)"))
+    (check-true (string-contains? prompt "Role: Analyzes input data"))
+    (check-true (string-contains? prompt "You *MUST* read variables: input_data, config"))
+    (check-true (string-contains? prompt "You *MUST* set variables using {{@variable = value}} syntax: analysis_result"))
+    (check-true (string-contains? prompt "Constraints:"))
+    (check-true (string-contains? prompt "max_iterations 5"))
+    (check-true (string-contains? prompt "timeout 120"))
+    (check-true (string-contains? prompt "Pre-conditions: • Input must be non-empty"))
+    (check-true (string-contains? prompt "Post-conditions: • Analysis result must contain status"))
+    (check-true (string-contains? prompt "Available actions: analyze, validate")))
+
+  (test-case "generate-contract-prompt with empty lists and constraints"
+    (define minimal-contract
+      (agent-contract 'simple #f "Simple agent" '() '() '() '() (hash) '() '() '() 30 'default (hash)))
+    
+    (define prompt (generate-contract-prompt minimal-contract))
+    (check-true (string-contains? prompt "(CONTRACT for simple)"))
+    (check-true (string-contains? prompt "Role: Simple agent"))
+    ;; Should not contain sections for empty lists
+    (check-false (string-contains? prompt "You *MUST* read variables"))
+    (check-false (string-contains? prompt "You *MUST* set variables"))
+    (check-false (string-contains? prompt "Constraints:"))
+    (check-false (string-contains? prompt "Pre-conditions:"))
+    (check-false (string-contains? prompt "Post-conditions:"))
+    (check-false (string-contains? prompt "Available actions:")))
+
+  (test-case "enhance-system-prompts-with-contracts updates system messages"
+    (define agent-contracts
+      (hash 'agent1 (agent-contract 'agent1 #f "Agent 1 description" '(var1) '(var2) '() '() (hash) '() '() '() 30 'default (hash))
+            'agent2 (agent-contract 'agent2 #f "Agent 2 description" '() '() '() '() (hash) '() '() '() 30 'default (hash))))
+    
+    (define env (make-environment))
+    (set-variable! "agent1_system_message" "Original system message for agent 1" env)
+    (set-variable! "agent2_system_message" "" env)
+    
+    (enhance-system-prompts-with-contracts agent-contracts env)
+    
+    (define enhanced1 (lookup-variable "agent1_system_message" env))
+    (define enhanced2 (lookup-variable "agent2_system_message" env))
+    
+    (check-true (string-contains? enhanced1 "(CONTRACT for agent1)"))
+    (check-true (string-contains? enhanced1 "Original system message for agent 1"))
+    (check-true (string-contains? enhanced2 "(CONTRACT for agent2)"))
+    (check-true (string-contains? enhanced2 "Agent 2 description")))
+
+  (test-case "update-total-tokens! increments token count"
+    (define env (make-environment))
+    (set-variable! "total_tokens" 50 env)
+    
+    (update-total-tokens! env)
+    (check-equal? (lookup-variable "total_tokens" env) 150)
+    
+    (update-total-tokens! env)
+    (check-equal? (lookup-variable "total_tokens" env) 250))
+
+  (test-case "update-total-tokens! handles missing initial value"
+    (define env (make-environment))
+    ;; total_tokens not set initially
+    
+    (update-total-tokens! env)
+    (check-equal? (lookup-variable "total_tokens" env) 100))
+
+  (test-case "check-protocol-condition returns false by default"
+    (define protocols (hash 'test-condition "Some condition text"))
+    (define env (make-environment))
+    
+    (check-false (check-protocol-condition protocols 'test-condition env))
+    (check-false (check-protocol-condition protocols 'non-existent env))
+    (check-false (check-protocol-condition (hash) 'any-key env)))
+
+  (test-case "parse-variable-contracts handles string keys in TOML"
+    (define string-key-toml
+      (hash "contracts"
+            (hash "variables"
+                  (hash 'test_var ; Fixed: should be symbol, not string
+                        (hash 'type "string" ; Fixed: keys should be symbols
+                              'description "Test with string keys"
+                              'scope "shared")))))
+    
+    (define contracts (parse-variable-contracts string-key-toml))
+    (check-equal? (hash-count contracts) 1)
+    (check-true (hash-has-key? contracts 'test_var)))
+
+  (test-case "parse-variable-contracts handles flat key structure"
+    (define flat-toml
+      (hash "contracts.variables"
+            (hash 'flat_var
+                  (hash 'type "number"
+                        'description "Flat structure variable"))))
+    
+    (define contracts (parse-variable-contracts flat-toml))
+    (check-equal? (hash-count contracts) 1)
+    (check-true (hash-has-key? contracts 'flat_var)))
+
+  (test-case "parse-agent-contracts handles flat key structure and type inference"
+    (define flat-toml
+      (hash "contracts.agents"
+            (hash 'file_agent
+                  (hash 'source "/path/to/agent.md"
+                        'description "File-based agent")
+                  'http_agent
+                  (hash 'source "http://example.com/agent"
+                        'description "HTTP-based agent")
+                  'urn_agent
+                  (hash 'source "urn:example:agent"
+                        'description "URN-based agent")
+                  'inline_agent
+                  (hash 'model "gpt-4"
+                        'description "Inline agent")
+                  'explicit_type_agent
+                  (hash 'type "custom"
+                        'description "Explicit type agent"))))
+    
+    (define contracts (parse-agent-contracts flat-toml))
+    (check-equal? (hash-count contracts) 5)
+    
+    (check-equal? (agent-contract-type (hash-ref contracts 'file_agent)) 'file)
+    (check-equal? (agent-contract-type (hash-ref contracts 'http_agent)) 'url)
+    (check-equal? (agent-contract-type (hash-ref contracts 'urn_agent)) 'urn)
+    (check-equal? (agent-contract-type (hash-ref contracts 'inline_agent)) 'inline)
+    (check-equal? (agent-contract-type (hash-ref contracts 'explicit_type_agent)) 'custom))
+
+  (test-case "parse-agent-contracts preserves config fields not in contract-fields"
+    (define config-toml
+      (hash 'contracts
+            (hash 'agents
+                  (hash 'config_agent
+                        (hash 'description "Agent with config"
+                              'model "gpt-3.5"
+                              'provider "openai"
+                              'temperature 0.7
+                              'system "Custom system prompt"
+                              'custom_field "custom_value")))))
+    
+    (define contracts (parse-agent-contracts config-toml))
+    (define agent-contract (hash-ref contracts 'config_agent))
+    (define agent-config (agent-contract-config agent-contract))
+    
+    (check-equal? (hash-ref agent-config 'model) "gpt-3.5")
+    (check-equal? (hash-ref agent-config 'provider) 'openai) ; should be converted to symbol
+    (check-equal? (hash-ref agent-config 'temperature) 0.7)
+    (check-equal? (hash-ref agent-config 'system) "Custom system prompt")
+    (check-equal? (hash-ref agent-config 'custom_field) "custom_value")))

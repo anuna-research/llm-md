@@ -1688,4 +1688,226 @@
     (define result
       (parse-user-message-content "Text with ~a and ~s format specifiers should not cause errors."))
     (check-true (list? result) "Should parse without format string errors")
-    (check-true (> (length result) 0) "Should contain parsed content")))
+    (check-true (> (length result) 0) "Should contain parsed content"))
+
+  ;; Test error handling in parse-llm-md
+  (test-case "Handle malformed TOML in context messages"
+    (define input "### context >>>\n[invalid toml content\n### user >>> assistant\nHello")
+    (check-exn exn:fail? (lambda () (parse-llm-md (open-input-string input)))))
+
+  ;; Test patch parsing functions
+  (test-case "Parse patches from content with multiple patches"
+    (define content "##### Create: test.txt\n```\nhello world\n```\n\n##### Update: test2.txt\n```\nmodified content\n```")
+    (define patches (extract-patches-from-content content))
+    (check-equal? (length patches) 2)
+    (check-equal? (hash-ref (first patches) 'type) "Create")
+    (check-equal? (hash-ref (second patches) 'type) "Update"))
+
+  ;; Test patch parsing with patch IDs
+  (test-case "Parse patches with existing patch IDs"
+    (define content "<!-- patch-id: existing-123 -->\n##### Update: test.txt\n```\ncontent\n```")
+    (define patches (extract-patches-from-content content))
+    (check-equal? (length patches) 1)
+    (check-equal? (hash-ref (first patches) 'id) "existing-123")
+    (check-true (hash-ref (first patches) 'existing-id?)))
+
+  ;; Test simple text content parsing
+  (test-case "Parse simple text content"
+    (define input "Hello world")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (check-true (text-content? (first result))))
+
+  ;; Test variable references
+  (test-case "Parse variable references"
+    (define input "@variable_name")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (check-true (text-content? (first result))))
+
+  ;; Test link parsing
+  (test-case "Parse simple links"
+    (define input "[example](http://example.com)")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (check-true (link? (first result))))
+
+  ;; Test basic variable assignment
+  (test-case "Parse variable assignments"
+    (define input "{{@var = \"hello\"}}")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (define cmd (llm-md-command-content (first result)))
+    (check-true (assignment? cmd)))
+
+  ;; Test shell commands
+  (test-case "Parse shell commands"
+    (define input "{{$ echo hello}}")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (define cmd (llm-md-command-content (first result)))
+    (check-true (shell-command? cmd)))
+
+  ;; Test return statements
+  (test-case "Parse return statements"
+    (define input "{{@return success}}")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (define cmd (llm-md-command-content (first result)))
+    (check-true (return-statement? cmd)))
+
+  ;; Test eval commands with simple text
+  (test-case "Parse eval commands"
+    (define input "{{eval! hello}}")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (define cmd (llm-md-command-content (first result)))
+    (check-true (eval-command? cmd)))
+
+  ;; Test message splitting with edge cases
+  (test-case "Split messages with no headers"
+    (define input "Just plain text with no headers")
+    (define msgs (split-into-messages (open-input-string input)))
+    (check-equal? (length msgs) 1)
+    (check-equal? (car (first msgs)) "")  ; Empty header
+    (check-equal? (cdr (first msgs)) input))  ; Full content
+
+  ;; Test position tracking in backticks
+  (test-case "Handle nested backticks correctly"
+    (define input "### user >>> agent\nSome ```code with ### fake``` and more ```### also fake```")
+    (define msgs (split-into-messages (open-input-string input)))
+    (check-equal? (length msgs) 1)  ; Should be treated as one message
+    (check-true (string-contains? (cdr (first msgs)) "fake")))
+
+  ;; Test error handling in message parsing
+  (test-case "Handle empty agent chain messages"
+    (define input "### user >>> \nSome content")
+    (define-values (result start-pos end-pos) (parse-llm-md (open-input-string input)))
+    (check-true (llm-md-file? result)))
+
+  ;; Test complex agent chain structures
+  (test-case "Parse complex nested agent chains"
+    (define chain-str "researcher >>> (analyst >>=  (reviewer =>> critic)) >>> summarizer")
+    (define chain (parse-agent-chain chain-str))
+    (check-true (agent-chain? chain))
+    (check-true (>= (length (agent-chain-elements chain)) 3)))
+
+  ;; Test loop chains with contracts
+  (test-case "Parse agent loops with implicit contracts"
+    (define chain-str "@validator !>> @checker")
+    (define chain (parse-agent-chain chain-str))
+    (check-true (agent-chain? chain))
+    (define loop-elem (first (agent-chain-elements chain)))
+    (check-true (agent-loop-chain? (agent-element-agent loop-elem))))
+
+  ;; Test link parsing edge cases
+  (test-case "Parse links with titles and various formats"
+    (define input "[link text](https://example.com \"tooltip\")") 
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (check-true (link? (first result)))
+    (check-equal? (link-text (first result)) "link text")
+    (check-equal? (link-url (first result)) "https://example.com")
+    (check-equal? (link-title (first result)) "tooltip"))
+
+  ;; Test empty link parsing
+  (test-case "Parse empty links"
+    (define input "[](https://example.com)")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (check-true (link? (first result)))
+    (check-equal? (link-text (first result)) ""))
+
+  ;; Test image parsing with variables
+  (test-case "Parse images with variable sources"
+    (define input "![alt text](@image_var)")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (check-true (image? (first result)))
+    (check-true (variable? (image-url (first result)))))
+
+  ;; Test string parsing with delimiters
+  (test-case "Parse quoted strings correctly"
+    (define input "\"hello world\"")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (check-true (string-text? (first result)))
+    (check-equal? (string-text-text (first result)) "hello world"))
+
+  ;; Test variable operations
+  (test-case "Parse variable operations"
+    (define input "{{@var append hello}}")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (define cmd (llm-md-command-content (first result)))
+    (check-true (variable-operation? cmd)))
+
+  ;; Test simple escaped text parsing
+  (test-case "Parse escaped text blocks"
+    (define input "```\nsome code here\n```")
+    (define result (parse-user-message-content input))
+    (check-equal? (length result) 1)
+    (check-true (escaped-text? (first result)))
+    (check-true (string-contains? (escaped-text-text (first result)) "some code here")))
+
+  ;; Test patch parsing with different content types
+  (test-case "Parse patches with various content formats"
+    (define content "##### Create: test.py\npython\nprint('hello')\n")
+    (define patches (extract-patches-from-content content))
+    (check-equal? (length patches) 1)
+    (check-equal? (hash-ref (first patches) 'contents) "print('hello')"))
+
+  (test-case "Parse patches with diff content"
+    (define content "##### Update: test.txt\ndiff\n-old line\n+new line\n")
+    (define patches (extract-patches-from-content content))
+    (check-equal? (length patches) 1)
+    (check-equal? (hash-ref (first patches) 'contents) "-old line\n+new line"))
+
+  ;; Test error cases in enhanced tool parsing
+  (test-case "Handle invalid tool specifications"
+    (check-exn exn:fail? (lambda () (parse-single-enhanced-tool-command "@invalid" "args"))))
+
+  ;; Test tool flag parsing
+  (test-case "Parse tool flags correctly"
+    (define args '("arg1" "--flag1=value1" "--flag2" "arg2"))
+    (define result (separate-args-and-flags args))
+    (check-equal? (first result) '("arg1" "arg2"))  ; args
+    (define flags (second result))
+    (check-equal? (hash-ref flags 'flag1) "value1")
+    (check-equal? (hash-ref flags 'flag2) #t))
+
+  ;; Test edge cases in patch ID generation
+  (test-case "Generate patch IDs correctly"
+    (define patch-id (generate-patch-id "test-conversation.md" 1))
+    (check-equal? patch-id "test-conversation-patch-1"))
+
+  ;; Test unknown message type handling
+  (test-case "Handle unknown message types"
+    (define input "### unknown-type >>> agent\nContent here")
+    (define-values (result start-pos end-pos) (parse-llm-md (open-input-string input)))
+    (check-true (llm-md-file? result))
+    (define msgs (llm-md-file-messages result))
+    (check-equal? (length msgs) 1)
+    (check-true (agent-message? (first msgs))))  ; Should default to agent message
+
+  ;; Test case-insensitive context parsing
+  (test-case "Parse context messages with different cases"
+    (define input "### context >>>\ntitle = \"Test\"\n### user >>> agent\nHello")
+    (define-values (result start-pos end-pos) (parse-llm-md (open-input-string input)))
+    (define msgs (llm-md-file-messages result))
+    (check-true (context-message? (first msgs))))
+
+  ;; Test file position tracking
+  (test-case "Track file positions correctly"
+    (define input "### user >>> agent\nSimple message")
+    (define-values (result start-pos end-pos) (parse-llm-md (open-input-string input)))
+    (check-true (exact-nonnegative-integer? start-pos))
+    (check-true (exact-nonnegative-integer? end-pos))
+    (check-true (>= end-pos start-pos)))
+
+  ;; Test handling of whitespace in agent chains
+  (test-case "Handle whitespace in agent chain parsing"
+    (define chain-str "  user   >>>   assistant   ")
+    (define chain (parse-agent-chain chain-str))
+    (check-true (agent-chain? chain))
+    (check-equal? (length (agent-chain-elements chain)) 2)))
