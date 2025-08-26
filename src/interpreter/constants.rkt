@@ -152,19 +152,30 @@ Get comprehensive help:
 
 ## Using Tools
 
-All tools follow the pattern: {{result_variable = @tool:operation $ "arguments" --flags}}
+**In agent loops, use deferred execution with eval!:**
+{{ eval! result_variable = @tool:operation $ "arguments" --flags }}
 
-Common examples:
-{{content = @file:read $ "README.md"}}
-{{results = @search:text $ "TODO" --type=racket}}
-{{user_input = @prompt:text $ "Enter your name:"}}
-{{confirmed = @prompt:confirm $ "Continue processing?"}}
+Tool discovery examples:
+{{ eval! tools = @tools:list $ }}
+{{ eval! dev_tools = @tools:by-category $ "development" }}
+{{ eval! file_help = @tools:describe $ "file" --examples }}
+{{ eval! usage = @tools:usage $ "file:read" }}
+{{ eval! help = @tools:help $ }}
+
+Tool usage examples:
+{{ eval! content = @file:read $ "README.md" }}
+{{ eval! results = @search:text $ "TODO" --type=racket }}
+{{ eval! user_input = @prompt:text $ "Enter your name:" }}
+{{ eval! confirmed = @prompt:confirm $ "Continue processing?" }}
 
 ## Best Practice
 
-Always discover available tools first, then get usage examples:
-{{tools = @tools:list $}}
-{{file_help = @tools:describe $ "file" --examples}}
+In agent loops, always queue tool discovery commands first:
+{{ eval! available_tools = @tools:list $ }}
+{{ eval! tool_docs = @tools:describe $ "file" --examples }}
+
+Then use discovered tools:
+{{ eval! file_content = @file:read $ "target.txt" }}
 
 The tool system is self-documenting. Use @tools:help $ when you need guidance.
 EOF

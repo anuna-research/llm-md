@@ -410,6 +410,12 @@
      (log-debug "Resolving 'user' agent as pass-through (depth ~a)" depth)
      #f]
 
+    ;; Case 0.5: "eval" agent (and "eval!") are special built-in agents.
+    ;; Returning #f will cause execute-agent-element to handle them specially.
+    [(or (string=? name "eval") (string=? name "eval!"))
+     (log-debug "Resolving '~a' agent as special built-in (depth ~a)" name depth)
+     #f]
+
     ;; Case 1: spec is "assistant" or empty string (default agent from main context)
     [(or (string=? name "") (string=? name "assistant"))
      (log-debug "Resolving to default 'assistant' agent (depth ~a)" depth)
