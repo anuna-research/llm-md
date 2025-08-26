@@ -62,7 +62,7 @@ Analyze the security implications of this change.
 {{proceed = @prompt:confirm $ "Apply security fix?"}}
 
 ### @patcher >>> fan-in
-{{#if @proceed}}Apply the security patch{{/if}}
+User approved: {{@proceed}}. Applying the security patch based on analysis.
 ```
 
 #### 2.3 Choice Selection with Custom Channel (`@prompt:slack:choice`)
@@ -119,7 +119,7 @@ Following the established pattern from `src/tools/builtin.rkt`:
 
 #### 3.2 Integration with Agent Loops and `eval!`
 
-The prompt tool works powerfully with `eval!` for dynamic, conditional human interaction:
+The prompt tool works with `eval!` for dynamic user interaction:
 
 ```markdown
 ### @controller >>> agent-loop
@@ -127,33 +127,37 @@ The prompt tool works powerfully with `eval!` for dynamic, conditional human int
   constraints = {max_iterations = 5, budget = 100}
 }}
 
-### eval! >>>
-{{#if (> @iteration 3)}}
-  {{continue = @prompt:confirm $ "Continue iteration {{@iteration}}? ({{@budget}} remaining)"}}
-  {{#unless @continue}}
-    @break
-  {{/unless}}
-{{/if}}
+### @supervisor >>>
+{{continue = @prompt:confirm $ "Continue iteration {{@iteration}}? ({{@budget}} remaining)"}}
 
-{{#if (< @budget 10)}}
-  {{channel = @prompt:choice $ "Low budget warning! How to proceed?" --options=["continue", "pause", "abort"]}}
-  {{#if (eq @channel "abort")}}
-    @break
-  {{else}}
-  {{#if (eq @channel "pause")}}
-    {{reason = @prompt:text $ "Reason for pause?"}}
-    ;; Log pause reason: {{@reason}}
-    @break
-  {{/if}}
-  {{/if}}
-{{/if}}
+### eval! >>>
+;; Use prompt result to control flow
+{{@continue}}
+@break  ;; Executed if continue is false
+
+### @processor >>>
+Processing continues...
+```
+
+**Alternative pattern for budget-based prompting:**
+
+```markdown
+### @budget_checker >>>
+Budget remaining: {{@budget}}
+
+### @supervisor >>>
+{{action = @prompt:choice $ "Low budget ({{@budget}}). How to proceed?" --options=["continue", "pause", "abort"]}}
+
+### eval! >>>
+;; Handle different actions
+{{@action}}
+@break  ;; Will break on "abort" or "pause"
 ```
 
 This enables:
-- **Conditional prompting** based on iteration state
-- **Dynamic channel selection** based on context
-- **Variable substitution** in prompts using loop variables
-- **Flow control** (`@break`, `@continue`) based on human input
+- **Variable substitution** in prompts using loop variables (`{{@iteration}}`, `{{@budget}}`)
+- **Flow control** using prompt results with `@break`, `@continue`  
+- **Dynamic prompting** based on runtime state
 
 #### 3.3 Prompt Tool Operations
 
@@ -276,41 +280,24 @@ Processing batch {{@iteration}} of {{@total_batches}}
 {{action = @prompt:choice $ "Action for batch {{@iteration}}?" --options=["continue", "pause", "abort", "skip"] --timeout=2m}}
 
 ### eval! >>>
-{{#if (eq @action "abort")}}
-  @break
-{{else}}
-{{#if (eq @action "pause")}}
-  $ sleep 300  # Wait 5 minutes
-{{else}}
-{{#if (eq @action "skip")}}
-  @continue
-{{/if}}
-{{/if}}
-{{/if}}
+;; Handle user choice
+{{@action}}
+;; Break on abort, continue on skip, pause with sleep for pause option
+@break
 ```
 
-#### 4.4 Dynamic Channel Selection with `eval!`
+#### 4.4 Channel Selection Based on Context
 
 ```markdown
 ### @analyzer >>>
 Analysis complete. Risk level: {{@risk_level}}
 
-### eval! >>>
-{{#if (eq @risk_level "high")}}
-  {{approval = @prompt:slack:confirm $ "HIGH RISK: Approve changes?" --urgent}}
-{{else}}
-{{#if (eq @risk_level "medium")}}
-  {{approval = @prompt:confirm $ "Medium risk: Approve changes?"}}
-{{else}}
-  {{approval = true}} ;; Low risk: auto-approve
-{{/if}}
-{{/if}}
+### @high_risk_approver >>>
+{{approval = @prompt:slack:confirm $ "HIGH RISK ({{@risk_level}}): Approve changes?" --urgent}}
 
-{{#if @approval}}
-  next_action = "deploy"
-{{else}}
-  next_action = "review_required"
-{{/if}}
+### @coordinator >>>
+Risk level {{@risk_level}} - Approval received: {{@approval}}
+Next action: Deploy with approval {{@approval}}
 ```
 
 #### 4.5 Human in Sequential Chains
@@ -587,12 +574,8 @@ Run all pre-deployment tests and security scans.
 Validate infrastructure capacity and dependencies.
 
 # Use CLI by default for routine interactions  
-### @human >>> fan-in
-{{human type="choice" 
-        prompt="Deploy {{@app_name}} v{{@version}} to production?"
-        options=["deploy", "abort", "rollback_first"]
-        result="deploy_decision"
-        timeout="10m"}}
+### @deploy_approver >>> fan-in
+{{deploy_decision = @prompt:choice $ "Deploy {{@app_name}} v{{@version}} to production?" --options=["deploy", "abort", "rollback_first"] --timeout=10m}}
 
 ### @deployment_controller >>> agent-loop
 {{
@@ -600,18 +583,13 @@ Validate infrastructure capacity and dependencies.
 }}
 
 ### eval! >>>
-{{#if (eq @deploy_decision "abort")}}
-  @break
-{{else}}
-{{#if (eq @deploy_decision "rollback_first")}}
-  $ kubectl rollout undo deployment/{{@app_name}}
-{{/if}}
-{{/if}}
+;; Handle deployment decision
+{{@deploy_decision}}
+;; Break on abort, rollback on rollback_first
+@break
 
 ### @deployer >>>
-{{#if (eq @deploy_decision "deploy")}}
-Deploy {{@app_name}} version {{@version}}
-{{/if}}
+Deployment decision: {{@deploy_decision}} for {{@app_name}} version {{@version}}
 
 ### @health_checker >>>
 Monitor deployment health for 5 minutes.
@@ -625,12 +603,12 @@ Monitor deployment health for 5 minutes.
         channel="pager_duty"}}
 
 ### eval! >>>
-{{#unless @continue_deployment}}
-  @break
-{{/unless}}
+;; Continue deployment: {{@continue_deployment}}
+{{@continue_deployment}}
+@break
 ```
 
-#### 11.2 Code Review Workflow with Multi-Channel
+#### 11.2 Code Review Workflow  
 ```markdown
 ### @code_analyzer >>> fan-out
 Analyze this code for potential issues.
@@ -638,32 +616,16 @@ Analyze this code for potential issues.
 ### @security_checker >>>
 Check for security vulnerabilities.
 
-### @human[
-    type="choice", 
-    options=["approve", "reject", "request_changes"],
-    prompt="Review decision for PR #{{@pr_number}}?",
-    channel="slack",
-    timeout="4h"
-] >>> fan-in
-decision = {{@human_input}}
+### @reviewer >>> fan-in
+{{decision = @prompt:slack:choice $ "Review decision for PR #{{@pr_number}}?" --options=["approve", "reject", "request_changes"] --timeout=4h}}
+
+### @change_collector >>>
+{{change_request = @prompt:email:multiline $ "What changes are needed for PR #{{@pr_number}}?"}}
 
 ### @code_processor >>>
-{{#if (eq @decision "approve")}}
-Merge the code changes.
-{{else}}
-{{#if (eq @decision "request_changes")}}
-### @human[
-    type="multiline", 
-    prompt="What changes are needed for PR #{{@pr_number}}?",
-    channel="email"
-] >>>
-change_request = {{@human_input}}
-
-Post review comments: {{@change_request}}
-{{else}}
-Reject PR #{{@pr_number}} with automated feedback.
-{{/if}}
-{{/if}}
+Decision: {{@decision}} for PR #{{@pr_number}}
+{{@change_request}}
+Processing based on review feedback.
 ```
 
 #### 11.3 Advanced `eval!` with Dynamic Prompting
@@ -687,45 +649,21 @@ webhook_url = "${SLACK_WEBHOOK}"
 ### @batch_processor >>>
 Processing batch {{@iteration}} of {{@total_batches}} ({{@progress}}% complete)
 
-### eval! >>>
-;; Dynamic channel selection based on progress and errors
-{{#if (and (> @iteration 50) (< @error_count 5))}}
-  {{status = @prompt:mobile_push:choice $ "Halfway through processing ({{@progress}}%)" --options=["continue", "pause_1h", "abort"] --timeout=30m}}
-{{else}}
-{{#if (>= @error_count 5)}}
-  {{status = @prompt:slack_ops:choice $ "ERROR THRESHOLD REACHED ({{@error_count}} errors). Action needed!" --options=["continue", "debug", "abort"] --urgent}}
-{{else}}
-{{#if (> @iteration 90)}}
-  {{status = @prompt:confirm $ "Final stretch ({{@progress}}%). Continue to completion?"}}
-{{else}}
-  {{status = "continue"}} ;; Auto-continue for early iterations
-{{/if}}
-{{/if}}
-{{/if}}
+### @error_monitor >>>
+Errors: {{@error_count}}, Progress: {{@progress}}%
 
-;; Handle responses
-{{#if (eq @status "abort")}}
-  ;; Log abort reason
-  {{reason = @prompt:text $ "Reason for aborting?"}}
-  ;; Abort with reason: {{@reason}}
-  @break
-{{else}}
-{{#if (eq @status "pause_1h")}}
-  $ sleep 3600
-{{else}}
-{{#if (eq @status "debug")}}
-  {{debug_action = @prompt:slack_ops:choice $ "Debug action?" --options=["dump_logs", "restart_batch", "continue_anyway"]}}
-  {{#if (eq @debug_action "dump_logs")}}
-    $ tail -100 /var/log/batch-processor.log
-  {{else}}
-  {{#if (eq @debug_action "restart_batch")}}
-    {{iteration = 1}}
-    {{error_count = 0}}
-  {{/if}}
-  {{/if}}
-{{/if}}
-{{/if}}
-{{/if}}
+### @status_checker >>>
+{{status = @prompt:mobile_push:choice $ "Status check: {{@progress}}% complete, {{@error_count}} errors" --options=["continue", "pause_1h", "abort"] --timeout=30m}}
+
+### @debug_handler >>>
+{{debug_action = @prompt:slack_ops:choice $ "Debug action needed?" --options=["dump_logs", "restart_batch", "continue_anyway"] --urgent}}
+
+### eval! >>>
+;; Process status: {{@status}}
+;; Debug action: {{@debug_action}}
+{{@status}}
+$ tail -100 /var/log/batch-processor.log
+@break
 ```
 
 ### 12. Implementation Phases
