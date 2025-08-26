@@ -24,6 +24,7 @@
          "planner.rkt"
          "http-client.rkt"
          "installer.rkt"
+         "prompt.rkt"
          "../parser/ast.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -315,6 +316,47 @@
   (define tool-name (first args))
   (update-tool tool-name env))
 
+;; Prompt operation wrappers
+(define (prompt-text-wrapper args flags env)
+  (unless (>= (length args) 1)
+    (error 'prompt-text "Missing prompt message"))
+  (define prompt-msg (substitute-variables (first args) env))
+  (define timeout (hash-ref flags 'timeout 300))
+  (define pattern (hash-ref flags 'pattern #f))
+  (prompt-for-text prompt-msg #:timeout timeout #:pattern pattern))
+
+(define (prompt-confirm-wrapper args flags env)
+  (unless (>= (length args) 1)
+    (error 'prompt-confirm "Missing prompt message"))
+  (define prompt-msg (substitute-variables (first args) env))
+  (define timeout (hash-ref flags 'timeout 300))
+  (prompt-for-confirmation prompt-msg #:timeout timeout))
+
+(define (prompt-choice-wrapper args flags env)
+  (unless (>= (length args) 1)
+    (error 'prompt-choice "Missing prompt message"))
+  (unless (hash-has-key? flags 'options)
+    (error 'prompt-choice "Missing --options flag"))
+  (define prompt-msg (substitute-variables (first args) env))
+  (define options (hash-ref flags 'options))
+  (define timeout (hash-ref flags 'timeout 300))
+  (prompt-for-choice prompt-msg options #:timeout timeout))
+
+(define (prompt-multiline-wrapper args flags env)
+  (unless (>= (length args) 1)
+    (error 'prompt-multiline "Missing prompt message"))
+  (define prompt-msg (substitute-variables (first args) env))
+  (define timeout (hash-ref flags 'timeout 300))
+  (prompt-for-multiline prompt-msg #:timeout timeout))
+
+(define (prompt-file-wrapper args flags env)
+  (unless (>= (length args) 1)
+    (error 'prompt-file "Missing prompt message"))
+  (define prompt-msg (substitute-variables (first args) env))
+  (define timeout (hash-ref flags 'timeout 300))
+  (define must-exist? (hash-ref flags 'must-exist #t))
+  (prompt-for-file prompt-msg #:timeout timeout #:must-exist? must-exist?))
+
 ;; @function{register-builtin-tools!}
 ;; @description{Register all built-in tools with the registry}
 ;; @returns{void?} Registers file, search, shell, extract, and diagnostics tools
@@ -397,7 +439,20 @@
   (set-tool-effects! "planner" '(read-fs))
   (mark-tool-safe-mode-compatible! "planner" #t) ; Planning is safe
 
-  (log-info "Registered built-in tools: file, search, shell, extract, diagnostics, planner"))
+  ;; Prompt operations
+  (register-tool! "prompt"
+                  (hash 'text prompt-text-wrapper
+                        'confirm prompt-confirm-wrapper
+                        'choice prompt-choice-wrapper
+                        'multiline prompt-multiline-wrapper
+                        'file prompt-file-wrapper)
+                  #:version "1.0.0")
+
+  ;; Register prompt tool effects and metadata
+  (set-tool-effects! "prompt" '(interact-user))
+  (mark-tool-safe-mode-compatible! "prompt" #f) ; User interaction not safe in restricted mode
+
+  (log-info "Registered built-in tools: file, search, shell, extract, diagnostics, planner, prompt"))
 ;; HTTP operations
 (register-tool! "http"
                 (hash 'get
@@ -432,7 +487,7 @@
 (set-tool-effects! "pkg" '(read-fs write-fs net-out exec-shell))
 (mark-tool-safe-mode-compatible! "pkg" #f) ; Package management is not safe
 
-(log-info "Registered built-in tools: file, search, shell, extract, diagnostics, http, pkg")
+(log-info "Registered built-in tools: file, search, shell, extract, diagnostics, planner, prompt, http, pkg")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Tests
@@ -481,4 +536,5 @@
     (check-true (tool-exists? "shell"))
     (check-true (tool-exists? "extract"))
     (check-true (tool-exists? "diagnostics"))
-    (check-true (tool-exists? "planner"))))
+    (check-true (tool-exists? "planner"))
+    (check-true (tool-exists? "prompt"))))
