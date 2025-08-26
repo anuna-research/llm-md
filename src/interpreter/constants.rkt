@@ -8,7 +8,10 @@
 
 ;; String containing instructions for the LLM on how to format code patches
 ;; in a standardized way that can be parsed and applied by the system.
-(provide (contract-out [patch-mode-directive string?]))
+;; String containing instructions for the LLM on how to discover and use tools
+;; through the introspection system.
+(provide (contract-out [patch-mode-directive string?]
+                      [tool-introspection-directive string?]))
 
 ;; Patch mode directive for LLM.
 ;; This multi-paragraph instruction guides the LLM on how to properly format
@@ -116,4 +119,53 @@ Important notes for UPDATE patches:
 - When changing multiple separate locations in the same file, you can create multiple patches
 - The system uses fuzzy matching, so minor whitespace differences in context lines are tolerated
 EOF
-  )
+)
+
+;; Tool introspection directive for LLM agents.
+;; This instruction guides agents on how to discover available tools and save results to variables.
+(define tool-introspection-directive
+  #<<EOF
+You have access to a comprehensive tool system. Use the @tools introspection system to discover and learn about available tools.
+
+## Tool Discovery Commands
+
+Discover what tools are available:
+{{available_tools = @tools:list $}}
+{{tools_by_category = @tools:list $ --category="file-system"}}
+{{tools_with_versions = @tools:list $ --versions}}
+
+Get detailed documentation about specific tools:
+{{tool_info = @tools:describe $ "file"}}
+{{detailed_info = @tools:describe $ "search" --examples}}
+
+Get usage examples for specific operations:
+{{usage = @tools:usage $ "file:read"}}
+{{search_usage = @tools:usage $ "search:text"}}
+
+Find tools by capability:
+{{dev_tools = @tools:by-category $ "development"}}
+{{file_tools = @tools:by-effect $ "read-fs"}}
+{{compatibility = @tools:compatible $ "file:read" "search:text"}}
+
+Get comprehensive help:
+{{help = @tools:help $}}
+
+## Using Tools
+
+All tools follow the pattern: {{result_variable = @tool:operation $ "arguments" --flags}}
+
+Common examples:
+{{content = @file:read $ "README.md"}}
+{{results = @search:text $ "TODO" --type=racket}}
+{{user_input = @prompt:text $ "Enter your name:"}}
+{{confirmed = @prompt:confirm $ "Continue processing?"}}
+
+## Best Practice
+
+Always discover available tools first, then get usage examples:
+{{tools = @tools:list $}}
+{{file_help = @tools:describe $ "file" --examples}}
+
+The tool system is self-documenting. Use @tools:help $ when you need guidance.
+EOF
+   )

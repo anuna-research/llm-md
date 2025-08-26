@@ -14,7 +14,8 @@
          racket/string
          "types.rkt"
          "environment.rkt"
-         "../logging.rkt")
+         "../logging.rkt"
+         "constants.rkt")
 
 (provide (contract-out [parse-variable-contracts (-> hash? hash?)]
                        [parse-agent-contracts (-> hash? hash?)]
@@ -183,13 +184,16 @@
       (set-variable! (string-append agent-id "_system_message") new-system-msg env))))
 
 ;; @function{generate-contract-prompt}
-;; @description{Generates a contract-based prompt snippet}
+;; @description{Generates a contract-based prompt snippet with tool introspection guidance}
 ;; @param[contract]{agent-contract?} The agent contract
-;; @returns{string?} A formatted contract prompt
+;; @returns{string?} A formatted contract prompt with tool usage instructions
 (define (generate-contract-prompt contract)
   (string-append
+   ;; Contract header and role
    (format "(CONTRACT for ~a)\n" (agent-contract-name contract))
    (format "Role: ~a\n" (agent-contract-description contract))
+   
+   ;; Variable requirements
    (if (null? (agent-contract-requires contract))
        ""
        (format "You *MUST* read variables: ~a\n"
@@ -198,6 +202,8 @@
        ""
        (format "You *MUST* set variables using {{@variable = value}} syntax: ~a\n"
                (string-join (map symbol->string (agent-contract-provides contract)) ", ")))
+   
+   ;; Constraints and conditions
    (let ([constraints (agent-contract-constraints contract)])
      (if (or (not constraints) (hash-empty? constraints))
          ""
@@ -220,7 +226,10 @@
    (if (null? (agent-contract-actions contract))
        ""
        (format "Available actions: ~a\n"
-               (string-join (map symbol->string (agent-contract-actions contract)) ", ")))))
+               (string-join (map symbol->string (agent-contract-actions contract)) ", ")))
+   
+   ;; Add tool introspection guidance
+   "\n" tool-introspection-directive "\n"))
 
 ;; @function{update-total-tokens!}
 ;; @description{Updates the total_tokens counter in the environment}
