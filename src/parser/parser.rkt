@@ -670,7 +670,10 @@
                      [(comment) $1]
                      [(VARIABLE-NAME) (variable $1)]
                      [(TEXT) (text-content $1)])
-    (assignment [(VARIABLE-NAME EQUALS expression) (assignment (variable $1) '= $3)])
+    (assignment [(VARIABLE-NAME EQUALS expression) (assignment (variable $1) '= $3)]
+                 [(VARIABLE-NAME EQUALS LEFT-PAREN remaining-text) (assignment (variable $1) '= (text-content (string-append "(" $4)))]
+                 [(VARIABLE-NAME EQUALS LEFT-PAREN TEXT RIGHT-PAREN) (assignment (variable $1) '= (text-content (string-append "(" $4 ")")))]
+                 [(VARIABLE-NAME EQUALS NEWLINE remaining-text) (assignment (variable $1) '= (text-content $4))])
     (variable-operation [(VARIABLE-NAME expression) (variable-operation $1 $2)])
     (eval-command [(EVAL-KEYWORD expression) (eval-command $2)])
     (expression [(PENDING-RESPONSE) (pending-response)]
@@ -689,7 +692,7 @@
                    [(TEXT DOLLAR remaining-text) (parse-tool-or-shell $1 $3)]
                    [(TEXT DOLLAR) (parse-tool-or-shell $1 "")])
     (remaining-text [(escaped-text-token) $1]
-                    [(remaining-text escaped-text-token) (string-append $1 $2)])
+    [(remaining-text escaped-text-token) (string-append $1 $2)])
     (escaped-text-token [(TEXT) $1]
                         [(NEWLINE) "\n"]
                         ;; Within escaped text, treat all tokens as literal text
@@ -715,7 +718,6 @@
                         [(FAN-IN) "=>>"]
                         [(AGENT-LOOP) "!>>"]
                         [(COMMAND-START) "{{"]
-                        [(COMMAND-END) "}}"]
                         [(FORCE-MODIFIER) "!!"]
                         [(PENDING-RESPONSE) "??"]
                         [(COMMENT-START) ";;"]

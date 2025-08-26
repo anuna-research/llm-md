@@ -171,10 +171,12 @@
                  [relative-path-with-prefix (token-PATH lexeme)]
                  [absolute-path (token-PATH lexeme)]
                  [simple-path-with-slash (token-PATH lexeme)]
+                 ;; --- Newline handling ---
+                 [newline-char (token-NEWLINE)]
                  ;; --- Fallback for Text (LOWER PRECEDENCE) ---
                  [(:+ (:- identifier-char)) (token-TEXT lexeme)]
-                 [safe-text (token-TEXT lexeme)]
-                 [any-char (token-TEXT lexeme)]))
+                  [safe-text (token-TEXT lexeme)]
+                  [any-char (token-TEXT lexeme)]))
 
 ;; Map tokens back to their original text representation
 (define (token->text tok)
@@ -365,68 +367,68 @@
            "### user >>> Assistant \n ;; This is a comment\n```escaped text```"
            'expected-types
            '(MESSAGE-DELIMITER TEXT
-                               SEQUENTIAL-FLOW
-                               TEXT
-                               TEXT
-                               COMMENT-START
-                               TEXT
-                               TEXT
-                               ESCAPED-TEXT
-                               TEXT
-                               ESCAPED-TEXT)
+           SEQUENTIAL-FLOW
+           TEXT
+           NEWLINE
+           COMMENT-START
+           TEXT
+           NEWLINE
+           ESCAPED-TEXT
+           TEXT
+           ESCAPED-TEXT)
            'expected-values
-           '(#f "user " #f " Assistant " "\n" #f " This is a comment" "\n" #f "escaped text" #f))
+           '(#f "user " #f " Assistant " #f #f " This is a comment" #f #f "escaped text" #f))
      (hash 'description
            "Lex agent message content as text"
            'input
            "### Assistant >>> User \n ;; This is a comment\n```escaped text```"
            'expected-types
            '(MESSAGE-DELIMITER TEXT
-                               SEQUENTIAL-FLOW
-                               TEXT
-                               TEXT
-                               COMMENT-START
-                               TEXT
-                               TEXT
-                               ESCAPED-TEXT
-                               TEXT
-                               ESCAPED-TEXT)
+           SEQUENTIAL-FLOW
+           TEXT
+           NEWLINE
+           COMMENT-START
+           TEXT
+           NEWLINE
+           ESCAPED-TEXT
+           TEXT
+           ESCAPED-TEXT)
            'expected-values
-           '(#f "Assistant " #f " User " "\n" #f " This is a comment" "\n" #f "escaped text" #f))
+           '(#f "Assistant " #f " User " #f #f " This is a comment" #f #f "escaped text" #f))
      (hash 'description
            "Mixed Content"
            'input
            "### User >>> Assistant\nHello, how are you?\n{{@name = \"Alice\"}}\n"
            'expected-types
            '(MESSAGE-DELIMITER TEXT
-                               SEQUENTIAL-FLOW
-                               TEXT
-                               TEXT
-                               TEXT
-                               TEXT
-                               COMMAND-START
-                               VARIABLE-NAME
-                               EQUALS
-                               STRING-DELIMITER
-                               TEXT
-                               STRING-DELIMITER
-                               COMMAND-END
-                               TEXT)
+           SEQUENTIAL-FLOW
+           TEXT
+           NEWLINE
+           TEXT
+           NEWLINE
+           COMMAND-START
+           VARIABLE-NAME
+           EQUALS
+           STRING-DELIMITER
+           TEXT
+           STRING-DELIMITER
+           COMMAND-END
+           NEWLINE)
            'expected-values
            '(#f "User "
-                #f
-                " Assistant"
-                "\n"
-                "Hello, how are you?"
-                "\n"
-                #f
-                "name"
-                #f
-                #f
-                "Alice"
-                #f
-                #f
-                "\n"))))
+           #f
+           " Assistant"
+           #f
+           "Hello, how are you?"
+           #f
+           #f
+           "name"
+           #f
+           #f
+           "Alice"
+           #f
+           #f
+           #f))))
 
   (define (make-lexer-test-case test-case-data)
     (test-case (hash-ref test-case-data 'description)

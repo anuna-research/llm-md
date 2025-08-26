@@ -202,13 +202,13 @@
          (check-equal? (length (llm-md-file-messages result)) 1))
        
        (test-case "content with only whitespace"
-         (define input "### user >>> assistant\n   \n\t  \n  ")
-         (define port (open-input-string input))
-         (define-values (result s e) (parse-llm-md port))
-         (define msg (car (llm-md-file-messages result)))
-         (check-pred agent-message? msg)
-         (define content (agent-message-content msg))
-         (check-true (ormap text-content? content)))
+       (define input "### user >>> assistant\n   \n\t  \n  ")
+       (define port (open-input-string input))
+       (define-values (result s e) (parse-llm-md port))
+       (define msg (car (llm-md-file-messages result)))
+       (check-pred agent-message? msg)
+       (define content (agent-message-content msg))
+       (check-true (ormap (lambda (item) (or (text-content? item) (newline-content? item))) content)))
 
        (test-case "agent chain with fan-out and fan-in"
          (define input "### user >>= assistant =>> critic\nHello")

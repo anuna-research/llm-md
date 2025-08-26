@@ -25,7 +25,6 @@ max-iterations = 2
 Please implement a function that calculates the factorial of a number using proper Racket idiom
 
 
-
 ### @programmer >>>
 
 {{@code =
@@ -33,13 +32,10 @@ Please implement a function that calculates the factorial of a number using prop
 
 (require racket/contract)
 
-(provide
-  (contract-out
-    [factorial (-> exact-nonnegative-integer? exact-integer?)]))
+(provide factorial)
 
-;; factorial : exact-nonnegative-integer? -> exact-integer?
-;; Tail-iterative via for/fold; uses bignums automatically.
-(define (factorial n)
+(define/contract (factorial n)
+  (-> exact-nonnegative-integer? exact-integer?)
   (for/fold ([acc 1])
             ([i (in-range 2 (add1 n))])
     (* acc i)))
@@ -52,91 +48,49 @@ Please implement a function that calculates the factorial of a number using prop
 (check-equal? (factorial 1) 1)
 (check-equal? (factorial 5) 120)
 (check-equal? (factorial 10) 3628800)
+(check-equal? (factorial 20) 2432902008176640000)
 
-(check-exn exn:fail:contract? (λ () (factorial -1)))
-(check-exn exn:fail:contract? (λ () (factorial 3.5)))
+(check-exn exn:fail:contract? (lambda () (factorial -1)))
+(check-exn exn:fail:contract? (lambda () (factorial 3.5)))
 }}
 
 ### @reviewer >>>
 
-{{@feedback = "I didn’t receive any code in @code or any tests in @tests, so I can’t perform a concrete review yet. Please paste your Racket source into @code and your tests into @tests, and include:
-- Racket version (e.g., 8.12)
-- Any external packages (with versions)
-- The intended behavior and constraints
-- Known edge cases you want covered
+{{@feedback = "Overall: Correct and idiomatic. The iterative for/fold implementation is clear, handles 0 and 1 correctly (empty range leaves acc at 1), and works with arbitrary-precision integers. The contract prevents negatives and non-integers as your tests expect.
 
-Meanwhile, here’s a concise Racket review checklist you can use before resubmitting.
+Suggested improvements:
+- Contract precision: factorial always returns a positive exact integer for n ≥ 0. You can tighten the range to exact-positive-integer? instead of exact-integer?. For the input, natural-number/c is a common alias for exact-nonnegative-integer?.
+- Attach contracts at the module boundary: Prefer provide (contract-out ...) over define/contract so internal calls (if you add helpers later) aren’t wrapped by contracts, reducing overhead and keeping internals free of contract checks. For a small module it’s not critical, but it’s the usual best practice.
+- Style/whitespace: Add a space after define/contract and use conventional indentation for readability.
 
-Correctness and API
-- Start with a #lang line (#lang racket or #lang typed/racket).
-- Prefer contracts (provide/contract or contract-out) for public functions, or use Typed Racket with explicit types.
-- Validate inputs at the boundary (contracts or guards); fail fast with informative messages.
-- Use equal? for structural equality, = for numbers, string=? for strings; avoid eq? unless identity is intended.
-- Handle edge cases: empty lists, zero/negative sizes, Unicode strings, large inputs, and error paths.
-- For recursion, ensure tail position where appropriate; prefer for/fold, for/list over manual recursion when clearer.
-
-Style and idioms
-- Use hyphen-case names (process-items, max-value).
-- Prefer immutable data; use set! and mutable structs only when justified.
-- Use struct with #:transparent for data types you’ll inspect or test; add predicates automatically.
-- Prefer cond over nested if; use match for branching on data shapes.
-- Keep functions small and single-purpose; extract helpers rather than long let blocks.
-- Keep provide lists minimal and ordered; group private helpers below or in a submodule.
-
-Performance and safety
-- Avoid building lists with repeated append in loops; use cons + reverse or for/fold.
-- Avoid string-append in large loops; prefer string-join or write to a string port.
-- Don’t call length in a loop to control iteration; iterate directly over the sequence.
-- Use vectors/bytes when you need O(1) indexing; hashes for maps; consider immutable versions by default.
-
-Testing
-- Use rackunit; organize tests in a separate file or a module+ test submodule.
-- Cover happy path, edge cases, error cases (check-exn with a predicate).
-- If performance matters, add “large input” tests and property/pseudorandom tests (e.g., rackcheck if available).
-
-Example scaffolds you can adapt
-
-1) Single file with test submodule:
+Refactored version (same behavior, tighter contract, boundary-only contract, improved formatting):
 #lang racket
+(require racket/contract)
+
 (provide
   (contract-out
-    [greet (-> string? string?)]))
+    [factorial (-> natural-number/c exact-positive-integer?)]))
 
-(define (greet name)
-  (string-append \"Hello, \" name))
+(define (factorial n)
+  (for/fold ([acc 1])
+            ([i (in-range 2 (add1 n))])
+    (* acc i)))
 
-(module+ test
-  (require rackunit)
-  (define tests
-    (test-suite
-      \"greet\"
-      (check-equal? (greet \"World\") \"Hello, World\")
-      (check-true (string-prefix? (greet \"A\") \"Hello,\"))))
-  (run-tests tests))
-
-2) Separate tests (put in @tests), importing @code module:
-#lang racket
-(require rackunit \"main.rkt\")
-(define tests
-  (test-suite
-    \"main\"
-    (check-equal? (greet \"World\") \"Hello, World\")
-    (check-exn exn:fail? (λ () (greet #f)))))
-(run-tests tests)
-
-When you provide your code and tests, I’ll give specific line-by-line feedback on correctness, style, contracts/types, edge cases, and test coverage."}}
+Notes:
+- If you keep define/contract, write (define/contract (factorial n) ...) with a space, and consider using (-> natural-number/c exact-positive-integer?)."}}
 
 ### @programmer >>>
 
 {{@code =
-(require racket/contract)
+;; Factorial function implemented in idiomatic Racket with a contract.
+(require racket/base
+         racket/contract)
 
 (define/contract (factorial n)
-  (-> exact-nonnegative-integer? exact-nonnegative-integer?)
-  (let loop ([k n] [acc 1])
-    (if (zero? k)
-        acc
-        (loop (sub1 k) (* acc k)))))
+  (-> exact-nonnegative-integer? exact-integer?)
+  (for/fold ([acc 1])
+            ([i (in-range 2 (add1 n))])
+    (* acc i)))
 }}
 
 {{@tests =
@@ -146,66 +100,41 @@ When you provide your code and tests, I’ll give specific line-by-line feedback
 (check-equal? (factorial 1) 1)
 (check-equal? (factorial 5) 120)
 (check-equal? (factorial 10) 3628800)
+(check-equal? (factorial 20) 2432902008176640000)
+
 (check-exn exn:fail:contract? (lambda () (factorial -1)))
+(check-exn exn:fail:contract? (lambda () (factorial 3.5)))
 }}
 
 ### @reviewer >>>
 
-{{@feedback = "I don’t see any code or tests to review (@code and @tests are empty). Please paste your Racket source and any tests so I can give a targeted review.
+{{@feedback = "Overall: Correct, idiomatic, and well-tested. The for/fold with in-range 2 (add1 n) handles 0 and 1 correctly, contracts are appropriate, and the rackunit tests cover key cases including contract violations.
 
-To get the most useful feedback, include:
-- The complete module (start with `#lang racket` or `#lang typed/racket`)
-- Public API (what should be provided/exported) and intended behavior
-- Representative tests (normal cases, edge cases, error cases)
-- Any performance/complexity constraints or data sizes
+Style and formatting:
+- Add a space after define/contract and prefer consistent indentation for readability. For example:
+  (define/contract
+    (factorial n)
+    (-> exact-nonnegative-integer? exact-integer?)
+    (for/fold ([acc 1])
+              ([i (in-range 2 (add1 n))])
+      (* acc i)))
+- Your require form is fine; keeping racket/base and racket/contract separate is clear.
 
-Helpful structure:
-- Source:
-  #lang racket
-  (provide ... or provide/contract ...)
-  ; brief module overview comment
-  ; implementation
-- Tests (prefer a test submodule inside the same file):
-  (module+ test
-    (require rackunit)
-    (check-equal? ... ...)
-    (check-exn ... ...))
+Contracts:
+- exact-nonnegative-integer? → exact-integer? is a good, tight contract for factorial.
+- If this code will be part of a library, consider moving the contract to the module boundary via provide/contract or contract-out with a plain define. That enforces contracts for clients while avoiding extra wrapping on intra-module calls. define/contract is still acceptable, especially for a standalone module.
 
-Racket review checklist I’ll use:
-- Correctness
-  - Clear invariants; handles edge cases (empty lists, negatives, large inputs, Unicode, NaN/inf if numeric)
-  - Proper equality predicate (equal? vs eqv? vs eq?) for your data
-  - Avoid partial functions (e.g., car/cdr on empty). Use contracts or checks.
-  - Robust error signaling (raise-argument-error, raise-user-error) with useful messages
-- API and Contracts
-  - provide/contract for untyped modules or Typed Racket boundaries
-  - Predicate names end with ?, mutators with !
-  - Clear, minimal public surface
-- Idiomatic style
-  - Use hyphen-separated lower-case names (e.g., sum-list)
-  - Prefer cond over nested if; andmap/ormap over manual loops where apt
-  - Favor pure functions; avoid global state and set! unless necessary
-  - Prefer immutable data; use vectors/hash tables only when needed
-- Performance
-  - Avoid using append in a tight recursive loop; build with cons and reverse at the end
-  - Use tail recursion or for/fold for accumulations
-  - Choose appropriate sequence APIs (for/list, for/fold, in-hash, in-vector)
-  - Beware O(n^2) patterns (string concatenation in loops; repeated list traversal)
-- Data structures
-  - Use struct with #:transparent when printing/eq? semantics matter; add predicates and accessors
-  - For maps/sets, use hash, immutable by default; consider hash-update, for/hash
-- Testing
-  - rackunit: check-equal?, check-true, check-exn with regexp
-  - Organize tests in (module+ test ...) so `raco test` runs them
-  - Include edge cases and property-like checks (e.g., reverse reverse = id); consider rackcheck for property tests
-- Typed Racket (if applicable)
-  - Add explicit types for exports; keep boundaries clear
-  - Use : annotations, define-type/struct types; avoid opaque Any unless necessary
-  - Beware contracts at typed/untyped boundaries for performance
+Correctness and performance:
+- The loop is efficient and yields exact bignums. For tiny micro-optimization, you could special-case n < 2 to return 1 without constructing a sequence, but it’s not necessary.
+- for/fold is a good choice here; a tail-recursive named let would be equivalent stylistically.
 
-When you share the code, please also note:
-- Racket version (e.g., 8.12) and any packages used
-- Input/output format expectations
-- Any known tricky cases you want scrutinized
+Testing:
+- Tests are solid. Consider adding:
+  - A property check like (factorial (add1 n)) = (* (add1 n) (factorial n)) for a few n.
+  - A failure case with an exact non-integer rational (e.g., 3/2) to complement the inexact 3.5 case.
+- Optional: Move tests into a (module+ test ...) submodule so they don’t run on require, which is a common Racket practice.
 
-Paste your code and tests and I’ll provide specific comments, suggest refactorings, and propose improved tests."}}
+Minor:
+- The comment accurately describes the function; if this is a library, consider adding a provide form (with or without contracts) and a brief usage example.
+
+Verdict: Ship-worthy with minor formatting tweaks; consider boundary-contract style (provide/contract) and test submodule if this is library code."}}
