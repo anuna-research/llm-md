@@ -5,7 +5,7 @@
 ;; @author Anuna Research
 ;; @version 0.1.0-alpha
 
-(define current-version "0.1.0-alpha.66")
+(define current-version "0.1.0-alpha.67")
 
 (require racket/cmdline
          racket/pretty
@@ -509,17 +509,16 @@
 
     (if (null? new-non-user-messages)
         ""
-        (let ([formatted-messages
-               (for/list ([msg new-non-user-messages])
-                 (define role (hash-ref msg 'role))
-                 (define content (hash-ref msg 'content))
-                 (define pretty-text (format-mixed-content content))
-                 (define cost-comment
-                   (if (and show-cost? (current-cost-metadata))
-                       (format-cost-metadata-comment (current-cost-metadata))
-                       "\n"))
-                 (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
-                                pretty-text))])
+        (let ([formatted-messages (for/list ([msg new-non-user-messages])
+                                    (define role (hash-ref msg 'role))
+                                    (define content (hash-ref msg 'content))
+                                    (define pretty-text (format-mixed-content content))
+                                    (define cost-comment
+                                      (if (and show-cost? (current-cost-metadata))
+                                          (format-cost-metadata-comment (current-cost-metadata))
+                                          "\n"))
+                                    (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
+                                                   pretty-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           (define has-agent-loop?
             (ormap (lambda (msg)
@@ -544,17 +543,16 @@
                                    (conversation-messages conv))])
     (if (null? non-user-messages)
         ""
-        (let ([formatted-messages
-               (for/list ([msg non-user-messages])
-                 (define role (hash-ref msg 'role))
-                 (define content (hash-ref msg 'content))
-                 (define pretty-text (format-mixed-content content))
-                 (define cost-comment
-                   (if (and show-cost? (current-cost-metadata))
-                       (format-cost-metadata-comment (current-cost-metadata))
-                       "\n"))
-                 (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
-                                pretty-text))])
+        (let ([formatted-messages (for/list ([msg non-user-messages])
+                                    (define role (hash-ref msg 'role))
+                                    (define content (hash-ref msg 'content))
+                                    (define pretty-text (format-mixed-content content))
+                                    (define cost-comment
+                                      (if (and show-cost? (current-cost-metadata))
+                                          (format-cost-metadata-comment (current-cost-metadata))
+                                          "\n"))
+                                    (string-append (format "\n\n### ~a >>>\n~a" role cost-comment)
+                                                   pretty-text))])
           ;; Check if we have multiple agent responses (agent loop scenario)
           ;; by seeing if any role starts with "@" and isn't "assistant"
           (define has-agent-loop?
@@ -1301,7 +1299,7 @@
                 [(or (equal? arg "-p") (equal? arg "--parse"))
                  (set! parse-only? #t)
                  (loop rest)]
-                
+
                 ;; Handle --last-messages N format
                 [(equal? arg "--last-messages")
                  (when (null? rest)
@@ -1782,7 +1780,7 @@
     ;; Test basic number comparisons - these should work
     (check-true (version<? "0.1.0" "0.2.0"))
     (check-false (version<? "0.2.0" "0.1.0"))
-    (check-false (version<? "1.0.0" "1.0.0"))  ; Equal versions
+    (check-false (version<? "1.0.0" "1.0.0")) ; Equal versions
     ;; Test pre-release versions
     (check-true (version<? "0.1.0-alpha" "0.1.0"))
     (check-true (version<? "0.1.0-alpha" "0.1.0-beta")))
@@ -1792,11 +1790,11 @@
     (with-output-to-file temp-invalid-file
                          #:exists 'replace
                          (λ () (display "invalid syntax <<< malformed")))
-    
+
     ;; Should handle parse errors gracefully and return empty list
     (define deps (collect-file-dependencies temp-invalid-file))
     (check-true (list? deps))
-    
+
     (delete-file temp-invalid-file))
 
   (test-case "extract-file-references function"
@@ -1827,22 +1825,22 @@
 
   (test-case "process-llm-md-ast with different parameters"
     (define test-ast (llm-md-file '()))
-    
+
     ;; Test with provider and model specified
-    (check-not-exn (λ ()
-                     (let-values ([(conv1 conv2 env)
-                                   (process-llm-md-ast test-ast 'anthropic "claude-3-sonnet")])
-                       (check-true (conversation? conv1))
-                       (check-true (conversation? conv2))
-                       (check-true (environment? env)))))
-    
+    (check-not-exn
+     (λ ()
+       (let-values ([(conv1 conv2 env) (process-llm-md-ast test-ast 'anthropic "claude-3-sonnet")])
+         (check-true (conversation? conv1))
+         (check-true (conversation? conv2))
+         (check-true (environment? env)))))
+
     ;; Test with show-cost enabled
-    (check-not-exn (λ ()
-                     (let-values ([(conv1 conv2 env)
-                                   (process-llm-md-ast test-ast #f #f #:show-cost #t)])
-                       (check-true (conversation? conv1))
-                       (check-true (conversation? conv2))
-                       (check-true (environment? env))))))
+    (check-not-exn
+     (λ ()
+       (let-values ([(conv1 conv2 env) (process-llm-md-ast test-ast #f #f #:show-cost #t)])
+         (check-true (conversation? conv1))
+         (check-true (conversation? conv2))
+         (check-true (environment? env))))))
 
   (test-case "format-new-assistant-responses edge cases"
     ;; Test with identical conversations (no new messages)
@@ -1850,7 +1848,7 @@
     (define conv2 (make-conversation (list (hash 'role "user" 'content "Hello")) "System"))
     (define result1 (format-new-assistant-responses conv1 conv2))
     (check-equal? result1 "")
-    
+
     ;; Test with only user messages added
     (define conv3
       (make-conversation (list (hash 'role "user" 'content "Hello")
@@ -1862,9 +1860,11 @@
   (test-case "format-assistant-response with different content types"
     ;; Test with mixed content
     (define mixed-conv
-      (make-conversation (list (hash 'role "assistant" 
-                                     'content (list (hash 'type "text" 'text "Hello")
-                                                    (hash 'type "text" 'text "World"))))
+      (make-conversation (list (hash 'role
+                                     "assistant"
+                                     'content
+                                     (list (hash 'type "text" 'text "Hello")
+                                           (hash 'type "text" 'text "World"))))
                          "System"))
     (define result (format-assistant-response mixed-conv))
     (check-true (string-contains? result "Hello"))
@@ -1874,16 +1874,16 @@
     (define temp-dir (make-temporary-file "bug-report-test-~a" 'directory))
     (define temp-file (build-path temp-dir "test.md"))
     (define dependency-file (build-path temp-dir "dependency.txt"))
-    
+
     ;; Create test files
-    (with-output-to-file temp-file
-                         (λ () (display "### context >>>\nsystem = \"Test\"\n### user >>>\nTest message")))
-    (with-output-to-file dependency-file
-                         (λ () (display "Dependency content")))
-    
+    (with-output-to-file
+     temp-file
+     (λ () (display "### context >>>\nsystem = \"Test\"\n### user >>>\nTest message")))
+    (with-output-to-file dependency-file (λ () (display "Dependency content")))
+
     ;; Create bug report
     (check-not-exn (λ () (create-bug-report temp-file "Complex test issue")))
-    
+
     ;; Cleanup
     (delete-directory/files temp-dir))
 
@@ -1892,22 +1892,21 @@
     (with-output-to-file temp-file
                          #:exists 'replace
                          (λ () (display "### invalid syntax that will cause parse error")))
-    
+
     ;; Should return false for invalid syntax - but our parser might be more tolerant
     ;; so let's just check it doesn't throw an exception
     (check-not-exn (λ () (validate-llm-md temp-file)))
-    
+
     (delete-file temp-file))
 
   (test-case "process-args with edge cases"
     ;; Test missing argument for required options
-    (check-exn exn:fail?
-               (λ () (test-process-args '("run" "test.md" "--provider"))))
-    
+    (check-exn exn:fail? (λ () (test-process-args '("run" "test.md" "--provider"))))
+
     ;; Test --last-messages N format (space-separated)
     (define result3 (test-process-args '("run" "test.md" "--last-messages" "5")))
     (check-equal? (hash-ref result3 'command) 'run)
-    
+
     ;; Test basic argument processing
     (define result4 (test-process-args '("run" "test.md")))
     (check-equal? (hash-ref result4 'command) 'run))
@@ -1915,7 +1914,7 @@
   (test-case "process-args with verbose and debug flags"
     (define result1 (test-process-args '("run" "test.md" "-d")))
     (check-equal? (hash-ref result1 'command) 'run)
-    
+
     (define result2 (test-process-args '("run" "test.md" "--verbose")))
     (check-equal? (hash-ref result2 'command) 'run))
 
@@ -1926,12 +1925,17 @@
 
   (test-case "format-cost-metadata-comment with various timestamps"
     (define cost-meta-with-timestamp
-      (hash 'timestamp 1640995200  ; January 1, 2022 00:00:00 UTC
-            'tokens (hash 'input 100 'output 50)
-            'cost 0.005
-            'performance (hash 'duration 1.5)
-            'subtotal 0.005))
-    
+      (hash 'timestamp
+            1640995200 ; January 1, 2022 00:00:00 UTC
+            'tokens
+            (hash 'input 100 'output 50)
+            'cost
+            0.005
+            'performance
+            (hash 'duration 1.5)
+            'subtotal
+            0.005))
+
     (define result (format-cost-metadata-comment cost-meta-with-timestamp))
     ;; Check that it contains expected content but don't assume specific timestamp format
     (check-true (string-contains? result "100"))
@@ -1948,17 +1952,17 @@
                            (displayln "var = \"test value\"")
                            (displayln "### user >>>")
                            (displayln "User message with variable: {{@var}}")
-                           (displayln "### assistant >>>") 
+                           (displayln "### assistant >>>")
                            (displayln "Assistant response")))
-    
+
     (define output (with-output-to-string (λ () (extract-prompt-from-llm-md temp-file))))
     (check-true (> (string-length (string-trim output)) 0))
-    
+
     ;; Verify JSON structure
     (define parsed (string->jsexpr (string-trim output)))
     (check-true (hash-has-key? parsed 'messages))
     (check-true (hash-has-key? parsed 'system_message))
-    
+
     (delete-file temp-file))
 
   (test-case "format-mixed-content with complex structures"
@@ -1967,7 +1971,7 @@
       (list (hash 'type "text" 'text "Hello ")
             (hash 'type "code" 'text "print('world')")
             (hash 'type "text" 'text " end")))
-    
+
     (define result (format-mixed-content complex-content))
     (check-true (string-contains? result "Hello"))
     (check-true (string-contains? result "print"))
