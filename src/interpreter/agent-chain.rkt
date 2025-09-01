@@ -158,7 +158,9 @@ resolving agent specifications, and executing individual agent elements.
 
           ;; Special handling for the `eval!` agent
           (cond
-            [(and (agent? agent-ast) (string=? (agent-id-name (agent-identifier agent-ast)) "eval!"))
+            [(or (eval-agent? agent-ast)
+                 (and (agent? agent-ast) 
+                      (member (agent-id-name (agent-identifier agent-ast)) '("eval!" "eval"))))
              (log-info "Executing built-in 'eval!' agent.")
              (let* ([queue (lookup-variable/default "__eval_queue" env '())]
                     [commands-to-run (reverse queue)]) ; Execute in FIFO order

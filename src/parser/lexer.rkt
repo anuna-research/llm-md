@@ -22,6 +22,8 @@
                               AGENT-LOOP
                               LEFT-PAREN
                               RIGHT-PAREN
+                               LEFT-BRACE
+                               RIGHT-BRACE
                               LINK-START
                               LINK-END
                               IMAGE-START
@@ -148,6 +150,8 @@
                  [escaped-text-delim (token-ESCAPED-TEXT)]
                  ["(" (token-LEFT-PAREN)]
                  [")" (token-RIGHT-PAREN)]
+                  ["{" (token-LEFT-BRACE)]
+                  ["}" (token-RIGHT-BRACE)]
                  ["[" (token-LINK-START)]
                  ["](" (token-LINK-END)]
                  ["![" (token-IMAGE-START)]
@@ -198,6 +202,8 @@
     [(AGENT-LOOP) "!>>"]
     [(LEFT-PAREN) "("]
     [(RIGHT-PAREN) ")"]
+    [(LEFT-BRACE) "{"]
+    [(RIGHT-BRACE) "}"]
     [(LINK-START) "["]
     [(LINK-END) "]("]
     [(IMAGE-START) "!["]

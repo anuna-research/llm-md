@@ -454,6 +454,8 @@
     (case tok
       [(LEFT-PAREN) "("]
       [(RIGHT-PAREN) ")"]
+      [(LEFT-BRACE) "{"]
+      [(RIGHT-BRACE) "}"]
       [(LINK-START) "["]
       [(LINK-END) "]("]
       [(IMAGE-START) "!["]
@@ -610,7 +612,9 @@
                   ;; Fallback for special tokens using a separate non-terminal
                   [(token-text) $1])
     (token-text [(LEFT-PAREN) (token->text-content 'LEFT-PAREN)]
-                [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
+    [(RIGHT-PAREN) (token->text-content 'RIGHT-PAREN)]
+                 [(LEFT-BRACE) (token->text-content 'LEFT-BRACE)]
+                 [(RIGHT-BRACE) (token->text-content 'RIGHT-BRACE)]
                 [(COLON) (token->text-content 'COLON)]
                 [(EQUALS) (token->text-content 'EQUALS)]
                 [(MESSAGE-DELIMITER) (token->text-content 'MESSAGE-DELIMITER)]
@@ -675,13 +679,18 @@
                  [(VARIABLE-NAME EQUALS LEFT-PAREN TEXT RIGHT-PAREN) (assignment (variable $1) '= (text-content (string-append "(" $4 ")")))]
                  [(VARIABLE-NAME EQUALS NEWLINE remaining-text) (assignment (variable $1) '= (text-content $4))])
     (variable-operation [(VARIABLE-NAME expression) (variable-operation $1 $2)])
-    (eval-command [(EVAL-KEYWORD expression) (eval-command $2)])
+    (eval-command [(EVAL-KEYWORD expression) (eval-command $2)]
+                   [(EVAL-KEYWORD VARIABLE-NAME EQUALS tool-call) (eval-command (assignment (variable $2) '= $4))]
+                   [(EVAL-KEYWORD VARIABLE-NAME EQUALS expression) (eval-command (assignment (variable $2) '= $4))])
+    (tool-call [(TEXT DOLLAR remaining-text) (parse-tool-or-shell $1 $3)]
+    [(TEXT DOLLAR) (parse-tool-or-shell $1 "")])
     (expression [(PENDING-RESPONSE) (pending-response)]
-                [(TEXT) (text-content $1)]
-                [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
-                [(STRING-DELIMITER STRING-DELIMITER) (string-text "")]
-                [(VARIABLE-NAME) (variable $1)]
-                [(llm-md-command) $1])
+    [(TEXT) (text-content $1)]
+    [(STRING-DELIMITER TEXT STRING-DELIMITER) (string-text $2)]
+    [(STRING-DELIMITER STRING-DELIMITER) (string-text "")]
+                 [(VARIABLE-NAME) (variable $1)]
+                 [(llm-md-command) $1]
+                 [(tool-call) $1])
     (shell-command [(DOLLAR remaining-text) (shell-command #f $2)]
                    [(DOLLAR) (shell-command #f "")]
                    [(VARIABLE-NAME DOLLAR remaining-text) (parse-session-or-shell $1 $3)]
@@ -703,6 +712,8 @@
                         [(STRING-DELIMITER) "\""]
                         [(LEFT-PAREN) "("]
                         [(RIGHT-PAREN) ")"]
+                        [(LEFT-BRACE) "{"]
+                        [(RIGHT-BRACE) "}"]
                         [(LINK-START) "["]
                         [(LINK-END) "]("]
                         [(IMAGE-START) "!["]

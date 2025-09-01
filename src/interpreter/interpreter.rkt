@@ -423,7 +423,7 @@
   (with-error-context
    (format "process-link:~a" url)
    ;; Simplify the fetch-urls lookup to avoid potential error handling loops
-   (define fetch-urls-value (lookup-variable/default "fetch-urls" env #f))
+   (define fetch-urls-value (lookup-variable/default "fetch-urls" env #t))
    (log-debug/ctx "fetch-urls value: ~a" fetch-urls-value)
    ;; Only include URL content if fetching is explicitly enabled
    (if (and fetch-urls-value

@@ -2,7 +2,8 @@
 
 ## Build & Development Commands
 
-**Build**: `raco exe -o llm-md main.rkt` - Build executable from main.rkt  
+**Build**: `raco make src/cli.rkt` - Build cli
+**Run**: `racket src/cli.rkt <command>` - Run cli
 **Test All**: `raco test src/` - Run all unit tests  
 **Test Single**: `raco test src/path/to/test.rkt` - Run specific test file  
 **Format**: `raco fmt -i <file.rkt>` - Format Racket source files  
@@ -27,6 +28,6 @@
 **Contracts**: Use `racket/contract` for all public functions with `(provide (contract-out [...]))`  
 **Structure**: File order: #lang, require, provide, documentation, implementation, `(module+ test ...)`  
 **Formatting**: 2-space indentation, 80-100 char lines, align arguments with open parenthesis  
-**Data**: Use lists for sequential, vectors for random access, hash tables for key-value, structs for domain objects  
+**Data**: Use lists for sequential, vectors for ranThe officers had arrived at the 20-hectare property to execute a search warrant. dom access, hash tables for key-value, structs for domain objects  
 **Error Handling**: Use `with-handlers`, `maybe/c` for fallible functions, validate inputs early  
 **Testing**: Use `(module+ test ...)` submodules, test normal/edge/error cases with rackunit
