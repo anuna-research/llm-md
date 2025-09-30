@@ -46,28 +46,54 @@ Follow this format, create a new heading for each release tag;
 [](https://common-changelog.org/)
 
 
-
 ### assistant >>>
 
 #### -- Begin Patch --
 ##### Update: ./CHANGELOG.md
 ```diff
  # Changelog
-+## 0.1.0-alpha.64 - 2025-08-10
++## 0.1.0-alpha.68 - 2025-08-31
++
++### Added
++- Implement prompt tool for in-repo prompting workflows
++- Add tool introspection directive to discover installed tools
++
++### Changed
++- Default fetch-urls to true for improved ergonomics
++- Update and expand documentation: capability system, prompt tool, human interaction prompt, runtime recovery, event bus
 +
 +### Fixed
-+- Restore create subcommand
-+- Patch parsing bug
-+- Patch application failures
++- Fix eval! implementation
++- Fix multiline variable assignment parsing when using parentheses
++- Fix agent-loop variable parsing
 +
- ## 0.1.0-alpha.63 - 2025-08-09
++## 0.1.0-alpha.67 - 2025-08-24
++
++### Added
++- Implement environmental cost tracking using the Wilkins inference model
++
++### Changed
++- Update environmental cost model with GPT-5 and Claude 4 support
++
++## 0.1.0-alpha.66 - 2025-08-17
++
++### Changed
++- Move patch parser into the parser module for better cohesion and reuse
++- Update release pipeline to allow repository codename changes
++
++## 0.1.0-alpha.65 - 2025-08-12
++
++### Fixed
++- Update patches to use new cache format
++- Revert fuzzy matching threshold to improve patch accuracy
++- Fix report subcommand
++
+ ## 0.1.0-alpha.64 - 2025-08-10
  
- ### Added
- - Complete LLM-MD tools system: registry, permissions, versioning (semver), soft pipe operator, data flow, installation, custom tools, and multiple built-ins (planner, explanations, agent-knowledge, advanced reasoning, non-monotonic reasoning, repo map)
- - Interactive Shell Session Management (#63)
- - Safe mode for sandboxed operations (--safe-mode) (#41)
- - Support for GPT-5 family (gpt-5, gpt-5-mini, gpt-5-nano)
+ ### Fixed
+ - Restore create subcommand
+ - Patch parsing bug
+ - Patch application failures
 ```
 #### -- End Patch --
 <!-- patch-id: changelog-patch-1 -->
-

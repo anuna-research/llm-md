@@ -49,6 +49,10 @@
         "o4-mini-2025-04-16"
         (hash 'max_completion_tokens 4000 'reasoning_effort "medium")
         ;; Anthropic models
+        "claude-sonnet-4-5-20250929"
+        (hash 'temperature 0.7 'max_tokens 4000)
+        "claude-opus-4-1-20250805"
+        (hash 'temperature 0.7 'max_tokens 4000)
         "claude-opus-4-20250514"
         (hash 'temperature 0.7 'max_tokens 4000)
         "claude-sonnet-4-20250514"
@@ -138,17 +142,23 @@
    "gpt-4-32k"
    32768
    "gpt-5"
-    400000
-    "gpt-5-mini"
-    400000
-    "gpt-5-nano"
-    400000
-    "gpt-3.5-turbo"
+   400000
+   "gpt-5-mini"
+   400000
+   "gpt-5-nano"
+   400000
+   "gpt-3.5-turbo"
    16385
    "gpt-3.5-turbo-16k"
    16385
    "o4-mini-2025-04-16"
    128000
+   ;; Anthropic Models - Claude 4.5
+   "claude-sonnet-4-5-20250929"
+   200000
+   ;; Anthropic Models - Claude 4.1
+   "claude-opus-4-1-20250805"
+   200000
    ;; Anthropic Models - Claude 4
    "claude-opus-4-20250514"
    200000
@@ -252,15 +262,21 @@
    "gpt-5"
    (model-pricing 0.00125 0.01 'USD)
    "gpt-5-mini"
-    (model-pricing 0.00025 0.002 'USD)
-    "gpt-5-nano"
-    (model-pricing 0.00005 0.0004 'USD)
-    "gpt-3.5-turbo"
+   (model-pricing 0.00025 0.002 'USD)
+   "gpt-5-nano"
+   (model-pricing 0.00005 0.0004 'USD)
+   "gpt-3.5-turbo"
    (model-pricing 0.0005 0.0015 'USD)
    "gpt-3.5-turbo-16k"
    (model-pricing 0.003 0.004 'USD)
    "o4-mini-2025-04-16"
    (model-pricing 0.0011 0.0044 'USD)
+   ;; Anthropic Pricing - Claude 4.5
+   "claude-sonnet-4-5-20250929"
+   (model-pricing 0.003 0.015 'USD)
+   ;; Anthropic Pricing - Claude 4.1
+   "claude-opus-4-1-20250805"
+   (model-pricing 0.015 0.075 'USD)
    ;; Anthropic Pricing - Claude 4
    "claude-opus-4-20250514"
    (model-pricing 0.015 0.075 'USD)
@@ -321,23 +337,25 @@
                     "gpt-4-32k"
                     "gpt-5"
                     "gpt-5-mini"
-                     "gpt-5-nano"
-                     "gpt-3.5-turbo"
+                    "gpt-5-nano"
+                    "gpt-3.5-turbo"
                     "gpt-3.5-turbo-16k"
                     "o4-mini-2025-04-16")
         'azure-openai
         '("gpt-4" "gpt-35-turbo" "gpt-4-turbo")
         'anthropic
-        '("claude-opus-4-20250514" "claude-sonnet-4-20250514"
-                                   "claude-3-7-sonnet-20250219"
-                                   "claude-3-5-sonnet-20241022"
-                                   "claude-3-5-haiku-20241022"
-                                   "claude-3-5-sonnet-20240620"
-                                   "claude-3-haiku-20240307"
-                                   "claude-3-opus-20240229"
-                                   "claude-3-sonnet-20240229"
-                                   "claude-2.1"
-                                   "claude-2.0")
+        '("claude-sonnet-4-5-20250929" "claude-opus-4-1-20250805"
+                                       "claude-opus-4-20250514"
+                                       "claude-sonnet-4-20250514"
+                                       "claude-3-7-sonnet-20250219"
+                                       "claude-3-5-sonnet-20241022"
+                                       "claude-3-5-haiku-20241022"
+                                       "claude-3-5-sonnet-20240620"
+                                       "claude-3-haiku-20240307"
+                                       "claude-3-opus-20240229"
+                                       "claude-3-sonnet-20240229"
+                                       "claude-2.1"
+                                       "claude-2.0")
         'google
         '("gemini-pro" "gemini-pro-vision" "chat-bison")
         'mistral
@@ -448,24 +466,24 @@
                         "1.0")
         "gpt-5"
         (model-metadata "gpt-5"
-        'openai
-        '(text-to-text image-to-text multimodal vision reasoning)
-        400000
-        (hash-ref model-pricing-table "gpt-5")
-        (model-io '(text image) '(text) 400000 4096)
-        "2025-01-09"
-        #f
-        "5.0")
-         "gpt-3.5-turbo"
-         (model-metadata "gpt-3.5-turbo"
-                         'openai
-                         '(text-to-text)
-                         16385
-                         (hash-ref model-pricing-table "gpt-3.5-turbo")
-                         (model-io '(text) '(text) 16385 4096)
-                         "2022-11-15"
-                         #f
-                         "1.0")
+                        'openai
+                        '(text-to-text image-to-text multimodal vision reasoning)
+                        400000
+                        (hash-ref model-pricing-table "gpt-5")
+                        (model-io '(text image) '(text) 400000 4096)
+                        "2025-01-09"
+                        #f
+                        "5.0")
+        "gpt-3.5-turbo"
+        (model-metadata "gpt-3.5-turbo"
+                        'openai
+                        '(text-to-text)
+                        16385
+                        (hash-ref model-pricing-table "gpt-3.5-turbo")
+                        (model-io '(text) '(text) 16385 4096)
+                        "2022-11-15"
+                        #f
+                        "1.0")
         "gpt-4.1-2025-04-14"
         (model-metadata "gpt-4.1-2025-04-14"
                         'openai
@@ -496,6 +514,28 @@
                         "2025-04-16"
                         #f
                         "1.0")
+        ;; Claude 4.5 Models
+        "claude-sonnet-4-5-20250929"
+        (model-metadata "claude-sonnet-4-5-20250929"
+                        'anthropic
+                        '(text-to-text image-to-text multimodal agents coding)
+                        200000
+                        (hash-ref model-pricing-table "claude-sonnet-4-5-20250929")
+                        (model-io '(text image) '(text) 200000 200000)
+                        "2025-09-29"
+                        #f
+                        "4.5")
+        ;; Claude 4.1 Models
+        "claude-opus-4-1-20250805"
+        (model-metadata "claude-opus-4-1-20250805"
+                        'anthropic
+                        '(text-to-text image-to-text multimodal reasoning)
+                        200000
+                        (hash-ref model-pricing-table "claude-opus-4-1-20250805")
+                        (model-io '(text image) '(text) 200000 200000)
+                        "2025-08-05"
+                        #f
+                        "4.1")
         ;; Claude 4 Models
         "claude-opus-4-20250514"
         (model-metadata "claude-opus-4-20250514"
@@ -628,8 +668,8 @@
               "gpt-4-32k"
               "gpt-5"
               "gpt-5-mini"
-               "gpt-5-nano"
-               "gpt-3.5-turbo"
+              "gpt-5-nano"
+              "gpt-3.5-turbo"
               "gpt-3.5-turbo-16k"
               "o1"
               "o1-2024-12-17"
@@ -638,7 +678,9 @@
               "o3-mini-2025-01-31"
               "o4-mini-2025-04-16")
         'claude
-        (list "claude-opus-4-20250514"
+        (list "claude-sonnet-4-5-20250929"
+              "claude-opus-4-1-20250805"
+              "claude-opus-4-20250514"
               "claude-sonnet-4-20250514"
               "claude-3-7-sonnet-20250219"
               "claude-3-5-sonnet-20241022"

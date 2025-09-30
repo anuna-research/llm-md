@@ -508,7 +508,12 @@
       (filter (lambda (msg) (not (equal? (hash-ref msg 'role) "user"))) new-messages))
 
     (if (null? new-non-user-messages)
-        ""
+        ;; If there are no new assistant messages but we expected one,
+        ;; check if we have any new messages at all (indicating processing occurred)
+        (if (null? new-messages)
+            "" ; No new messages at all, return empty
+            ;; There were new messages but no assistant response - this indicates an error
+            "\n\n### assistant >>>\n[No response generated]\n")
         (let ([formatted-messages (for/list ([msg new-non-user-messages])
                                     (define role (hash-ref msg 'role))
                                     (define content (hash-ref msg 'content))
